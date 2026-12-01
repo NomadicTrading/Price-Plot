@@ -295,7 +295,8 @@ label.pill{display:inline-block}
 .sv-in{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin:10px 0 4px}
 .th-lk{font:inherit;font-size:12.5px;color:var(--link);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
 /* trade summary: one compact page to screenshot */
-.ts-ov{align-items:flex-start;overflow:auto;background:var(--soft);padding:12px}
+/* block (not flex) so the whole card scrolls into view: in a flex overlay iPhone Safari drops the bottom padding and cuts the end off */
+.ts-ov{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--soft);padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(40px + env(safe-area-inset-bottom,0px))}
 .ts-wrap{width:100%;max-width:760px;margin:0 auto}
 .ts-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .ts-tog{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--fg)}.ts-tog input{width:18px;height:18px;margin:0}
@@ -312,7 +313,7 @@ label.pill{display:inline-block}
 .ts-m{min-width:0;display:flex;flex-direction:column;font-size:13px;line-height:1.25}.ts-m b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ts-m .mu{font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ts-tg{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px}.ts-tg i{font-style:normal;font-size:10.5px;font-weight:700;padding:1px 5px;border-radius:4px;background:var(--soft)}
 .ts-v{display:flex;flex-direction:column;align-items:flex-end;font-size:13.5px;white-space:nowrap}.ts-v small{font-size:11px;color:var(--mut)}
-.ts-l{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:13px}.ts-l b{white-space:nowrap}.ts-l.tot{font-size:14.5px;border-top:1px solid var(--bd);margin-top:2px}
+.ts-l{display:flex;justify-content:space-between;gap:10px;padding:4px 0;font-size:13px}.ts-l b{white-space:nowrap}.ts-l.tot{font-size:14.5px;border-top:1px solid var(--bd);margin-top:2px}.ts-l.cash{font-weight:600;color:var(--link)}
 .ts-e{font-size:13px;padding:6px 0}
 .ts-bal{margin-top:12px;padding:8px 12px;border-radius:12px;background:var(--soft)}
 .ts-pos{display:flex;justify-content:space-between;align-items:baseline;margin-top:4px;padding-top:6px;border-top:1px solid var(--line);font-weight:700}.ts-pos b{font-size:24px;letter-spacing:-.5px}
@@ -1219,5 +1220,5 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=142"></script>
+<script src="/portfolio.js?v=143"></script>
 </body></html>

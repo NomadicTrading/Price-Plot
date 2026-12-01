@@ -449,7 +449,7 @@ function trSumRow(c, mine) {
 function trSumHTML() {
   const m = trMath(), mine = trSumMine, cin = +TRD.cashIn || 0, cout = +TRD.cashOut || 0;
   const giveQ = TRD.give.reduce((a, c) => a + trQ(c), 0), getQ = TRD.get.reduce((a, c) => a + trQ(c), 0);
-  const giveTot = m.give + cout, getTot = m.getMk + cin, up = m.pos >= -0.005;
+  const up = m.pos >= -0.005;
   const perCard = TRD.get.some((c) => c.pct != null && c.pct !== TRD.pct);
   const line = (l, v, cls) => `<div class="ts-l${cls ? " " + cls : ""}"><span>${l}</span><b>${v}</b></div>`;
   const d = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -458,10 +458,10 @@ function trSumHTML() {
     <div class="ts-cols">
       <div class="ts-s"><div class="ts-sh"><b>Your cards</b><span class="mu">${giveQ} card${giveQ === 1 ? "" : "s"}</span></div>
         ${TRD.give.map((c) => trSumRow(c, mine)).join("") || `<div class="mu ts-e">No cards</div>`}
-        ${cout > 0 ? line("+ Cash", money(cout)) : ""}${line("Market total", money(giveTot), "tot")}</div>
+        ${line("Market total", money(m.give), "tot")}${cout > 0 ? line("Cash needed to complete trade", money(cout), "cash") : ""}</div>
       <div class="ts-s them"><div class="ts-sh"><b>Their cards</b><span class="mu">${getQ} card${getQ === 1 ? "" : "s"}</span></div>
         ${TRD.get.map((c) => trSumRow(c, mine)).join("") || `<div class="mu ts-e">No cards</div>`}
-        ${cin > 0 ? line("+ Cash", money(cin)) : ""}${line("Market total", money(getTot), "tot")}</div>
+        ${line("Market total", money(m.getMk), "tot")}${cin > 0 ? line("Cash needed to complete trade", money(cin), "cash") : ""}</div>
     </div>
     <div class="ts-bal">
       ${mine ? line(`Trade credit for their cards at ${TRD.pct}%${perCard ? " (some cards set separately)" : ""}`, money(m.credit))
