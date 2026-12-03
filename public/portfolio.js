@@ -702,7 +702,7 @@ async function svSave(asNew) {
   const have = TRD.savedId && SV.find((r) => r.id === TRD.savedId);
   const def = have ? (asNew ? `${have.name} (copy)`.slice(0, 60) : have.name) : `Trade ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
   const a = have && asNew ? await svAskName("Save as a new trade", def).then((x) => x && { ...x, asNew: true })
-    : await svAskName(have ? "Update saved trade" : "Save trade for later", def, have ? "Save as a new trade" : ""); if (!a) return false;
+    : await svAskName(have ? "Update saved trade" : "Save trade for later", def); if (!a) return false;
   const now = Date.now(), trd = svSnap();
   if (have && !a.asNew) { have.name = a.name; have.upd = now; have.trd = trd; SV = [have, ...SV.filter((r) => r !== have)]; }
   else { const r = { id: uid(), name: a.name, at: now, upd: now, trd }; SV.unshift(r); TRD.savedId = r.id; }
