@@ -38,7 +38,24 @@ const trPctOf = (c) => (c.pct != null ? c.pct : TRD.pct);
 // Cash they add / cash you add fill themselves with whatever evens the trade at the trade %, until you type in one
 // of them (a trade that already has cash typed in stays as it is). "Fill automatically" turns it back on.
 const trCashAuto = () => TRD.cashAuto ?? !(+TRD.cashIn || +TRD.cashOut);
+// Once any of their cards has its own % (or $), the list-wide trade % shows the overall %: their total credit over
+// their total market value. Cards left blank follow it, so it is worked out from the cards that have their own %.
+function trOverall() {
+  let cr = 0, mk = 0;
+  for (const c of TRD.get) { const e = trEach(c); if (c.pct == null || !(e > 0)) continue; cr += e * trQ(c) * c.pct; mk += e * trQ(c); }
+  if (mk > 0) TRD.pct = Math.round(cr / mk * 100) / 100;
+}
+// Moving the trade % (slider, box or a preset) with cards set separately scales every card's % by the same amount,
+// so the overall % lands on the new value and the cards keep their spread.
+function trSetPct(v) {
+  const old = TRD.pct;
+  for (const c of TRD.get) if (c.pct != null) c.pct = old > 0 ? Math.round(c.pct * v / old * 1e4) / 1e4 : v;
+  TRD.pct = v;
+}
+// Typing one card's own % or $: the other cards left blank keep the % they were at, instead of following the overall %.
+function trPinRest(c0) { for (const c of TRD.get) if (c !== c0 && c.pct == null) c.pct = TRD.pct; }
 function trMath() {
+  trOverall();
   const give = TRD.give.reduce((a, c) => a + (trEach(c) || 0) * trQ(c), 0);
   const getMk = TRD.get.reduce((a, c) => a + (trEach(c) || 0) * trQ(c), 0);
   const credit = TRD.get.reduce((a, c) => a + (trEach(c) || 0) * trQ(c) * trPctOf(c) / 100, 0);
@@ -241,7 +258,7 @@ function trRow(c) {
       <select data-tf="var" data-tid="${c.id}" aria-label="Printing">${printOpts(printsCache.get(String(c.tcgId)) || (c.tcgId ? (c.var ? [c.var] : []) : PRINTS_ANY), c.var || "")}${!c.var && !printsCache.get(String(c.tcgId)) && c.tcgId ? `<option value="" selected disabled>Printing…</option>` : ""}</select>
       <label class="tr-q">×<input data-tf="qty" data-tid="${c.id}" type="number" min="1" ${c.max ? `max="${c.max}"` : ""} step="1" inputmode="numeric" value="${q}" aria-label="Quantity"></label>
       <label class="tr-p">$<input data-tf="own" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(c.own)}" placeholder="${each != null && !(c.own > 0) ? (Math.round(each * 100) / 100).toFixed(2) : "Price"}" aria-label="Price each (leave blank for market)"></label>
-      ${get ? `<label class="tr-c"><input data-tf="pct" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${c.pct != null ? trPct2(c.pct) : ""}" placeholder="${TRD.pct}" aria-label="Trade percent for this card">%</label><label class="tr-c tr-cr"><span class="tr-eq">=</span>$<input data-tf="cr" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${trCrIn(c)}" placeholder="${trCrPh(c)}" aria-label="Credit or price paying for this card, each"></label>` : ""}
+      ${get ? `<label class="tr-c"><input data-tf="pct" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${c.pct != null ? trPct2(c.pct) : ""}" placeholder="${trPct2(TRD.pct)}" aria-label="Trade percent for this card">%</label><label class="tr-c tr-cr"><span class="tr-eq">=</span>$<input data-tf="cr" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${trCrIn(c)}" placeholder="${trCrPh(c)}" aria-label="Credit or price paying for this card, each"></label>` : ""}
     </div><div class="tr-n mu" data-tn="${c.id}">${esc(note)}</div><div class="tr-gbw" data-tgb="${c.id}">${trGBtn(c)}</div></div>`;
 }
 // The $ box beside each of their cards' % box: what you're giving (credit or cash) for one copy. Typing either box
@@ -278,6 +295,7 @@ function trDraw() {
   { const sb = $("sv-on"); if (sb) sb.innerHTML = svBanner(); }
   for (const c of [...TRD.give, ...TRD.get]) { const v = document.querySelector(`[data-tv="${c.id}"]`); if (v) v.innerHTML = trValTxt(c); const n = document.querySelector(`[data-tn="${c.id}"]`); if (n) n.textContent = trNote(c); const gb = document.querySelector(`[data-tgb="${c.id}"]`); if (gb) { const h = trGBtn(c); if (gb.innerHTML !== h) gb.innerHTML = h; } trSyncCr(c); }
   const m = trMath(); for (const [id, v] of [["tr-tg", m.give], ["tr-tt", m.getMk]]) { const e = $(id); if (e) e.textContent = money(v); }
+  { const n = $("tr-pct"), r = $("tr-rg"); if (n && document.activeElement !== n) n.value = trPct2(TRD.pct); if (r && document.activeElement !== r) r.value = Math.min(100, Math.round(TRD.pct)); trRowsPct(); }
   const pr = $("tr-pr"); if (pr) pr.querySelectorAll("[data-tpp]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tpp === TRD.pct)));
   const au = $("tr-cauto"); if (au) au.checked = trCashAuto();
   if (trCashAuto()) for (const [id, k] of [["tr-cin", "cashIn"], ["tr-cout", "cashOut"]]) { const i = $(id); if (i && document.activeElement !== i) i.value = trMoneyIn(TRD[k]); }
@@ -318,7 +336,7 @@ function renderTrade(box) {
   <div class="tr-sec tr-pctsec">
     <div class="tr-cash"><label>Cash they add $<input id="tr-cin" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(TRD.cashIn)}" placeholder="0"></label><label>Cash you add $<input id="tr-cout" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(TRD.cashOut)}" placeholder="0"></label><label>Cash offer %<input id="tr-cpct" type="number" min="0" step="any" inputmode="decimal" value="${TRD.cashPct}"></label>
       <label class="tr-auto"><input type="checkbox" id="tr-cauto" ${trCashAuto() ? "checked" : ""}> Fill cash automatically to even the trade at the trade %</label></div>
-    <div class="tr-h"><b>Their trade %</b><label class="sq-pn"><input id="tr-pct" type="number" min="0" step="any" inputmode="decimal" value="${TRD.pct}" aria-label="Trade percent for their cards">%</label></div>
+    <div class="tr-h"><b>Their trade %</b><label class="sq-pn"><input id="tr-pct" type="number" min="0" step="any" inputmode="decimal" value="${trPct2(TRD.pct)}" aria-label="Trade percent for their cards">%</label></div>
     <input type="range" class="sq-rg" id="tr-rg" min="0" max="100" step="1" value="${Math.min(100, Math.round(TRD.pct))}" aria-label="Trade percent for their cards">
     <div class="sq-pp" id="tr-pr">${SQ_PRESETS.map((x) => `<button type="button" class="sq-pb" data-tpp="${x}" aria-pressed="${TRD.pct === x}">${x}%</button>`).join("")}</div></div>
   <div class="tr-cols">
@@ -411,14 +429,14 @@ document.addEventListener("click", (e) => {
   else if (d.tcertx) { trCertPend = null; render(); }
   else if (d.tgp) { const c = [...TRD.give, ...TRD.get].find((x) => x.id === d.tgp); if (c) trGradedLookup(c); }
   else if (d.tdel) { TRD.give = TRD.give.filter((c) => c.id !== d.tdel); TRD.get = TRD.get.filter((c) => c.id !== d.tdel); trSave(); render(); }
-  else if (d.tpp) { TRD.pct = +d.tpp; trSave(); const n = $("tr-pct"), r = $("tr-rg"); if (n) n.value = TRD.pct; if (r) r.value = TRD.pct; trDraw(); trRowsPct(); }
+  else if (d.tpp) { trSetPct(+d.tpp); trSave(); const n = $("tr-pct"), r = $("tr-rg"); if (n) n.value = TRD.pct; if (r) r.value = TRD.pct; trDraw(); trRowsPct(); }
   else if (d.tzm) { const c = [...TRD.give, ...TRD.get].find((x) => x.id === d.tzm); if (c) ppZoom([c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : "", c.img], c.name); }
 });
 // the list-wide % shows as the placeholder in each card's own % box
-function trRowsPct() { document.querySelectorAll('.tr [data-tf="pct"]').forEach((i) => (i.placeholder = TRD.pct)); }
+function trRowsPct() { document.querySelectorAll('.tr [data-tf="pct"]').forEach((i) => (i.placeholder = trPct2(TRD.pct))); }
 document.addEventListener("input", (e) => {
   const t = e.target; if (!t.closest || !t.closest(".tr")) return;
-  if (t.id === "tr-pct" || t.id === "tr-rg") { if (t.value === "" || !Number.isFinite(+t.value)) return; TRD.pct = Math.max(0, Math.round(+t.value * 10) / 10); const o = t.id === "tr-pct" ? $("tr-rg") : $("tr-pct"); if (o) o.value = t.id === "tr-pct" ? Math.min(100, Math.round(TRD.pct)) : TRD.pct; trSave(); trDraw(); trRowsPct(); return; }
+  if (t.id === "tr-pct" || t.id === "tr-rg") { if (t.value === "" || !Number.isFinite(+t.value)) return; trSetPct(Math.max(0, Math.round(+t.value * 10) / 10)); const o = t.id === "tr-pct" ? $("tr-rg") : $("tr-pct"); if (o) o.value = t.id === "tr-pct" ? Math.min(100, Math.round(TRD.pct)) : TRD.pct; trSave(); trDraw(); trRowsPct(); return; }
   if (t.id === "tr-cin" || t.id === "tr-cout" || t.id === "tr-cpct") { const v = Math.max(0, +t.value || 0); if (t.id === "tr-cin") { TRD.cashIn = v; TRD.cashAuto = false; } else if (t.id === "tr-cout") { TRD.cashOut = v; TRD.cashAuto = false; } else TRD.cashPct = v; trSave(); trDraw(); return; }
   if (t.id === "tr-cauto") { TRD.cashAuto = t.checked; if (!t.checked) { TRD.cashIn = +TRD.cashIn || 0; TRD.cashOut = +TRD.cashOut || 0; } trSave(); trDraw(); return; }
   if (t.id === "tr-find") { trFind = t.value; trPickN = 20; const h = $("tr-hits"); if (h) h.innerHTML = trPickHTML(); trWatchMore(); return; }
@@ -435,8 +453,8 @@ document.addEventListener("input", (e) => {
   const c = [...TRD.give, ...TRD.get].find((x) => x.id === t.dataset.tid); if (!c) return;
   if (t.dataset.tf === "qty") { c.qty = Math.max(1, Math.min(c.max || 9999, Math.round(+t.value || 1))); }
   else if (t.dataset.tf === "own") c.own = Math.max(0, +t.value || 0);
-  else if (t.dataset.tf === "pct") c.pct = t.value === "" || !Number.isFinite(+t.value) ? null : Math.max(0, +t.value);
-  else if (t.dataset.tf === "cr") { if (t.value === "") c.pct = null; else { const e = trEach(c); if (!(e > 0) || !Number.isFinite(+t.value)) return; c.pct = Math.round(Math.max(0, +t.value) / e * 1e6) / 1e4; } }
+  else if (t.dataset.tf === "pct") { if (t.value !== "") trPinRest(c); c.pct = t.value === "" || !Number.isFinite(+t.value) ? null : Math.max(0, +t.value); }
+  else if (t.dataset.tf === "cr") { if (t.value === "") c.pct = null; else { const e = trEach(c); if (!(e > 0) || !Number.isFinite(+t.value)) return; trPinRest(c); c.pct = Math.round(Math.max(0, +t.value) / e * 1e6) / 1e4; } }
   else return;
   trSave(); trDraw();
 });
