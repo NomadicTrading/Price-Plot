@@ -34,26 +34,32 @@ function trEach(c) {
   if (!(c.px > 0)) return null;
   return cfOn(c) ? cfBlend(c.px, c.pxHi, c.cp) : c.px;
 }
-const trPctOf = (c) => (c.pct != null ? c.pct : TRD.pct);
-// Cash they add / cash you add fill themselves with whatever evens the trade at the trade %, until you type in one
-// of them (a trade that already has cash typed in stays as it is). "Fill automatically" turns it back on.
+// What kind of deal it is, from which sides have cards: a trade (both), a cash buy (only theirs) or a cash sale (only
+// yours). In a cash buy their cards are paid for in cash, so the % slider and each card's % / $ boxes work on the
+// cash offer % instead of the trade %.
+const trMode = () => (TRD.give.length && TRD.get.length ? "trade" : TRD.get.length ? "buy" : TRD.give.length ? "sell" : "none");
+const trK = () => (trMode() === "buy" ? "cashPct" : "pct");
+const trAP = () => +TRD[trK()] || 0;
+const trPctOf = (c) => (c.pct != null ? c.pct : trAP());
+// The cash box fills itself with whatever evens the deal, until you type in it (then it's locked and stays put).
+// "Reset to even" turns filling back on. Saved trades remember which it was.
 const trCashAuto = () => TRD.cashAuto ?? !(+TRD.cashIn || +TRD.cashOut);
 // Once any of their cards has its own % (or $), the list-wide trade % shows the overall %: their total credit over
 // their total market value. Cards left blank follow it, so it is worked out from the cards that have their own %.
 function trOverall() {
   let cr = 0, mk = 0;
   for (const c of TRD.get) { const e = trEach(c); if (c.pct == null || !(e > 0)) continue; cr += e * trQ(c) * c.pct; mk += e * trQ(c); }
-  if (mk > 0) TRD.pct = Math.round(cr / mk * 100) / 100;
+  if (mk > 0) TRD[trK()] = Math.round(cr / mk * 100) / 100;
 }
 // Moving the trade % (slider, box or a preset) with cards set separately scales every card's % by the same amount,
 // so the overall % lands on the new value and the cards keep their spread.
 function trSetPct(v) {
-  const old = TRD.pct;
+  const old = trAP();
   for (const c of TRD.get) if (c.pct != null) c.pct = old > 0 ? Math.round(c.pct * v / old * 1e4) / 1e4 : v;
-  TRD.pct = v;
+  TRD[trK()] = v;
 }
 // Typing one card's own % or $: the other cards left blank keep the % they were at, instead of following the overall %.
-function trPinRest(c0) { for (const c of TRD.get) if (c !== c0 && c.pct == null) c.pct = TRD.pct; }
+function trPinRest(c0) { for (const c of TRD.get) if (c !== c0 && c.pct == null) c.pct = trAP(); }
 function trMath() {
   trOverall();
   const give = TRD.give.reduce((a, c) => a + (trEach(c) || 0) * trQ(c), 0);
@@ -64,7 +70,8 @@ function trMath() {
   const cin = +TRD.cashIn || 0, cout = +TRD.cashOut || 0;
   const pos = credit + cin - give - cout, owed = auto ? give : Math.max(0, give + cout - cin);
   const missing = [...TRD.give, ...TRD.get].filter((c) => !(trEach(c) > 0)).length;
-  return { give, getMk, credit, pos, need: TRD.pct > 0 ? owed / (TRD.pct / 100) : null, cash: getMk * (TRD.cashPct || 0) / 100, missing };
+  const mode = trMode();
+  return { mode, give, getMk, credit, pos, cin, cout, need: mode === "trade" && credit < give - 0.005 && TRD.pct > 0 ? owed / (TRD.pct / 100) : null, cash: getMk * (TRD.cashPct || 0) / 100, missing };
 }
 // A graded card that isn't in the portfolio: the middle price of its recent eBay sales at that exact grade
 // (last 90 days, newest 12; when there are fewer than 3, the newest 5 of the past year). With no sales at all,
@@ -258,14 +265,14 @@ function trRow(c) {
       <select data-tf="var" data-tid="${c.id}" aria-label="Printing">${printOpts(printsCache.get(String(c.tcgId)) || (c.tcgId ? (c.var ? [c.var] : []) : PRINTS_ANY), c.var || "")}${!c.var && !printsCache.get(String(c.tcgId)) && c.tcgId ? `<option value="" selected disabled>Printing…</option>` : ""}</select>
       <label class="tr-q">×<input data-tf="qty" data-tid="${c.id}" type="number" min="1" ${c.max ? `max="${c.max}"` : ""} step="1" inputmode="numeric" value="${q}" aria-label="Quantity"></label>
       <label class="tr-p">$<input data-tf="own" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(c.own)}" placeholder="${each != null && !(c.own > 0) ? (Math.round(each * 100) / 100).toFixed(2) : "Price"}" aria-label="Price each (leave blank for market)"></label>
-      ${get ? `<label class="tr-c"><input data-tf="pct" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${c.pct != null ? trPct2(c.pct) : ""}" placeholder="${trPct2(TRD.pct)}" aria-label="Trade percent for this card">%</label><label class="tr-c tr-cr"><span class="tr-eq">=</span>$<input data-tf="cr" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${trCrIn(c)}" placeholder="${trCrPh(c)}" aria-label="Credit or price paying for this card, each"></label>` : ""}
+      ${get ? `<label class="tr-c"><input data-tf="pct" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${c.pct != null ? trPct2(c.pct) : ""}" placeholder="${trPct2(trAP())}" aria-label="Trade percent for this card">%</label><label class="tr-c tr-cr"><span class="tr-eq">=</span>$<input data-tf="cr" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${trCrIn(c)}" placeholder="${trCrPh(c)}" aria-label="Credit or price paying for this card, each"></label>` : ""}
     </div><div class="tr-n mu" data-tn="${c.id}">${esc(note)}</div><div class="tr-gbw" data-tgb="${c.id}">${trGBtn(c)}</div></div>`;
 }
 // The $ box beside each of their cards' % box: what you're giving (credit or cash) for one copy. Typing either box
 // sets the other; a blank % box (the list-wide %) leaves the $ box blank too, with the amount at that % as its hint.
 const trPct2 = (v) => Math.round(v * 100) / 100;
 const trCrIn = (c) => { const e = trEach(c); return c.pct != null && e > 0 ? (Math.round(e * c.pct) / 100).toFixed(2) : ""; };
-const trCrPh = (c) => { const e = trEach(c); return e > 0 ? (Math.round(e * TRD.pct) / 100).toFixed(2) : "Credit"; };
+const trCrPh = (c) => { const e = trEach(c); return e > 0 ? (Math.round(e * trAP()) / 100).toFixed(2) : "Credit"; };
 function trSyncCr(c) {
   if (c.side !== "get") return;
   const cr = document.querySelector(`[data-tf="cr"][data-tid="${c.id}"]`), pc = document.querySelector(`[data-tf="pct"][data-tid="${c.id}"]`);
@@ -277,28 +284,45 @@ function trValTxt(c) {
   if (each == null) return `<span class="mu">no price yet</span>`;
   const tot = each * q;
   if (c.side === "give") return `<b>${money(tot)}</b>${q > 1 ? ` <span class="mu">(${q} × ${money(each)})</span>` : ""}`;
-  return `<b>${money(tot)}</b>${q > 1 ? ` <span class="mu">(${q} × ${money(each)})</span>` : ""}<div class="mu">credit ${money(tot * trPctOf(c) / 100)} at ${trPct2(trPctOf(c))}%</div>`;
+  return `<b>${money(tot)}</b>${q > 1 ? ` <span class="mu">(${q} × ${money(each)})</span>` : ""}<div class="mu">${trMode() === "buy" ? "paying" : "credit"} ${money(tot * trPctOf(c) / 100)} at ${trPct2(trPctOf(c))}%</div>`;
 }
 function trBalHTML() {
-  const m = trMath(), up = m.pos >= -0.005;
-  return `<div class="tr-top"><div class="tr-pos" style="color:var(${up ? "--up" : "--dn"})">${up ? "+" : "−"}${money(Math.abs(m.pos))}</div><div class="tr-btns"><button class="pill" type="button" data-tx="sum" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>Trade summary</button>${TRD.editOf ? "" : `<button class="pill" type="button" data-tx="new" ${TRD.give.length || TRD.get.length || +TRD.cashIn || +TRD.cashOut ? "" : "disabled"}>New trade</button>`}</div></div>
-    <div class="tr-st"><span>Your cards <b>${money(m.give)}</b></span><span>Their cards <b>${money(m.getMk)}</b> <span class="mu">= ${money(m.credit)} credit</span></span>
-    <span>Their cards need <b>${m.need != null ? money(m.need) : "—"}</b> <span class="mu">at ${TRD.pct}%</span></span>
-    <span>Cash offer for their cards <b>${money(m.cash)}</b> <span class="mu">at ${TRD.cashPct}%</span></span></div>
+  const m = trMath(), up = m.pos >= -0.005, even = Math.abs(m.pos) < 0.005, d = money(Math.abs(m.pos));
+  const big = even && m.mode === "buy" ? `<div class="tr-pos">${money(m.cout)}</div>` : even && m.mode === "sell" ? `<div class="tr-pos">${money(m.cin)}</div>`
+    : `<div class="tr-pos" style="color:var(${up ? "--up" : "--dn"})">${up ? "+" : "−"}${d}</div>`;
+  const sub = m.mode === "buy" ? (even ? "Cash you pay for their cards" : up ? `Paying ${d} less than your card prices` : `Paying ${d} more than your card prices`)
+    : m.mode === "sell" ? (even ? "Cash they pay for your cards" : up ? `Getting ${d} more than your cards' value` : `Getting ${d} less than your cards' value`)
+    : m.mode === "trade" ? (!even ? (up ? `You come out ${d} ahead` : `You're short ${d}`) : m.cout > 0 ? `Even, with ${money(m.cout)} cash from you` : m.cin > 0 ? `Even, with ${money(m.cin)} cash from them` : "Even trade") : "";
+  const kind = { trade: "Trade", buy: "Cash buy", sell: "Cash sale" }[m.mode];
+  const st = m.mode === "buy" ? `<span>Their cards <b>${money(m.getMk)}</b></span><span>Cash you pay <b>${money(m.cout)}</b>${m.getMk > 0 ? ` <span class="mu">= ${trPct2(m.cout / m.getMk * 100)}% of market</span>` : ""}</span>
+      <span>${m.cout <= m.getMk ? "Under" : "Over"} market by <b>${money(Math.abs(m.getMk - m.cout))}</b></span>`
+    : m.mode === "sell" ? `<span>Your cards <b>${money(m.give)}</b></span><span>Cash they pay <b>${money(m.cin)}</b></span>`
+    : `<span>Your cards <b>${money(m.give)}</b></span><span>Their cards <b>${money(m.getMk)}</b> <span class="mu">= ${money(m.credit)} credit</span></span>
+      ${m.need != null ? `<span>To cover your cards, they need <b>${money(m.need)}</b> <span class="mu">at ${trPct2(TRD.pct)}%</span></span>` : ""}
+      ${m.mode === "trade" ? `<span>Cash offer for their cards <b>${money(m.cash)}</b> <span class="mu">at ${TRD.cashPct}%</span></span>` : ""}`;
+  return `<div class="tr-top"><div>${kind ? `<div class="mu" style="font-size:12.5px">${kind}</div>` : ""}${big}${sub ? `<div class="mu" style="font-size:12.5px">${sub}</div>` : ""}</div><div class="tr-btns"><button class="pill" type="button" data-tx="sum" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>Trade summary</button>${TRD.editOf ? "" : `<button class="pill" type="button" data-tx="new" ${TRD.give.length || TRD.get.length || +TRD.cashIn || +TRD.cashOut ? "" : "disabled"}>New trade</button>`}</div></div>
+    <div class="tr-st">${st}</div>
     ${m.missing ? `<div class="mu" style="font-size:12.5px">${m.missing} card${m.missing === 1 ? " has" : "s have"} no price yet and count as $0.</div>` : ""}`;
 }
+// the one cash box: who pays (you or them) follows the cash in it, or which way the deal leans when there's none
+const trCashDir = () => (+TRD.cashOut > 0 ? "you" : +TRD.cashIn > 0 ? "they" : trMode() === "sell" ? "they" : "you");
+const trCashNote = () => (trCashAuto() ? `<span>Fills itself to even the deal</span>`
+  : `<span>🔒 You typed this, so it stays put</span><button class="pill" type="button" data-tx="ceven" style="margin-left:auto;padding:4px 12px;font-size:13px">Reset to even</button>`);
+let trRMode = "";
 // update the numbers in place (so typing in a box isn't interrupted)
 function trDraw() {
   if (!tradeOpen) return;
-  const b = $("tr-bal"); if (!b) return render();
+  const b = $("tr-bal"); if (!b || trRMode !== trMode()) return render();
   b.innerHTML = trBalHTML();
   { const sb = $("sv-on"); if (sb) sb.innerHTML = svBanner(); }
   for (const c of [...TRD.give, ...TRD.get]) { const v = document.querySelector(`[data-tv="${c.id}"]`); if (v) v.innerHTML = trValTxt(c); const n = document.querySelector(`[data-tn="${c.id}"]`); if (n) n.textContent = trNote(c); const gb = document.querySelector(`[data-tgb="${c.id}"]`); if (gb) { const h = trGBtn(c); if (gb.innerHTML !== h) gb.innerHTML = h; } trSyncCr(c); }
   const m = trMath(); for (const [id, v] of [["tr-tg", m.give], ["tr-tt", m.getMk]]) { const e = $(id); if (e) e.textContent = money(v); }
-  { const n = $("tr-pct"), r = $("tr-rg"); if (n && document.activeElement !== n) n.value = trPct2(TRD.pct); if (r && document.activeElement !== r) r.value = Math.min(100, Math.round(TRD.pct)); trRowsPct(); }
-  const pr = $("tr-pr"); if (pr) pr.querySelectorAll("[data-tpp]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tpp === TRD.pct)));
-  const au = $("tr-cauto"); if (au) au.checked = trCashAuto();
-  if (trCashAuto()) for (const [id, k] of [["tr-cin", "cashIn"], ["tr-cout", "cashOut"]]) { const i = $(id); if (i && document.activeElement !== i) i.value = trMoneyIn(TRD[k]); }
+  { const n = $("tr-pct"), r = $("tr-rg"); if (n && document.activeElement !== n) n.value = trPct2(trAP()); if (r && document.activeElement !== r) r.value = Math.min(100, Math.round(trAP())); trRowsPct(); }
+  const pr = $("tr-pr"); if (pr) pr.querySelectorAll("[data-tpp]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tpp === trAP())));
+  { const dir = trCashDir(), l = $("tr-cdl"), i = $("tr-c1"), nt = $("tr-cnote"); if (l) l.textContent = `Cash ${dir} pay $`;
+    if (i && document.activeElement !== i) { i.dataset.dir = dir; i.value = trMoneyIn(dir === "you" ? TRD.cashOut : TRD.cashIn); }
+    if (nt) { const h = trCashNote(); if (nt.innerHTML !== h) nt.innerHTML = h; }
+    const cp = $("tr-cpct"); if (cp && document.activeElement !== cp) cp.value = TRD.cashPct; }
 }
 function trPickHTML() {
   const w = trFind.toLowerCase().split(/\s+/).filter(Boolean);
@@ -330,15 +354,16 @@ function trWatchMore() {
   trMoreObs.disconnect(); document.querySelectorAll(".tr [data-tsmore], .tr [data-tpmore]").forEach((b) => trMoreObs.observe(b));
 }
 function renderTrade(box) {
+  trRMode = trMode();
   box.innerHTML = `<div class="tr">
   ${trTopHTML()}${shBanner()}${TRD.savedId && !TRD.editOf ? `<div class="sv-on" id="sv-on" role="note">${svBanner()}</div>` : ""}${TRD.editOf ? (() => { const r = TH.find((x) => x.id === TRD.editOf); return `<div class="th-warn ed" role="note">Editing the trade from ${r ? thDate(r.at) : "your history"}. Change it, then Save changes, or Cancel edit to put it back as it was.</div>`; })() : ""}
   <div class="tr-bal" id="tr-bal">${trBalHTML()}</div>
   <div class="tr-sec tr-pctsec">
-    <div class="tr-cash"><label>Cash they add $<input id="tr-cin" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(TRD.cashIn)}" placeholder="0"></label><label>Cash you add $<input id="tr-cout" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(TRD.cashOut)}" placeholder="0"></label><label>Cash offer %<input id="tr-cpct" type="number" min="0" step="any" inputmode="decimal" value="${TRD.cashPct}"></label>
-      <label class="tr-auto"><input type="checkbox" id="tr-cauto" ${trCashAuto() ? "checked" : ""}> Fill cash automatically to even the trade at the trade %</label></div>
-    <div class="tr-h"><b>Their trade %</b><label class="sq-pn"><input id="tr-pct" type="number" min="0" step="any" inputmode="decimal" value="${trPct2(TRD.pct)}" aria-label="Trade percent for their cards">%</label></div>
-    <input type="range" class="sq-rg" id="tr-rg" min="0" max="100" step="1" value="${Math.min(100, Math.round(TRD.pct))}" aria-label="Trade percent for their cards">
-    <div class="sq-pp" id="tr-pr">${SQ_PRESETS.map((x) => `<button type="button" class="sq-pb" data-tpp="${x}" aria-pressed="${TRD.pct === x}">${x}%</button>`).join("")}</div></div>
+    <div class="tr-cash"><label style="grid-column:${trMode() === "buy" ? "1/-1" : "span 2"}"><span id="tr-cdl">Cash ${trCashDir()} pay $</span><input id="tr-c1" data-dir="${trCashDir()}" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(trCashDir() === "you" ? TRD.cashOut : TRD.cashIn)}" placeholder="0"></label>${trMode() === "buy" ? "" : `<label>Cash offer %<input id="tr-cpct" type="number" min="0" step="any" inputmode="decimal" value="${TRD.cashPct}"></label>`}
+      <div class="tr-auto" id="tr-cnote">${trCashNote()}</div></div>
+    <div class="tr-h"><b>${trMode() === "buy" ? "Cash offer %" : "Their trade %"}</b><label class="sq-pn"><input id="tr-pct" type="number" min="0" step="any" inputmode="decimal" value="${trPct2(trAP())}" aria-label="${trMode() === "buy" ? "Cash offer percent" : "Trade percent"} for their cards">%</label></div>
+    <input type="range" class="sq-rg" id="tr-rg" min="0" max="100" step="1" value="${Math.min(100, Math.round(trAP()))}" aria-label="${trMode() === "buy" ? "Cash offer percent" : "Trade percent"} for their cards">
+    <div class="sq-pp" id="tr-pr">${SQ_PRESETS.map((x) => `<button type="button" class="sq-pb" data-tpp="${x}" aria-pressed="${trAP() === x}">${x}%</button>`).join("")}</div></div>
   <div class="tr-cols">
   <div class="tr-sec tr-you"><div class="tr-h"><b>Your cards</b><span class="tr-hc"><span class="mu">${TRD.give.length} card${TRD.give.length === 1 ? "" : "s"}</span><b id="tr-tg">${money(trMath().give)}</b></span></div>
     <div class="tr-srch"><div class="tr-add"><input id="tr-find" type="search" placeholder="Your portfolio…" value="${esc(trFind)}" autocomplete="off"><button type="button" class="pill tr-cam" data-tx="scang" aria-label="Scan your card">📷</button></div>
@@ -420,6 +445,7 @@ document.addEventListener("click", (e) => {
   else if (d.tx === "save") svSave();
   else if (d.tx === "savenew") svSave(true);
   else if (d.tx === "new") trNew();
+  else if (d.tx === "ceven") { TRD.cashAuto = true; trSave(); trDraw(); }
   else if (d.tx === "sum") trSummary();
   else if (d.tpick) { const x = P.items.find((y) => y.id === d.tpick); if (x) { trAddFromPortfolio(x); trFind = ""; render(); } }
   else if (d.tsmore) trSugMoreLoad(d.tsmore);
@@ -429,16 +455,16 @@ document.addEventListener("click", (e) => {
   else if (d.tcertx) { trCertPend = null; render(); }
   else if (d.tgp) { const c = [...TRD.give, ...TRD.get].find((x) => x.id === d.tgp); if (c) trGradedLookup(c); }
   else if (d.tdel) { TRD.give = TRD.give.filter((c) => c.id !== d.tdel); TRD.get = TRD.get.filter((c) => c.id !== d.tdel); trSave(); render(); }
-  else if (d.tpp) { trSetPct(+d.tpp); trSave(); const n = $("tr-pct"), r = $("tr-rg"); if (n) n.value = TRD.pct; if (r) r.value = TRD.pct; trDraw(); trRowsPct(); }
+  else if (d.tpp) { trSetPct(+d.tpp); trSave(); const n = $("tr-pct"), r = $("tr-rg"); if (n) n.value = trAP(); if (r) r.value = trAP(); trDraw(); trRowsPct(); }
   else if (d.tzm) { const c = [...TRD.give, ...TRD.get].find((x) => x.id === d.tzm); if (c) ppZoom([c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : "", c.img], c.name); }
 });
 // the list-wide % shows as the placeholder in each card's own % box
-function trRowsPct() { document.querySelectorAll('.tr [data-tf="pct"]').forEach((i) => (i.placeholder = trPct2(TRD.pct))); }
+function trRowsPct() { document.querySelectorAll('.tr [data-tf="pct"]').forEach((i) => (i.placeholder = trPct2(trAP()))); }
 document.addEventListener("input", (e) => {
   const t = e.target; if (!t.closest || !t.closest(".tr")) return;
-  if (t.id === "tr-pct" || t.id === "tr-rg") { if (t.value === "" || !Number.isFinite(+t.value)) return; trSetPct(Math.max(0, Math.round(+t.value * 10) / 10)); const o = t.id === "tr-pct" ? $("tr-rg") : $("tr-pct"); if (o) o.value = t.id === "tr-pct" ? Math.min(100, Math.round(TRD.pct)) : TRD.pct; trSave(); trDraw(); trRowsPct(); return; }
-  if (t.id === "tr-cin" || t.id === "tr-cout" || t.id === "tr-cpct") { const v = Math.max(0, +t.value || 0); if (t.id === "tr-cin") { TRD.cashIn = v; TRD.cashAuto = false; } else if (t.id === "tr-cout") { TRD.cashOut = v; TRD.cashAuto = false; } else TRD.cashPct = v; trSave(); trDraw(); return; }
-  if (t.id === "tr-cauto") { TRD.cashAuto = t.checked; if (!t.checked) { TRD.cashIn = +TRD.cashIn || 0; TRD.cashOut = +TRD.cashOut || 0; } trSave(); trDraw(); return; }
+  if (t.id === "tr-pct" || t.id === "tr-rg") { if (t.value === "" || !Number.isFinite(+t.value)) return; trSetPct(Math.max(0, Math.round(+t.value * 10) / 10)); const o = t.id === "tr-pct" ? $("tr-rg") : $("tr-pct"); if (o) o.value = t.id === "tr-pct" ? Math.min(100, Math.round(trAP())) : trAP(); trSave(); trDraw(); trRowsPct(); return; }
+  if (t.id === "tr-c1") { const v = Math.max(0, +t.value || 0); TRD.cashAuto = false; if (t.dataset.dir === "they") { TRD.cashIn = v; TRD.cashOut = 0; } else { TRD.cashOut = v; TRD.cashIn = 0; } trSave(); trDraw(); return; }
+  if (t.id === "tr-cpct") { TRD.cashPct = Math.max(0, +t.value || 0); trSave(); trDraw(); return; }
   if (t.id === "tr-find") { trFind = t.value; trPickN = 20; const h = $("tr-hits"); if (h) h.innerHTML = trPickHTML(); trWatchMore(); return; }
   if (t.id === "tr-sq-give" || t.id === "tr-sq-get") {
     const side = t.id === "tr-sq-give" ? "give" : "get", q = t.value.trim(); clearTimeout(trSugT);
@@ -481,7 +507,7 @@ function trSumHTML() {
   const m = trMath(), mine = trSumMine, cin = +TRD.cashIn || 0, cout = +TRD.cashOut || 0;
   const giveQ = TRD.give.reduce((a, c) => a + trQ(c), 0), getQ = TRD.get.reduce((a, c) => a + trQ(c), 0);
   const up = m.pos >= -0.005;
-  const perCard = TRD.get.some((c) => c.pct != null && c.pct !== TRD.pct);
+  const perCard = TRD.get.some((c) => c.pct != null && c.pct !== trAP());
   const line = (l, v, cls) => `<div class="ts-l${cls ? " " + cls : ""}"><span>${l}</span><b>${v}</b></div>`;
   const d = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   return `<div class="ts-card" id="ts-card">
@@ -495,8 +521,8 @@ function trSumHTML() {
         ${line("Market total", money(m.getMk), "tot")}${cin > 0 ? line("Cash needed to complete trade", money(cin), "cash") : ""}</div>
     </div>
     <div class="ts-bal">
-      ${mine ? line(`Trade credit for their cards at ${TRD.pct}%${perCard ? " (some cards set separately)" : ""}`, money(m.credit))
-        + line(`Their cards needed at ${TRD.pct}%`, m.need != null ? money(m.need) : "—")
+      ${mine ? line(`${m.mode === "buy" ? "Cash offer" : "Trade credit"} for their cards at ${trPct2(trAP())}%${perCard ? " (some cards set separately)" : ""}`, money(m.credit))
+        + (m.need != null ? line(`Their cards needed at ${trPct2(TRD.pct)}%`, money(m.need)) : "")
         + `<div class="ts-pos" style="color:var(${up ? "--up" : "--dn"})"><span>My position</span><b>${up ? "+" : "−"}${money(Math.abs(m.pos))}</b></div>` : ""}
     </div>
     <div class="ts-ft mu">Raw cards at TCGplayer market price${TRD.give.concat(TRD.get).some(trGraded) ? ", graded cards at Collectr's price or recent eBay sales" : ""}${TRD.give.concat(TRD.get).some((c) => c.own > 0) ? ", typed prices where set" : ""}.${m.missing ? ` ${m.missing} card${m.missing === 1 ? " has" : "s have"} no price and count${m.missing === 1 ? "s" : ""} as $0.` : ""}</div>
@@ -707,7 +733,7 @@ let SV = (() => { try { const a = JSON.parse(localStorage.getItem(SV_KEY) || "[]
 function svStore() { try { localStorage.setItem(SV_KEY, JSON.stringify(SV)); } catch { toast("Couldn't save: this device's storage is full."); } }
 // what's kept of the analyzer: each card without its looked-up prices (those are fetched fresh when it's opened)
 const svCard = (c) => { const o = thClean(c); delete o.px; delete o.pxK; delete o.pxHi; delete o.pxHiK; delete o.est; delete o.live; return o; };
-const svSnap = () => ({ give: TRD.give.map(svCard), get: TRD.get.map(svCard), pct: TRD.pct, cashPct: TRD.cashPct, cashIn: +TRD.cashIn || 0, cashOut: +TRD.cashOut || 0 });
+const svSnap = () => ({ give: TRD.give.map(svCard), get: TRD.get.map(svCard), pct: TRD.pct, cashPct: TRD.cashPct, cashIn: +TRD.cashIn || 0, cashOut: +TRD.cashOut || 0, cashAuto: trCashAuto() });
 const svKey = (t) => JSON.stringify([t.give.map((c) => [c.name, c.set, c.num, c.cond, c.cp || 0, c.var, c.grade || "", trQ(c), c.own || 0, c.pct ?? null, c.pid || ""]), t.get.map((c) => [c.name, c.set, c.num, c.cond, c.cp || 0, c.var, c.grade || "", trQ(c), c.own || 0, c.pct ?? null]), +t.pct, +t.cashPct, +t.cashIn || 0, +t.cashOut || 0]);
 const svBanner = () => `Saved trade: <b>${esc(TRD.savedName || "Untitled")}</b> <span class="mu">· ${svDirty() ? "changes not saved yet" : "up to date"}</span>`;
 function svDirty() { const r = SV.find((x) => x.id === TRD.savedId); return !r || svKey(r.trd) !== svKey(svSnap()); }
@@ -760,7 +786,7 @@ async function svOpen(id) {
     if (!v) return; if (v === "save") { await svSave(); if (TRD.savedId && svDirty()) return; }
   }
   const back = (c) => { const o = { ...c, id: uid() }, x = o.pid && P.items.find((y) => y.id === o.pid); if (o.pid && !x) delete o.pid; else if (x) o.max = x.qty; return o; };
-  TRD = { give: r.trd.give.map(back), get: r.trd.get.map(back), pct: r.trd.pct, cashPct: r.trd.cashPct, cashIn: r.trd.cashIn || 0, cashOut: r.trd.cashOut || 0, savedId: r.id, savedName: r.name };
+  TRD = { give: r.trd.give.map(back), get: r.trd.get.map(back), pct: r.trd.pct, cashPct: r.trd.cashPct, cashIn: r.trd.cashIn || 0, cashOut: r.trd.cashOut || 0, cashAuto: r.trd.cashAuto ?? true, savedId: r.id, savedName: r.name };
   trSave(); trView = "an"; render(); scrollTo(0, 0); toast(`Opened “${r.name}”`);
 }
 async function svRename(id) {
