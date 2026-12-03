@@ -241,15 +241,26 @@ function trRow(c) {
       <select data-tf="var" data-tid="${c.id}" aria-label="Printing">${printOpts(printsCache.get(String(c.tcgId)) || (c.tcgId ? (c.var ? [c.var] : []) : PRINTS_ANY), c.var || "")}${!c.var && !printsCache.get(String(c.tcgId)) && c.tcgId ? `<option value="" selected disabled>Printing…</option>` : ""}</select>
       <label class="tr-q">×<input data-tf="qty" data-tid="${c.id}" type="number" min="1" ${c.max ? `max="${c.max}"` : ""} step="1" inputmode="numeric" value="${q}" aria-label="Quantity"></label>
       <label class="tr-p">$<input data-tf="own" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(c.own)}" placeholder="${each != null && !(c.own > 0) ? (Math.round(each * 100) / 100).toFixed(2) : "Price"}" aria-label="Price each (leave blank for market)"></label>
-      ${get ? `<label class="tr-c"><input data-tf="pct" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${c.pct != null ? c.pct : ""}" placeholder="${TRD.pct}" aria-label="Trade percent for this card">%</label>` : ""}
+      ${get ? `<label class="tr-c tr-cr">$<input data-tf="cr" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${trCrIn(c)}" placeholder="${trCrPh(c)}" aria-label="Credit or price paying for this card, each"></label><label class="tr-c"><input data-tf="pct" data-tid="${c.id}" type="number" min="0" step="any" inputmode="decimal" value="${c.pct != null ? trPct2(c.pct) : ""}" placeholder="${TRD.pct}" aria-label="Trade percent for this card">%</label>` : ""}
     </div><div class="tr-n mu" data-tn="${c.id}">${esc(note)}</div><div class="tr-gbw" data-tgb="${c.id}">${trGBtn(c)}</div></div>`;
+}
+// The $ box beside each of their cards' % box: what you're giving (credit or cash) for one copy. Typing either box
+// sets the other; a blank % box (the list-wide %) leaves the $ box blank too, with the amount at that % as its hint.
+const trPct2 = (v) => Math.round(v * 100) / 100;
+const trCrIn = (c) => { const e = trEach(c); return c.pct != null && e > 0 ? (Math.round(e * c.pct) / 100).toFixed(2) : ""; };
+const trCrPh = (c) => { const e = trEach(c); return e > 0 ? (Math.round(e * TRD.pct) / 100).toFixed(2) : "Credit"; };
+function trSyncCr(c) {
+  if (c.side !== "get") return;
+  const cr = document.querySelector(`[data-tf="cr"][data-tid="${c.id}"]`), pc = document.querySelector(`[data-tf="pct"][data-tid="${c.id}"]`);
+  if (cr) { cr.placeholder = trCrPh(c); if (document.activeElement !== cr) cr.value = trCrIn(c); }
+  if (pc && document.activeElement !== pc) pc.value = c.pct != null ? trPct2(c.pct) : "";
 }
 function trValTxt(c) {
   const each = trEach(c), q = trQ(c);
   if (each == null) return `<span class="mu">no price yet</span>`;
   const tot = each * q;
   if (c.side === "give") return `<b>${money(tot)}</b>${q > 1 ? ` <span class="mu">(${q} × ${money(each)})</span>` : ""}`;
-  return `<b>${money(tot)}</b>${q > 1 ? ` <span class="mu">(${q} × ${money(each)})</span>` : ""}<div class="mu">credit ${money(tot * trPctOf(c) / 100)} at ${trPctOf(c)}%</div>`;
+  return `<b>${money(tot)}</b>${q > 1 ? ` <span class="mu">(${q} × ${money(each)})</span>` : ""}<div class="mu">credit ${money(tot * trPctOf(c) / 100)} at ${trPct2(trPctOf(c))}%</div>`;
 }
 function trBalHTML() {
   const m = trMath(), up = m.pos >= -0.005;
@@ -265,7 +276,7 @@ function trDraw() {
   const b = $("tr-bal"); if (!b) return render();
   b.innerHTML = trBalHTML();
   { const sb = $("sv-on"); if (sb) sb.innerHTML = svBanner(); }
-  for (const c of [...TRD.give, ...TRD.get]) { const v = document.querySelector(`[data-tv="${c.id}"]`); if (v) v.innerHTML = trValTxt(c); const n = document.querySelector(`[data-tn="${c.id}"]`); if (n) n.textContent = trNote(c); const gb = document.querySelector(`[data-tgb="${c.id}"]`); if (gb) { const h = trGBtn(c); if (gb.innerHTML !== h) gb.innerHTML = h; } }
+  for (const c of [...TRD.give, ...TRD.get]) { const v = document.querySelector(`[data-tv="${c.id}"]`); if (v) v.innerHTML = trValTxt(c); const n = document.querySelector(`[data-tn="${c.id}"]`); if (n) n.textContent = trNote(c); const gb = document.querySelector(`[data-tgb="${c.id}"]`); if (gb) { const h = trGBtn(c); if (gb.innerHTML !== h) gb.innerHTML = h; } trSyncCr(c); }
   const m = trMath(); for (const [id, v] of [["tr-tg", m.give], ["tr-tt", m.getMk]]) { const e = $(id); if (e) e.textContent = money(v); }
   const pr = $("tr-pr"); if (pr) pr.querySelectorAll("[data-tpp]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tpp === TRD.pct)));
   const au = $("tr-cauto"); if (au) au.checked = trCashAuto();
@@ -425,6 +436,7 @@ document.addEventListener("input", (e) => {
   if (t.dataset.tf === "qty") { c.qty = Math.max(1, Math.min(c.max || 9999, Math.round(+t.value || 1))); }
   else if (t.dataset.tf === "own") c.own = Math.max(0, +t.value || 0);
   else if (t.dataset.tf === "pct") c.pct = t.value === "" || !Number.isFinite(+t.value) ? null : Math.max(0, +t.value);
+  else if (t.dataset.tf === "cr") { if (t.value === "") c.pct = null; else { const e = trEach(c); if (!(e > 0) || !Number.isFinite(+t.value)) return; c.pct = Math.round(Math.max(0, +t.value) / e * 1e6) / 1e4; } }
   else return;
   trSave(); trDraw();
 });
@@ -445,7 +457,7 @@ function trSumRow(c, mine) {
   const pic = c.img || (c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : "");
   return `<div class="ts-r"><span class="ts-pic">${pic ? `<img src="${esc(pic)}" alt="">` : ""}</span>
     <span class="ts-m"><b class="ptn" data-ptn="${c.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(c.name)}</b>${snHTML(c.set, c.num)}<span class="ts-tg"><i>${esc(cond)}</i>${c.var ? `<i>${esc(c.var)}</i>` : ""}${q > 1 ? `<i>×${q}</i>` : ""}</span>
-    <span class="ts-v"><b>${tot != null ? money(tot) : "—"}</b>${q > 1 && each != null ? `<small>${money(each)} each</small>` : ""}${get && mine && tot != null ? `<small>${pc}% = ${money(tot * pc / 100)}</small>` : ""}</span></span></div>`;
+    <span class="ts-v"><b>${tot != null ? money(tot) : "—"}</b>${q > 1 && each != null ? `<small>${money(each)} each</small>` : ""}${get && mine && tot != null ? `<small>${trPct2(pc)}% = ${money(tot * pc / 100)}</small>` : ""}</span></span></div>`;
 }
 function trSumHTML() {
   const m = trMath(), mine = trSumMine, cin = +TRD.cashIn || 0, cout = +TRD.cashOut || 0;
@@ -541,7 +553,7 @@ function shCounterHTML(x, k, i) {
     <div class="sh-kv"><span>Trade %</span><b>${k.pct}%${was(k.pct, t.pct, (z) => z + "%")}</b><span>Cash %</span><b>${k.cashPct}%${was(k.cashPct, t.cashPct, (z) => z + "%")}</b>
     ${k.cashIn || t.cashIn ? `<span>Cash they add</span><b>${money(k.cashIn)}${was(k.cashIn, t.cashIn, money)}</b>` : ""}${k.cashOut || t.cashOut ? `<span>Cash you add</span><b>${money(k.cashOut)}${was(k.cashOut, t.cashOut, money)}</b>` : ""}
     <span>Credit for their cards</span><b>${money(credit)}</b><span>Your position at their numbers</span><b style="color:var(${up ? "--up" : "--dn"})">${up ? "+" : "−"}${money(Math.abs(pos))}</b></div>
-    ${per ? `<div class="mu" style="font-size:12px;margin-top:4px">Card by card: ${t.get.map((c) => `${esc(c.name)} ${pc(c)}%`).join(" · ")}</div>` : ""}
+    ${per ? `<div class="mu" style="font-size:12px;margin-top:4px">Card by card: ${t.get.map((c) => `${esc(c.name)} ${trPct2(pc(c))}%`).join(" · ")}</div>` : ""}
     <button type="button" class="ppm-x primary" data-shload="${i}" style="width:100%;margin-top:10px">Open in trade analyzer</button></div>`;
 }
 // the share panel: link, QR code, settings, activity
