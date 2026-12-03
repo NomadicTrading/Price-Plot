@@ -321,7 +321,7 @@ function renderTrade(box) {
     <div class="tr-hits" id="tr-sug-get">${trSugHTML("get")}</div>${trCertHTML("get")}</div>
     ${TRD.get.map(trRow).join("")}</div>
   </div>
-  <div class="bar"><button class="pill on" type="button" data-tx="done" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>${TRD.editOf ? "Save changes" : "Complete trade"}</button>${TRD.editOf ? "" : `<button class="pill" type="button" data-tx="save" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>${TRD.savedId ? "Update saved trade" : "Save for later"}</button>`}</div>
+  <div class="bar"><button class="pill on" type="button" data-tx="done" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>${TRD.editOf ? "Save changes" : "Complete trade"}</button>${TRD.editOf ? "" : `<button class="pill" type="button" data-tx="save" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>${TRD.savedId ? "Update saved trade" : "Save for later"}</button>${TRD.savedId && SV.some((r) => r.id === TRD.savedId) ? `<button class="pill" type="button" data-tx="savenew" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>Save as new trade</button>` : ""}`}</div>
   <div class="sm">Your cards count at full market value; theirs at the trade % (set one card's own % in its box). The green or red number is where you stand: trade credit plus cash they add, minus your cards and cash you add. Graded cards use Collectr's price when the card is in your portfolio, otherwise tap Get eBay price for an estimate from recent eBay sales at that grade.</div></div>`;
   if (trCertOn === null) { trCertOn = false; getJSON("/api/psacert/check").then((j) => { if (j.on) { trCertOn = true; if (tradeOpen && trView === "an" && !document.activeElement.closest(".tr input")) render(); } }).catch(() => {}); }
   for (const c of [...TRD.give, ...TRD.get]) { if (c.pxNote === "type Collectr's price" && c.px == null) c.pxK = null; delete c.gBusy; if (c.pxK !== [c.cond, c.var, c.grade].join("|") && !(c.pid && trEach(c) != null)) trPrice(c); trLoadPrints(c); trLive(c); trPriceHi(c); trFullNum(c); }
@@ -389,6 +389,7 @@ document.addEventListener("click", (e) => {
   else if (d.tx === "scang") { sqTarget = "tradeGive"; sqOpen(); }
   else if (d.tx === "done") trComplete();
   else if (d.tx === "save") svSave();
+  else if (d.tx === "savenew") svSave(true);
   else if (d.tx === "new") trNew();
   else if (d.tx === "sum") trSummary();
   else if (d.tpick) { const x = P.items.find((y) => y.id === d.tpick); if (x) { trAddFromPortfolio(x); trFind = ""; render(); } }
@@ -695,16 +696,18 @@ function svAskName(title, def, extra) {
     addEventListener("keydown", key); document.body.appendChild(ov); inp.focus(); inp.select();
   });
 }
-async function svSave() {
+// asNew: keep the saved trade as it was and save what's in the analyzer as a separate trade
+async function svSave(asNew) {
   if (TRD.editOf || (!TRD.give.length && !TRD.get.length)) return false;
   const have = TRD.savedId && SV.find((r) => r.id === TRD.savedId);
-  const def = have ? have.name : `Trade ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
-  const a = await svAskName(have ? "Update saved trade" : "Save trade for later", def, have ? "Save as a new trade" : ""); if (!a) return false;
+  const def = have ? (asNew ? `${have.name} (copy)`.slice(0, 60) : have.name) : `Trade ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const a = have && asNew ? await svAskName("Save as a new trade", def).then((x) => x && { ...x, asNew: true })
+    : await svAskName(have ? "Update saved trade" : "Save trade for later", def, have ? "Save as a new trade" : ""); if (!a) return false;
   const now = Date.now(), trd = svSnap();
   if (have && !a.asNew) { have.name = a.name; have.upd = now; have.trd = trd; SV = [have, ...SV.filter((r) => r !== have)]; }
   else { const r = { id: uid(), name: a.name, at: now, upd: now, trd }; SV.unshift(r); TRD.savedId = r.id; }
   TRD.savedName = a.name; svStore(); trSave(); render();
-  toast(`Saved “${a.name}”. Open it again from Saved.`); return true;
+  toast(have && a.asNew ? `Saved “${a.name}” as a new trade. “${have.name}” is unchanged in Saved.` : `Saved “${a.name}”. Open it again from Saved.`); return true;
 }
 // New trade: save the one in the analyzer (named, to Saved) or clear it, then start with an empty analyzer
 async function trNew() {
