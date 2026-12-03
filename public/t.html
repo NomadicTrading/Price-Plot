@@ -157,7 +157,7 @@ function upd() {
   const n = (a) => a.reduce((x, c) => x + q(c), 0), none = `<div class="mu" style="padding:6px 0;font-size:13px">No cards</div>`;
   $("cards").innerHTML = `<div class="cols">
     <div class="side them"><div class="sh"><b>Your cards</b><span class="mu">${n(t.get)} card${n(t.get) === 1 ? "" : "s"}</span></div>
-      ${t.get.map((c) => crow(c, c.px > 0 ? `<small>${money(val(c) * pctOf(c) / 100)} at ${pctOf(c)}%</small>` : "")).join("") || none}
+      ${t.get.map((c) => crow(c, c.px > 0 ? `<small>${money(val(c) * pctOf(c) / 100)} at ${Math.round(pctOf(c) * 100) / 100}%</small>` : "")).join("") || none}
       <div class="ctot"><span>Market total</span><b>${money(m.mine)}</b></div>${C.cashIn > 0 ? `<div class="ccash"><span>Cash needed to complete trade</span><b>${money(C.cashIn)}</b></div>` : ""}</div>
     <div class="side"><div class="sh"><b>${Who()}'s cards</b><span class="mu">${n(t.give)} card${n(t.give) === 1 ? "" : "s"}</span></div>
       ${t.give.map((c) => crow(c)).join("") || none}
@@ -171,7 +171,7 @@ function upd() {
     <div class="ln"><span>${Who()}'s cards</span><b>${money(m.out)}</b></div>
     <div class="ln sep"><span>Or sell your cards for cash at ${C.cashPct}%</span><b>${money(m.cash)}</b></div>`;
   for (const k of ["pct", "cashPct"]) { const n = $(k + "n"); if (n && document.activeElement !== n) n.value = C[k]; const r = $(k + "r"); if (r) r.hidden = C[k] === D.trade[k] && !(k === "pct" && C.per); }
-  document.querySelectorAll("[data-cpv]").forEach((v) => { const c = D.trade.get.find((x) => x.id === v.dataset.cpv); v.innerHTML = `${pctOf(c)}%<small>${c.px > 0 ? money(val(c) * pctOf(c) / 100) : ""}</small>`; });
+  document.querySelectorAll("[data-cpv]").forEach((v) => { const c = D.trade.get.find((x) => x.id === v.dataset.cpv); v.innerHTML = `${Math.round(pctOf(c) * 100) / 100}%<small>${c.px > 0 ? money(val(c) * pctOf(c) / 100) : ""}</small>`; });
 }
 function drawSend() {
   const b = $("sendbox"); if (!b || !D.allow.send) return;
