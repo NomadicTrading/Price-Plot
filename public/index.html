@@ -838,7 +838,8 @@ function sugRender(){
   <span class="sug-v">${c.nm!=null?pf(c.nm):"–"}<small>${c.sealed?"sealed":c.overall?"market":"NM"}</small></span></button>`}).join("")+(sugMore?`<button type="button" class="sug-more" data-smore="1">${sugBusy?"Loading more…":"Show more"}</button>`:""))}
 function sugPick(i){const c=sugItems[i];if(!c)return;
  const num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):"");
- $("q").value=[c.name,num].filter(Boolean).join(" ");sugQ=$("q").value;sugHide();
+ // the search bar gets the name and number as eBay titles write them ("Gengar 085/202"), never with a #, so the eBay tab finds it too
+ $("q").value=[c.name,String(num).replace(/^#+\s*/,"")].filter(Boolean).join(" ").replace(/\s+#\s*(?=\w)/g," ");sugQ=$("q").value;sugHide();
  if(c.print)tprintWant=c.print; // the TCGplayer tab opens on this printing
  tWant={id:String(c.tcgId||""),set:c.set||"",...(c.sealed?{sealed:{name:c.name,set:c.set||"",image:c.image||"",nm:c.nm,print:c.print||""}}:{})};
  tcgQ="";const b=$("tb").querySelector('[data-t="tcg"]');if(tab!=="tcg")b.click();else loadTcg()}
