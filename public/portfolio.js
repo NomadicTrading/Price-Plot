@@ -578,7 +578,7 @@ async function shStart(repaint) {
   const btn = document.querySelector("[data-share]"); if (btn) { btn.disabled = true; btn.textContent = "Making link…"; }
   try {
     const payload = shPayload();
-    const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trade: payload, opts: { name: shName, days: 7, contact: shContact }, ...(shPush ? { ownerSub: shPush } : {}) }) });
+    const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trade: payload, label: shLabelOf(TRD, payload), opts: { name: shName, days: 7, contact: shContact }, ...(shPush ? { ownerSub: shPush } : {}) }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Couldn't make the link. Try again.");
     const snap = JSON.parse(JSON.stringify({ ...TRD, shareCode: undefined }));
     SH.unshift({ code: j.code, key: j.key, made: j.made, exp: j.exp, payload, snap, seen: 0, seenM: Date.now(), last: j, fresh: true }); SH = SH.slice(0, 40); shStore();
@@ -654,6 +654,20 @@ const shDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short
 // the other person, by name when they gave one, otherwise by role: both sides have cards → trader, only yours → buyer, only theirs → seller
 const shRole = (x) => { const t = (x.last && x.last.trade) || x.payload || {}, g = (t.give || []).length, r = (t.get || []).length; return g && r ? "trader" : g ? "buyer" : r ? "seller" : "trader"; };
 const shThemL = (x) => (x.last && x.last.them && x.last.them.name) || "the " + shRole(x);
+// your label for a shared deal (only you see it): the saved trade's name, else its most valuable card and how many more
+function shAutoLabel(p) {
+  const cs = [...((p && p.give) || []), ...((p && p.get) || [])]; if (!cs.length) return "";
+  const top = cs.reduce((a, c) => ((+c.px || 0) * (+c.qty || 1) > (+a.px || 0) * (+a.qty || 1) ? c : a), cs[0]);
+  return (top.name || "Trade") + (cs.length > 1 ? ` + ${cs.length - 1} more` : "");
+}
+function shLabelOf(t, p) { return ((t && t.savedName) || "").trim() || shAutoLabel(p); }
+const shLbl = (x) => x.label || (x.last && x.last.label) || shAutoLabel(x.payload);
+// keep a link's label in step with the trade: saving or renaming it updates the next notification's title
+function shLabelSync() {
+  const x = TRD.shareCode && SH.find((y) => y.code === TRD.shareCode && y.exp > Date.now()); if (!x) return;
+  const want = shLabelOf(TRD, x.payload); if (!want || want === x.label) return;
+  x.label = want; shStore(); shApi(x.code, "PUT", { label: want }).then((j) => { x.last = j; shStore(); }).catch(() => { x.label = ""; });
+}
 const shThem = (x) => (x.last && x.last.them && x.last.them.name) || "The " + shRole(x);
 const shNewMsgs = (x) => ((x.last && x.last.msgs) || []).filter((m) => m.by === "them" && m.at > (x.seenM || 0));
 // the chat on your side: their messages on the left, yours on the right, counter-offers as cards you can load
@@ -723,7 +737,7 @@ function shPanel(code, repaint, tab) {
       <button type="button" class="ppm-x" data-shpause="${paused ? 0 : 1}" style="width:100%;margin-top:8px">${paused ? "Resume sharing" : "Pause sharing"}</button>
       <p class="mu" style="font-size:11.5px;margin:6px 0 0;text-align:center">${paused ? "Turns the same link back on, with the chat and history." : "Pause hides the trade but keeps the link, the chat and the history, so you can turn it back on."}</p>`;
     ov.innerHTML = `<div class="ppm sh" role="dialog" aria-modal="true" aria-label="Shared trade">
-      <div class="sh-hd"><h3>Shared with ${esc(shThemL(x))}${paused ? ` <span class="sh-tag">Paused</span>` : ""}</h3><button type="button" class="pill" data-shx="1">Done</button></div>
+      <div class="sh-hd"><div style="min-width:0"><h3>Shared with ${esc(shThemL(x))}${paused ? ` <span class="sh-tag">Paused</span>` : ""}</h3><div class="mu" style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(shLbl(x))}</div></div><button type="button" class="pill" data-shx="1">Done</button></div>
       <div class="sh-tabs" role="tablist"><button type="button" role="tab" data-shtab="msg" aria-selected="${tab === "msg"}">Messages${unread ? ` <span class="sh-dot">${unread}</span>` : ""}</button><button type="button" role="tab" data-shtab="link" aria-selected="${tab === "link"}">Link & settings</button></div>
       ${tab === "msg" ? msgTab : linkTab}</div>`;
     const npm = ov.querySelector(".ppm"), nta = ov.querySelector("#sh-msg");
@@ -827,7 +841,7 @@ function renderIfTrade() { shBadge(); }
 const shUnseen = () => SH.filter((x) => x.exp > Date.now() && x.last && (shNewMsgs(x).length || (x.last.counters || []).length > (x.seen || 0)));
 function shBanner() {
   const n = shUnseen(); if (!n.length) return `<span id="tr-shnew" hidden></span>`;
-  const k = n.reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), who = n.length === 1 ? " from " + esc(shThemL(n[0])) : "";
+  const k = n.reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), who = n.length === 1 ? ` from ${esc(shThemL(n[0]))} · ${esc(shLbl(n[0]))}` : "";
   return `<div class="sv-on sh-new" id="tr-shnew" role="note"><span><b>${k === 1 ? "New message" : k + " new messages"}${who}</b> on ${n.length === 1 ? "your shared trade" : n.length + " shared trades"}</span><button type="button" class="pill" data-shopen="${n[0].code}">View</button></div>`;
 }
 function shBadge() { const b = $("tr-shnew"); if (b) b.outerHTML = shBanner(); }
@@ -838,7 +852,7 @@ async function shPoll() {
   for (const x of SH.slice(0, 15)) {
     try {
       const before = x.last ? shNewMsgs(x).length : 0; x.last = await shApi(x.code, "GET"); x.exp = x.last.exp;
-      const n = shNewMsgs(x).length; if (n > before && !$("ppshare")) { shDing(); toast(`New message from ${shThemL(x)}`, { label: "View", run: () => shPanel(x.code, null, "msg") }); }
+      const n = shNewMsgs(x).length; if (n > before && !$("ppshare")) { shDing(); toast(`New message from ${shThemL(x)} · ${shLbl(x)}`, { label: "View", run: () => shPanel(x.code, null, "msg") }); }
     } catch {}
   }
   shStore(); shBadge(); shPolling = false;
@@ -853,7 +867,7 @@ function shOpenFromUrl(u) {
 setTimeout(() => shOpenFromUrl(), 600);
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "pp-open") shOpenFromUrl(e.data.url); });
 // the tab title counts unread messages
-setInterval(() => { const n = shUnseen().reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), base = document.title.replace(/^\(\d+\) /, ""); document.title = n ? `(${n}) ${base}` : base; shAppBadge(n); }, 3000);
+setInterval(() => { const n = shUnseen().reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), base = document.title.replace(/^\(\d+\) /, ""); document.title = n ? `(${n}) ${base}` : base; shAppBadge(n); shLabelSync(); }, 3000);
 setTimeout(shPoll, 3000); setInterval(shPoll, 60000); document.addEventListener("visibilitychange", () => { if (!document.hidden) shPoll(); });
 
 /* Complete trade: your cards leave the portfolio, theirs come in. What you gave (your cards at market, plus cash you

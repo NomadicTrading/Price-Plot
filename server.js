@@ -1399,7 +1399,7 @@ const seeHost = (req) => { if (!pushSubject && req.hostname && !/^(localhost|127
 const msgsOf = (x) => (x.msgs || (x.msgs = []));
 const themOf = (x) => (x.them || (x.them = { name: "", email: "", subs: [], mailAt: 0 }));
 const themPublic = (x) => { const t = themOf(x); return { name: t.name, push: (t.subs || []).length > 0, email: !!t.email }; };
-const shareOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, events: x.events, counters: x.counters, trade: x.trade, msgs: msgsOf(x), them: themPublic(x), push: (x.subs || []).length > 0, emailOn: MAIL_ON, vapid: VAPID.pub });
+const shareOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, label: x.label || "", events: x.events, counters: x.counters, trade: x.trade, msgs: msgsOf(x), them: themPublic(x), push: (x.subs || []).length > 0, emailOn: MAIL_ON, vapid: VAPID.pub });
 const shareView = (x) => ({ code: x.code, made: x.made, exp: x.exp, name: x.opts.name, allow: x.opts.allow, contact: x.opts.contact || {}, paused: !!x.opts.paused, trade: x.opts.paused ? null : x.trade,
   msgs: msgsOf(x), them: themPublic(x), vapid: VAPID.pub, emailOn: MAIL_ON });
 async function shareMine(req, res) {
@@ -1423,7 +1423,8 @@ app.post("/api/share", express.json({ limit: "1mb" }), async (req, res) => {
   let code = ""; for (let i = 0; i < 8 && !code; i++) { const c = Array.from(crypto.randomBytes(5), (b) => SHARE_ABC[b % SHARE_ABC.length]).join(""); if (!(await shareGet(c)) && !(await goneGet(c))) code = c; }
   if (!code) return res.status(503).json({ error: "Couldn't make a link right now. Try again." });
   const key = crypto.randomBytes(18).toString("base64url"), made = Date.now(), sub = pushSub(req.body && req.body.ownerSub);
-  const x = { code, key: shareHash(key), made, exp: made + opts.days * 864e5, opts, trade, events: [{ t: "made", at: made }], counters: [], msgs: [], subs: sub ? [sub] : [] };
+  // label: your own name for the deal (saved trade name, or its top card), only ever shown to you
+  const x = { code, key: shareHash(key), made, exp: made + opts.days * 864e5, opts, trade, label: str(req.body && req.body.label, 60), events: [{ t: "made", at: made }], counters: [], msgs: [], subs: sub ? [sub] : [] };
   await sharePut(code, x); await gonePut(x);
   res.json({ ...shareOwner(x), key, saved: kv.on });
 });
@@ -1437,6 +1438,7 @@ app.put("/api/share/:code", express.json({ limit: "1mb" }), async (req, res) => 
   if (x.opts.paused !== wasPaused) { x.events.push({ t: x.opts.paused ? "paused" : "resumed", at: Date.now() }); x.events = x.events.slice(-60); }
   if (b.trade) { const t = shareTrade(b.trade); if (t.give.length || t.get.length) { x.trade = t; const at = Date.now(); x.events.push({ t: "updated", at }); x.events = x.events.slice(-60); msgsOf(x).push({ id: crypto.randomBytes(4).toString("hex"), by: "me", at, up: true }); x.msgs = x.msgs.slice(-MSG_MAX); } }
   const sub = pushSub(b.ownerSub); if (sub) x.subs = addSub(x.subs, sub); if (b.ownerSub === null) x.subs = [];
+  if (b.label != null) x.label = str(b.label, 60);
   if (x.exp <= Date.now()) { await shareDel(x.code); return res.status(410).json({ error: "That makes the link already expired, so it was stopped." }); }
   await sharePut(x.code, x); await gonePut(x); res.json(shareOwner(x));
   if (b.trade) shareNotify(x, "them", { up: true });
@@ -1584,7 +1586,7 @@ async function shareNotify(x, to, m) {
     const base = pushSubject || "";
     if (to === "me") {
       const keep = [];
-      for (const s of x.subs || []) if (!(await pushSend(s, { title: them, body: what.slice(0, 180), url: "/?share=" + x.code, tag: "pp-" + x.code })).gone) keep.push(s);
+      for (const s of x.subs || []) if (!(await pushSend(s, { title: x.label ? `${them} · ${x.label}` : them, body: what.slice(0, 180), url: "/?share=" + x.code, tag: "pp-" + x.code })).gone) keep.push(s);
       if (keep.length !== (x.subs || []).length) { const y = await shareGet(x.code); if (y) { y.subs = keep; await sharePut(x.code, y); } }
       return;
     }
