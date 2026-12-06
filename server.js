@@ -623,6 +623,19 @@ const sugCache = new Map();
 // Refine options from the search box: type (cards / sealed), lang (en / jp), set, rarity, print, stype (kind of sealed product)
 const STYPE = { box: [/booster box/i, "booster box"], etb: [/elite trainer box/i, "elite trainer box"], bundle: [/bundle/i, "booster bundle"], tin: [/\btins?\b/i, "tin"],
   collection: [/collection|premium|super premium/i, "collection"], pack: [/\bpacks?\b|blister|sleeved/i, "booster pack"], case: [/\bcase\b/i, "case"] };
+// every printing of a card name with a given number (and set total, when typed), from up to 200 TCGplayer results for the name
+const numCache = new Map();
+async function sugByNumber(name, num, tot, lines) {
+  const key = [name.toLowerCase(), num.toLowerCase(), tot || "", (lines || []).join()].join("|"), hit = numCache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.list;
+  const z = (v) => String(v || "").toLowerCase().replace(/^([a-z]*)0+(?=\d)/, "$1"), want = z(num), wantT = tot ? z(tot) : "";
+  // pages of 50; if TCGplayer won't give 50 at once, the same range in two pages of 25
+  const pages = await Promise.all([0, 50, 100, 150].map((from) => tcgScan(name, { from, size: 50, lines }).catch(() => Promise.all([tcgScan(name, { from, size: 25, lines }), tcgScan(name, { from: from + 25, size: 25, lines })]).then((x) => x.flat()).catch(() => []))));
+  const seen = new Set(), list = [];
+  for (const c of pages.flat()) if (!seen.has(c.tcgId) && z(c.number) === want && (!wantT || z(c.printedTotal) === wantT)) { seen.add(c.tcgId); list.push(c); }
+  numCache.set(key, { exp: Date.now() + 6 * 3600e3, list }); if (numCache.size > 2000) numCache.delete(numCache.keys().next().value);
+  return list;
+}
 app.get("/api/suggest", async (req, res) => {
   const q = String(req.query.q || "").replace(/\s+/g, " ").trim().slice(0, 80);
   if (q.length < 3) return res.json({ items: [] });
@@ -638,8 +651,13 @@ app.get("/api/suggest", async (req, res) => {
   const sq = R.stype && !STYPE[R.stype][0].test(q) ? `${q} ${STYPE[R.stype][1]}` : R.set && !norm(q).includes(R.set) ? `${q} ${R.set}` : q;
   const fits = (c) => (R.type !== "cards" || !c.sealed) && (R.type !== "sealed" || c.sealed) && (!R.lang || (R.lang === "jp" ? c.jp : !c.jp)) &&
     (!R.set || norm(c.set).includes(R.set)) && (!R.rarity || String(c.rarity || "").toLowerCase() === R.rarity) && (!R.stype || STYPE[R.stype][0].test(c.name));
-  let prods; const raw = {};
-  try { prods = (await tcgScan(sq, { sealed: R.type !== "cards", lines: R.lang === "en" ? ["pokemon"] : R.lang === "jp" ? ["pokemon-japan"] : undefined, from: page * PER, size: PER, raw })).filter(fits); } catch (e) { return res.status(502).json({ error: e.message }); }
+  let prods; const raw = {}, lines = R.lang === "en" ? ["pokemon"] : R.lang === "jp" ? ["pokemon-japan"] : undefined;
+  // a card number at the end ("Gengar 85", "gengar #085", "Gengar 85/202"): TCGplayer's search doesn't match 85 to
+  // 085/202, so the name alone is searched several pages deep and the cards with that number come first
+  const nm = /^(.*[a-z].*?)\s+#?([a-z]{0,4}\d{1,4}[a-z]?)(?:\s*\/\s*([a-z]{0,4}\d{1,4}))?$/i.exec(q);
+  const numJob = nm && page === 0 && R.type !== "sealed" ? sugByNumber(nm[1].trim(), nm[2], nm[3], lines).catch(() => []) : Promise.resolve([]);
+  try { prods = (await tcgScan(sq, { sealed: R.type !== "cards", lines, from: page * PER, size: PER, raw })).filter(fits); } catch (e) { if (!nm) return res.status(502).json({ error: e.message }); prods = []; raw.n = 0; }
+  { const byNum = (await numJob).filter(fits); if (byNum.length) { const ids = new Set(byNum.map((c) => c.tcgId)); prods = [...byNum, ...prods.filter((c) => !ids.has(c.tcgId))]; } }
   const more = raw.n >= PER;
   const ORDER = ["normal", "holofoil", "reverse holofoil", "1st edition", "1st edition holofoil", "unlimited", "unlimited holofoil"];
   const rank = (p) => { const i = ORDER.indexOf(p.toLowerCase()); return i < 0 ? 99 : i; };
