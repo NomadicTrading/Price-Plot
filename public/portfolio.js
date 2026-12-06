@@ -591,7 +591,7 @@ function shCounterHTML(x, k, ci) {
   const v = (c) => (c.px > 0 ? c.px * (c.qty || 1) : 0), give = t.give.reduce((a, c) => a + v(c), 0);
   const per = Object.keys(k.cardPct || {}).length, pc = (c) => (per && k.cardPct[c.id] != null ? k.cardPct[c.id] : k.pct);
   const credit = t.get.reduce((a, c) => a + v(c) * pc(c) / 100, 0), pos = credit + k.cashIn - give - k.cashOut, up = pos >= -0.005;
-  return `<div class="sh-co${ci >= (x.seen || 0) ? " new" : ""}"><div class="sh-coh"><b>Counter-offer${x.last.them && x.last.them.name ? " from " + esc(x.last.them.name) : ""}</b><span class="mu">${shWhen(k.at)}</span></div>
+  return `<div class="sh-co${ci >= (x.seen || 0) ? " new" : ""}"><div class="sh-coh"><b>Counter-offer from ${esc(shThemL(x))}</b><span class="mu">${shWhen(k.at)}</span></div>
     ${k.note ? `<div class="sh-q">“${esc(k.note)}”</div>` : ""}
     <div class="sh-kv"><span>Trade %</span><b>${k.pct}%${was(k.pct, t.pct, (z) => z + "%")}</b><span>Cash %</span><b>${k.cashPct}%${was(k.cashPct, t.cashPct, (z) => z + "%")}</b>
     ${k.cashIn || t.cashIn ? `<span>Cash they add</span><b>${money(k.cashIn)}${was(k.cashIn, t.cashIn, money)}</b>` : ""}${k.cashOut || t.cashOut ? `<span>Cash you add</span><b>${money(k.cashOut)}${was(k.cashOut, t.cashOut, money)}</b>` : ""}
@@ -635,7 +635,10 @@ function shDing() {
 }
 const shTm = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const shDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const shThem = (x) => (x.last && x.last.them && x.last.them.name) || "Them";
+// the other person, by name when they gave one, otherwise by role: both sides have cards → trader, only yours → buyer, only theirs → seller
+const shRole = (x) => { const t = (x.last && x.last.trade) || x.payload || {}, g = (t.give || []).length, r = (t.get || []).length; return g && r ? "trader" : g ? "buyer" : r ? "seller" : "trader"; };
+const shThemL = (x) => (x.last && x.last.them && x.last.them.name) || "the " + shRole(x);
+const shThem = (x) => (x.last && x.last.them && x.last.them.name) || "The " + shRole(x);
 const shNewMsgs = (x) => ((x.last && x.last.msgs) || []).filter((m) => m.by === "them" && m.at > (x.seenM || 0));
 // the chat on your side: their messages on the left, yours on the right, counter-offers as cards you can load
 function shThread(x) {
@@ -677,10 +680,10 @@ function shPanel(code, repaint, tab) {
       : `<div class="sh-ns"><button type="button" class="pill" data-shpush="1">Get notifications on this phone</button></div>`;
     const theyGet = them.push ? "notifications on their phone" : them.email ? "email" : "";
     const msgTab = `${paused ? `<div class="sh-pz">This link is paused. They can't see the trade, but you can still message each other. <button type="button" class="lnk" data-shpause="0">Turn it back on</button></div>` : ""}
-      <div class="sh-ns">${theyGet ? `${esc(them.name || "They")} get${them.name ? "s" : ""} your replies by <b>${theyGet}</b>.` : `${esc(them.name || "They")} only see${them.name ? "s" : ""} your replies when the trade page is open.`}</div>${pushLine}
+      <div class="sh-ns">${theyGet ? `${esc(shThem(x))} gets your replies by <b>${theyGet}</b>.` : `${esc(shThem(x))} only sees your replies when the trade page is open.`}</div>${pushLine}
       <div class="sh-chl">${shThread(x)}</div>
       <div class="sh-cc">${changed && !paused ? `<div class="cc-c"><button type="button" data-shup="1">Attach updated trade</button></div>` : ""}
-        <div class="cc-r"><label for="sh-msg" style="position:absolute;left:-9999px">Message</label><textarea id="sh-msg" rows="1" maxlength="800" placeholder="Message ${esc(them.name || "them")}…"></textarea>
+        <div class="cc-r"><label for="sh-msg" style="position:absolute;left:-9999px">Message</label><textarea id="sh-msg" rows="1" maxlength="800" placeholder="Message ${esc(shThemL(x))}…"></textarea>
         <button type="button" class="snd" data-shsendmsg="1" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#14213D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button></div>
         <div class="sh-err" role="alert">${esc(err)}</div></div>`;
     const linkTab = `<div class="mu" style="font-size:12.5px">Link works until ${shWhen(x.exp)}</div>
@@ -704,7 +707,7 @@ function shPanel(code, repaint, tab) {
       <button type="button" class="ppm-x" data-shpause="${paused ? 0 : 1}" style="width:100%;margin-top:8px">${paused ? "Resume sharing" : "Pause sharing"}</button>
       <p class="mu" style="font-size:11.5px;margin:6px 0 0;text-align:center">${paused ? "Turns the same link back on, with the chat and history." : "Pause hides the trade but keeps the link, the chat and the history, so you can turn it back on."}</p>`;
     ov.innerHTML = `<div class="ppm sh" role="dialog" aria-modal="true" aria-label="Shared trade">
-      <div class="sh-hd"><h3>Shared with ${esc(them.name || "trader")}${paused ? ` <span class="sh-tag">Paused</span>` : ""}</h3><button type="button" class="pill" data-shx="1">Done</button></div>
+      <div class="sh-hd"><h3>Shared with ${esc(shThemL(x))}${paused ? ` <span class="sh-tag">Paused</span>` : ""}</h3><button type="button" class="pill" data-shx="1">Done</button></div>
       <div class="sh-tabs" role="tablist"><button type="button" role="tab" data-shtab="msg" aria-selected="${tab === "msg"}">Messages${unread ? ` <span class="sh-dot">${unread}</span>` : ""}</button><button type="button" role="tab" data-shtab="link" aria-selected="${tab === "link"}">Link & settings</button></div>
       ${tab === "msg" ? msgTab : linkTab}</div>`;
     const npm = ov.querySelector(".ppm"), nta = ov.querySelector("#sh-msg");
@@ -799,7 +802,7 @@ function renderIfTrade() { shBadge(); }
 const shUnseen = () => SH.filter((x) => x.exp > Date.now() && x.last && (shNewMsgs(x).length || (x.last.counters || []).length > (x.seen || 0)));
 function shBanner() {
   const n = shUnseen(); if (!n.length) return `<span id="tr-shnew" hidden></span>`;
-  const k = n.reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), who = n.length === 1 && n[0].last.them && n[0].last.them.name ? " from " + esc(n[0].last.them.name) : "";
+  const k = n.reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), who = n.length === 1 ? " from " + esc(shThemL(n[0])) : "";
   return `<div class="sv-on sh-new" id="tr-shnew" role="note"><span><b>${k === 1 ? "New message" : k + " new messages"}${who}</b> on ${n.length === 1 ? "your shared trade" : n.length + " shared trades"}</span><button type="button" class="pill" data-shopen="${n[0].code}">View</button></div>`;
 }
 function shBadge() { const b = $("tr-shnew"); if (b) b.outerHTML = shBanner(); }
@@ -810,7 +813,7 @@ async function shPoll() {
   for (const x of SH.slice(0, 15)) {
     try {
       const before = x.last ? shNewMsgs(x).length : 0; x.last = await shApi(x.code, "GET"); x.exp = x.last.exp;
-      const n = shNewMsgs(x).length; if (n > before && !$("ppshare")) { shDing(); toast(`New message from ${shThem(x) === "Them" ? "the other trader" : shThem(x)}`, { label: "View", run: () => shPanel(x.code, null, "msg") }); }
+      const n = shNewMsgs(x).length; if (n > before && !$("ppshare")) { shDing(); toast(`New message from ${shThemL(x)}`, { label: "View", run: () => shPanel(x.code, null, "msg") }); }
     } catch {}
   }
   shStore(); shBadge(); shPolling = false;

@@ -356,11 +356,11 @@ const nbRedraw = () => { const n = $("nbox"); if (n) n.innerHTML = notifyHTML();
 async function chatSend(text) {
   const ta = $("cmsg"); text = (text != null ? text : ta ? ta.value : "").trim(); chatErr = "";
   if (!text && !attach) return;
-  if (!ST.name) return firstSheet(text);
+  if (!ST.name && !ST.asked) return firstSheet(text); // asked once; the name is optional
   const btn = $("csend"); if (btn) btn.disabled = true;
   try {
     const url = attach ? `/api/share/${code}/counter` : `/api/share/${code}/msg`;
-    const body = attach ? { pct: C.pct, cashPct: C.cashPct, cashIn: C.cashIn, cashOut: C.cashOut, cardPct: C.per ? C.cardPct : {}, note: text, name: ST.name } : { text, name: ST.name };
+    const body = attach ? { pct: C.pct, cashPct: C.cashPct, cashIn: C.cashIn, cashOut: C.cashOut, cardPct: C.per ? C.cardPct : {}, note: text, ...(ST.name ? { name: ST.name } : {}) } : { text, ...(ST.name ? { name: ST.name } : {}) };
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({}));
     if (r.status === 404) return drawGone(j);
     if (!r.ok) throw new Error(j.error || "Couldn't send. Try again.");
@@ -376,8 +376,8 @@ function firstSheet(text) {
   const ov = document.createElement("div"); ov.className = "sheet-ov";
   const canPush = pushOK() && !needHome();
   ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Before your first message"><div class="grab"></div>
-    <div><h3 style="font-size:19px">Before your first message</h3><div class="mu" style="font-size:13px;margin-top:2px">${Who()} sees your name next to your messages.</div></div>
-    <label class="f">Your name<input id="sh-n" maxlength="40" autocomplete="name" value="${esc(ST.name)}" placeholder="First name is fine"></label>
+    <div><h3 style="font-size:19px">Before your first message</h3><div class="mu" style="font-size:13px;margin-top:2px">Add your name if you want ${who()} to see it next to your messages.</div></div>
+    <label class="f"><span>Your name <span class="mu" style="font-weight:400">(optional)</span></span><input id="sh-n" maxlength="40" autocomplete="name" value="${esc(ST.name)}" placeholder="First name is fine"></label>
     <div class="lbl" style="font-size:12px">When ${who()} replies</div>
     ${pushOK() || needHome() ? `<div class="nopt${ST.push ? " on" : ""}" id="sh-po"><div class="nopt-h"><div><b>Notifications on this phone</b><div class="mu">Even when this page is closed</div></div>${canPush ? `<button type="button" class="pl" data-pushon="1" style="background:var(--blue);border-color:var(--blue);color:var(--onb)">${ST.push ? "On" : "Turn on"}</button>` : ""}</div>
       ${needHome() ? `<div class="ios"><b>On iPhone? Add this page to your Home Screen first</b><ol><li>Tap the Share button</li><li>Choose <b>Add to Home Screen</b></li><li>Open the trade from your Home Screen and turn notifications on</li></ol></div>` : ""}</div>` : ""}
@@ -390,10 +390,10 @@ function firstSheet(text) {
     if (e.target === ov) return close();
     if (e.target.closest("[data-pushon]")) { const ok = await pushOn($("sh-n").value.trim()); const b = e.target.closest("[data-pushon]"); if (ok && b) { b.textContent = "On"; $("sh-po").classList.add("on"); } else if (!ok) $("sh-err").textContent = pushErr; }
     if (e.target.closest("#sh-go")) {
-      const n = $("sh-n").value.trim(); if (!n) { $("sh-err").textContent = "Add your name first."; $("sh-n").focus(); return; }
+      const n = $("sh-n").value.trim();
       const em = $("sh-e") && $("sh-e").value.trim();
-      if (em) { const ok = await notifyPost({ name: n, email: em }); if (!ok) return ($("sh-err").textContent = pushErr); }
-      ST.name = n; stSave(); close(); chatSend(text); nbRedraw();
+      if (em) { const ok = await notifyPost({ ...(n ? { name: n } : {}), email: em }); if (!ok) return ($("sh-err").textContent = pushErr); }
+      ST.name = n; ST.asked = true; stSave(); close(); chatSend(text); nbRedraw();
     }
   });
   document.body.appendChild(ov); setTimeout(() => $("sh-n").focus(), 50);
