@@ -205,7 +205,9 @@ async function useRequest() {
   if (kv.on && !usageLoaded) { usage = (await kv.get("usage")) || usage; usageLoaded = true; }
   const month = new Date().toISOString().slice(0, 7);
   if (usage.month !== month) usage = { month, n: 0 };
-  if (usage.n >= COMPS_LIMIT) return false;
+  // Price Plot's own count only decides when CompsAPI's count isn't available: it also counts lookups that failed, so
+  // it runs ahead of CompsAPI's (it stopped sold lookups at 90 while CompsAPI still had 12 of 100 left)
+  if (!qt && usage.n >= COMPS_LIMIT) return false;
   usage.n++;
   if (kv.on) await kv.set("usage", usage, 62 * 864e2);
   else { fs.mkdirSync("data", { recursive: true }); fs.writeFileSync(USAGE, JSON.stringify(usage)); }
