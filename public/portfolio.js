@@ -532,7 +532,7 @@ function trSummary() {
   const paint = () => { ov.innerHTML = `<div class="ts-wrap" role="dialog" aria-modal="true" aria-label="Trade summary">
     <div class="ts-bar"><label class="ts-tog"><input type="checkbox" data-tsm="1" ${trSumMine ? "checked" : ""}> Show trade % and my position</label><button type="button" class="pill" data-x="1">Close</button></div>
     ${trSumHTML()}
-    <button type="button" class="ppm-x primary ts-share" data-share="1">${shFor() ? "Shared with trader ›" : "Share with trader"}</button>
+    <button type="button" class="ppm-x primary ts-share" data-share="1">${shFor() ? `Shared with ${shFor().last && shFor().last.them && shFor().last.them.name ? esc(shFor().last.them.name) : trRole()} ›` : `Share with ${trRole()}`}</button>
     <p class="mu ts-shh">${shFor() ? "See the link, QR code and anything they've sent back." : "Makes a link they can open on their own phone, no app or account needed. They can try their own %s and send them back."}</p></div>`; };
   const close = () => { removeEventListener("keydown", key); ov.remove(); }, key = (e) => { if (e.key === "Escape") close(); };
   ov.onclick = (e) => { if (e.target === ov || e.target.closest("[data-x]")) close(); else if (e.target.closest("[data-share]")) shStart(paint); };
@@ -541,6 +541,8 @@ function trSummary() {
   paint(); addEventListener("keydown", key); document.body.appendChild(ov); ov.querySelector("[data-x]").focus();
 }
 
+// who the other person is in this trade: cards on both sides → trader, only yours → buyer, only theirs → seller
+function trRole() { const m = trMode(); return m === "sell" ? "buyer" : m === "buy" ? "seller" : "trader"; }
 /* Share with trader: a short link (and QR code) to a page where the other trader sees this trade, with prices frozen
    now, tries their own %s and sends them back. The link's code and key are kept on this phone (pp_shares); the key is
    needed to see activity, change settings or stop it. New counter-offers are checked for in the background. */
@@ -583,7 +585,7 @@ async function shStart(repaint) {
     TRD.shareCode = j.code; trSave();
     if (!j.saved) console.warn("Shared trades are kept in memory only (no database set), so links stop working when the server restarts.");
     if (repaint) repaint(); shPanel(j.code, repaint);
-  } catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = "Share with trader"; } }
+  } catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = "Share with " + trRole(); } }
 }
 const shWhen = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 function shCounterHTML(x, k, ci) {
