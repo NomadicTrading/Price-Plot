@@ -2,11 +2,20 @@
    one is tapped. It doesn't cache anything, so the app and trade pages always load fresh. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+// the red number on the Home Screen icon: one more for each message that arrives; the app sets the real count when it's opened
+async function badgeAdd() {
+  try {
+    const c = await caches.open("pp-badge"), r = await c.match("/n"), n = (r ? +(await r.text()) || 0 : 0) + 1;
+    await c.put("/n", new Response(String(n)));
+    if (self.navigator.setAppBadge) await self.navigator.setAppBadge(n);
+  } catch {}
+}
 self.addEventListener("push", (e) => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
   e.waitUntil((async () => {
     // always shown: phones (iPhone especially) turn notifications off for sites that receive pushes and show nothing
     const url = new URL(d.url || "/", self.location.origin);
+    if (d.tag !== "pp-test") await badgeAdd();
     await self.registration.showNotification(d.title || "Price Plot", { body: d.body || "New message", tag: d.tag, renotify: true, icon: "/brand/icon-192.png", badge: "/brand/icon-192.png", data: { url: url.href } });
   })());
 });

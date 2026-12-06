@@ -622,6 +622,20 @@ async function shPushOn(vapid) {
   for (const y of SH.filter((z) => z.exp > Date.now())) { try { y.last = await shApi(y.code, "PUT", { ownerSub: shPush }); } catch {} }
   shStore();
 }
+// the red number on the Home Screen icon: unread messages across your shared trades (saved for the notification worker too)
+let shBadgeN = -1;
+function shAppBadge(n) {
+  if (n === shBadgeN) return; shBadgeN = n;
+  try { caches.open("pp-badge").then((c) => c.put("/n", new Response(String(n)))).catch(() => {}); } catch {}
+  try { if (n && navigator.setAppBadge) navigator.setAppBadge(n).catch(() => {}); else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {}); } catch {}
+}
+// if the phone's notification sign-up changed (or was turned on before this phone kept track of it), send the current one to your links
+if (shPushOK() && Notification.permission === "granted") navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then(async (sub) => {
+  if (!sub || (shPush && shPush.endpoint === sub.endpoint)) return;
+  shPush = sub.toJSON(); try { localStorage.setItem("pp_push", JSON.stringify(shPush)); } catch {}
+  for (const y of SH.filter((z) => z.exp > Date.now())) { try { y.last = await shApi(y.code, "PUT", { ownerSub: shPush }); } catch {} }
+  shStore();
+}).catch(() => {});
 async function shPushOff() {
   shPush = null; try { localStorage.removeItem("pp_push"); } catch {}
   try { const reg = await navigator.serviceWorker.getRegistration("/sw.js"); const sub = reg && (await reg.pushManager.getSubscription()); if (sub) await sub.unsubscribe(); } catch {}
@@ -677,7 +691,7 @@ function shPanel(code, repaint, tab) {
     const evs = (L.events || []).slice().reverse().map((e) => `<div class="sh-ev"><i></i><div><b>${evName(e)}</b><div class="mu">${shWhen(e.at)}</div></div></div>`).join("");
     const tog = (k, label) => `<label class="sh-opt"><span>${label}</span><span class="sh-sw"><input type="checkbox" data-sha="${k}" ${A[k] ? "checked" : ""}><span></span></span></label>`;
     const cf = (k, label, ph, type) => `<label class="sh-opt"><span>${label}</span><input data-shct="${k}" type="${type || "text"}" value="${esc(ct[k] || "")}" placeholder="${ph}" maxlength="${k === "other" ? 120 : 60}" autocomplete="off"></label>`;
-    const pushLine = !shPushOK() ? "" : shPush ? `<div class="sh-ns">You get notifications on this phone. <button type="button" class="lnk" data-shpush="0">Turn off</button></div>`
+    const pushLine = !shPushOK() ? "" : shPush ? `<div class="sh-ns">You get notifications on this phone. <button type="button" class="lnk" data-shtest="1">Send a test</button> · <button type="button" class="lnk" data-shpush="0">Turn off</button></div>`
       : shIOS && !shStandalone ? `<div class="sh-ns">To get notifications on iPhone, add Price Plot to your Home Screen (Share, then Add to Home Screen) and open it from there.</div>`
       : `<div class="sh-ns"><button type="button" class="pill" data-shpush="1">Get notifications on this phone</button></div>`;
     const theyGet = them.push ? "notifications on their phone" : them.email ? "email" : "";
@@ -755,6 +769,15 @@ function shPanel(code, repaint, tab) {
       else { await shPushOff(); toast("Notifications off"); }
       paint();
     }
+    else if (t.closest("[data-shtest]")) {
+      try {
+        const r = await fetch(`/api/share/${code}/pushtest`, { method: "POST", headers: { "Content-Type": "application/json", "x-share-key": x.key }, body: JSON.stringify({ sub: shPush }) }), j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "Couldn't send a test.");
+        const bad = (j.results || []).find((y) => !y.ok);
+        if (!bad) toast("Test sent. It should show up in a few seconds. If it doesn't, check Settings › Notifications › Price Plot.");
+        else await modal({ title: "The test didn't go through", text: `${bad.host.includes("apple") ? "Apple" : bad.host} answered ${bad.status || "nothing"}${bad.why ? ": " + bad.why : ""}. Send this to Claude to fix it.`, buttons: [{ label: "OK", value: true, kind: "primary" }] });
+      } catch (er) { toast(er.message); }
+    }
     else if (t.closest("[data-shcp]")) { try { await navigator.clipboard.writeText(shUrl(code)); toast("Link copied"); } catch { toast(shUrl(code)); } }
     else if (t.closest("[data-shsend]")) { try { await navigator.share({ title: "Trade proposal", text: "Here's the trade. Try your own %s and send them back:", url: shUrl(code) }); } catch {} }
     else if (t.closest("[data-shd]")) save({ opts: { ...(x.last && x.last.opts), days: +t.closest("[data-shd]").dataset.shd } });
@@ -830,7 +853,7 @@ function shOpenFromUrl(u) {
 setTimeout(() => shOpenFromUrl(), 600);
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "pp-open") shOpenFromUrl(e.data.url); });
 // the tab title counts unread messages
-setInterval(() => { const n = shUnseen().reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), base = document.title.replace(/^\(\d+\) /, ""); document.title = n ? `(${n}) ${base}` : base; }, 3000);
+setInterval(() => { const n = shUnseen().reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), base = document.title.replace(/^\(\d+\) /, ""); document.title = n ? `(${n}) ${base}` : base; shAppBadge(n); }, 3000);
 setTimeout(shPoll, 3000); setInterval(shPoll, 60000); document.addEventListener("visibilitychange", () => { if (!document.hidden) shPoll(); });
 
 /* Complete trade: your cards leave the portfolio, theirs come in. What you gave (your cards at market, plus cash you

@@ -467,6 +467,8 @@ function seen() {
   if (n && chatInView()) { ST.seen = lastAt; stSave(); return seen(); }
   document.title = n ? `(${n}) New message · Price Plot` : D && D.paused ? "Trade paused · Price Plot" : "Trade Proposal · Price Plot";
   if (dot) { dot.hidden = !n; dot.textContent = n; }
+  // the red number on the Home Screen icon (when this trade was added to the Home Screen)
+  if (!me && n !== seen.n) { seen.n = n; try { caches.open("pp-badge").then((c) => c.put("/n", new Response(String(n)))).catch(() => {}); if (n && navigator.setAppBadge) navigator.setAppBadge(n).catch(() => {}); else if (navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {}); } catch {} }
   const p = $("newp"); if (!n && p) p.remove();
 }
 addEventListener("scroll", () => { if (unread().length) seen(); }, { passive: true });

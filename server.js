@@ -1467,6 +1467,15 @@ app.post("/api/share/:code/msg", express.json({ limit: "16kb" }), async (req, re
   res.json({ ok: true, msg: m, them: themPublic(x) });
   shareNotify(x, mine ? "them" : "me", m);
 });
+// "Send a test notification" from your share panel: pushes to this link's phones and says what the push service answered
+app.post("/api/share/:code/pushtest", express.json({ limit: "8kb" }), async (req, res) => {
+  const x = await shareMine(req, res); if (!x) return;
+  const sub = pushSub(req.body && req.body.sub); if (sub) { x.subs = addSub(x.subs, sub); await sharePut(x.code, x); }
+  if (!(x.subs || []).length) return res.status(400).json({ error: "This phone isn't signed up for notifications on this link yet. Turn notifications on first." });
+  const results = [];
+  for (const s of x.subs) results.push({ host: new URL(s.endpoint).host, ...(await pushSend(s, { title: "Price Plot", body: "Test notification: message alerts are working.", url: "/?share=" + x.code, tag: "pp-test" })) });
+  res.json({ results });
+});
 // the other trader: their name, and how they want to hear about your replies (push on this phone, email)
 app.post("/api/share/:code/notify", express.json({ limit: "8kb" }), async (req, res) => {
   const x = await shareOpen(req, res); if (!x) return;
@@ -1513,7 +1522,13 @@ const b64u = (b) => Buffer.from(b).toString("base64url");
 const VAPID = { pub: "", priv: null };
 async function vapidInit() {
   let pub = process.env.VAPID_PUBLIC_KEY || "", d = process.env.VAPID_PRIVATE_KEY || "";
-  if (!(pub && d)) { const s = await kv.get("vapid"); if (s && s.pub && s.d) ({ pub, d } = s); }
+  if (!(pub && d) && kv.on) {
+    // a failed read must not make new keys (that would switch off every phone's notifications), so retry instead
+    for (let i = 0; ; i++) {
+      try { const v = await kv.cmd(["GET", "pp:vapid"]); const s = v == null ? null : JSON.parse(v); if (s && s.pub && s.d) ({ pub, d } = s); break; }
+      catch (e) { console.error("push keys read failed, retrying:", e.message); await new Promise((r) => setTimeout(r, Math.min(60e3, 2e3 * 2 ** i))); }
+    }
+  }
   if (!(pub && d)) {
     const e = crypto.createECDH("prime256v1"); e.generateKeys(); pub = b64u(e.getPublicKey()); d = b64u(e.getPrivateKey());
     await kv.set("vapid", { pub, d });
@@ -1539,16 +1554,17 @@ function vapidAuth(endpoint) {
   const sig = crypto.sign("sha256", Buffer.from(h + "." + p), { key: VAPID.priv, dsaEncoding: "ieee-p1363" });
   return `vapid t=${h}.${p}.${b64u(sig)}, k=${VAPID.pub}`;
 }
-// true: delivered; false: that subscription is gone for good and should be dropped
+// what the push service said: ok, gone (that subscription is dead and should be dropped), status and its reason
 async function pushSend(sub, obj) {
-  if (!VAPID.priv) return true;
+  if (!VAPID.priv) return { ok: false, gone: false, status: 0, why: "push keys aren't ready yet" };
   try {
     const r = await fetch(sub.endpoint, { method: "POST", headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high", Authorization: vapidAuth(sub.endpoint) },
       body: pushEncrypt(sub, JSON.stringify(obj)), signal: AbortSignal.timeout(8000) });
-    if (r.status === 404 || r.status === 410) return false;
-    if (!r.ok) console.error("push refused:", r.status, (await r.text().catch(() => "")).slice(0, 200));
-  } catch (e) { console.error("push failed:", e.message); }
-  return true;
+    if (r.ok) return { ok: true, gone: false, status: r.status };
+    const why = (await r.text().catch(() => "")).slice(0, 200);
+    console.error("push refused:", new URL(sub.endpoint).host, r.status, why);
+    return { ok: false, gone: r.status === 404 || r.status === 410, status: r.status, why };
+  } catch (e) { console.error("push failed:", e.message); return { ok: false, gone: false, status: 0, why: e.message }; }
 }
 async function mailSend(to, subject, text, html) {
   if (!MAIL_ON || !to) return;
@@ -1568,12 +1584,12 @@ async function shareNotify(x, to, m) {
     const base = pushSubject || "";
     if (to === "me") {
       const keep = [];
-      for (const s of x.subs || []) if (await pushSend(s, { title: them, body: what.slice(0, 180), url: "/?share=" + x.code, tag: "pp-" + x.code })) keep.push(s);
+      for (const s of x.subs || []) if (!(await pushSend(s, { title: them, body: what.slice(0, 180), url: "/?share=" + x.code, tag: "pp-" + x.code })).gone) keep.push(s);
       if (keep.length !== (x.subs || []).length) { const y = await shareGet(x.code); if (y) { y.subs = keep; await sharePut(x.code, y); } }
       return;
     }
     const t = themOf(x), keep = [];
-    for (const s of t.subs || []) if (await pushSend(s, { title: vendor, body: what.slice(0, 180), url: "/t/" + x.code + "#chat", tag: "pp-" + x.code })) keep.push(s);
+    for (const s of t.subs || []) if (!(await pushSend(s, { title: vendor, body: what.slice(0, 180), url: "/t/" + x.code + "#chat", tag: "pp-" + x.code })).gone) keep.push(s);
     const y = await shareGet(x.code); if (!y) return; const yt = themOf(y);
     if (keep.length !== (t.subs || []).length) yt.subs = keep;
     // email: not if they have notifications on, not while they're on the page (they asked for messages in the last 40 seconds), at most every 15 minutes
