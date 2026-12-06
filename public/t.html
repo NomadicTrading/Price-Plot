@@ -144,14 +144,16 @@ const when = (ms, time) => new Date(ms).toLocaleString(undefined, time ? { month
 let D = null, C = null, KEY = "pp_tview_" + code;
 const q = (c) => Math.max(1, +c.qty || 1), val = (c) => (c.px > 0 ? c.px * q(c) : 0);
 const who = () => (D.name ? esc(D.name) : "the trader"), Who = () => (D.name ? esc(D.name) : "The trader");
-const pctOf = (c) => (C.per && C.cardPct[c.id] != null ? C.cardPct[c.id] : C.pct);
+// a cash buy (the trader gives no cards): your cards are valued at the cash %, like the app's cash-buy mode
+const buy = () => !D.trade.give.length, baseK = () => (buy() ? "cashPct" : "pct");
+const pctOf = (c) => (C.per && C.cardPct[c.id] != null ? C.cardPct[c.id] : C[baseK()]);
 function math() {
   const t = D.trade, out = t.give.reduce((a, c) => a + val(c), 0), mine = t.get.reduce((a, c) => a + val(c), 0);
   const credit = t.get.reduce((a, c) => a + val(c) * pctOf(c) / 100, 0), bal = credit + C.cashIn - out - C.cashOut;
-  return { out, mine, credit, bal, need: C.pct > 0 ? Math.max(0, out + C.cashOut - C.cashIn) / (C.pct / 100) : null, cash: mine * C.cashPct / 100 };
+  return { out, mine, credit, bal, need: !buy() && C.pct > 0 ? Math.max(0, out + C.cashOut - C.cashIn) / (C.pct / 100) : null, cash: mine * C.cashPct / 100 };
 }
 function fresh() {
-  const t = D.trade, cardPct = {}; t.get.forEach((c) => { if (c.pct != null && c.pct !== t.pct) cardPct[c.id] = c.pct; });
+  const t = D.trade, cardPct = {}, base = t.give.length ? t.pct : t.cashPct; t.get.forEach((c) => { if (c.pct != null && c.pct !== base) cardPct[c.id] = c.pct; });
   return { pct: t.pct, cashPct: t.cashPct, cashIn: t.cashIn || 0, cashOut: t.cashOut || 0, per: Object.keys(cardPct).length > 0, cardPct, note: "", sent: 0 };
 }
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ made: D.made, upd: D.trade, C })); } catch {} };
@@ -181,9 +183,9 @@ function draw() {
     <div class="hero-b"><a class="pl" href="#chat" id="tochat">Message ${who()}<span class="dot" id="hdot" hidden></span></a></div></div>
   <div class="pad" style="padding-top:6px" id="cards"></div>
   <div class="ctl"><h3 style="margin:4px 0 2px">Try your own numbers</h3><p class="mu" style="margin:0 0 4px;font-size:12.5px">Only changes this page.${A.send ? " Send them to " + who() + " when you're happy." : ""}</p>
-    ${slider("pct", "Trade % on your cards", A.pct, 40, 100)}
-    ${A.pct && t.get.length > 1 ? `<label class="chk"><input type="checkbox" id="per" ${C.per ? "checked" : ""}> Set % card by card</label><div id="pcs"></div>` : ""}
-    ${slider("cashPct", "Cash % (selling them instead)", A.cash, 20, 100)}
+    ${buy() ? slider("cashPct", "Cash % on your cards", A.cash, 20, 100) : slider("pct", "Trade % on your cards", A.pct, 40, 100)}
+    ${(buy() ? A.cash : A.pct) && t.get.length > 1 ? `<label class="chk"><input type="checkbox" id="per" ${C.per ? "checked" : ""}> Set % card by card</label><div id="pcs"></div>` : ""}
+    ${buy() ? "" : slider("cashPct", "Cash % (selling them instead)", A.cash, 20, 100)}
     ${A.money ? `<div class="sl"><b style="font-size:15px">Cash in the deal</b><div class="cash"><label>You add<span class="in">$<input id="ci" type="number" min="0" step="any" inputmode="decimal" value="${C.cashIn || ""}" placeholder="0"></span></label><label>${Who()} adds<span class="in">$<input id="co" type="number" min="0" step="any" inputmode="decimal" value="${C.cashOut || ""}" placeholder="0"></span></label></div></div>` : ""}
   </div>
   <div class="res" id="res"></div>
@@ -199,7 +201,7 @@ function slider(k, label, on, lo, hi) {
 }
 function drawPer() {
   const b = $("pcs"); if (!b) return;
-  b.innerHTML = C.per ? `<div class="pc">${D.trade.get.map((c) => `<div class="row">${pic(c)}<div class="nm"><b>${esc(c.name)}</b><input type="range" min="40" max="100" step="1" value="${Math.min(100, pctOf(c))}" data-cp="${c.id}" aria-label="Trade % for ${esc(c.name)}"></div><div class="v" data-cpv="${c.id}"></div></div>`).join("")}</div>` : "";
+  b.innerHTML = C.per ? `<div class="pc">${D.trade.get.map((c) => `<div class="row">${pic(c)}<div class="nm"><b>${esc(c.name)}</b><input type="range" min="40" max="100" step="1" value="${Math.min(100, pctOf(c))}" data-cp="${c.id}" aria-label="${buy() ? "Cash" : "Trade"} % for ${esc(c.name)}"></div><div class="v" data-cpv="${c.id}"></div></div>`).join("")}</div>` : "";
   b.querySelectorAll("[data-cp]").forEach((r) => (r.oninput = () => { C.cardPct[r.dataset.cp] = +r.value; changed(); }));
 }
 // the numbers that change as sliders move (the sliders themselves aren't redrawn, so dragging keeps working)
@@ -212,16 +214,21 @@ function upd() {
       <div class="ctot"><span>Market total</span><b>${money(m.mine)}</b></div>${C.cashIn > 0 ? `<div class="ccash"><span>Cash needed to complete trade</span><b>${money(C.cashIn)}</b></div>` : ""}</div>
     <div class="side"><div class="sh"><b>${Who()}'s cards</b><span class="mu">${n(t.give)} card${n(t.give) === 1 ? "" : "s"}</span></div>
       ${t.give.map((c) => crow(c)).join("") || none}
-      <div class="ctot"><span>Market total</span><b>${money(m.out)}</b></div>${C.cashOut > 0 ? `<div class="ccash"><span>Cash needed to complete trade</span><b>${money(C.cashOut)}</b></div>` : ""}</div></div>`;
-  const head = even ? "Even trade" : m.bal > 0 ? `${Who()} owes you ${money(m.bal)}` : `You're ${money(-m.bal)} short`;
-  const sub = even ? (Math.abs(m.bal) < 0.005 ? "Both sides match at these numbers." : `Within ${money(Math.abs(m.bal))}, so both sides match.`)
+      <div class="ctot"><span>Market total</span><b>${money(m.out)}</b></div>${C.cashOut > 0 ? `<div class="ccash"><span>${buy() ? `Cash ${who()} pays` : "Cash needed to complete trade"}</span><b>${money(C.cashOut)}</b></div>` : ""}</div></div>`;
+  const P = C.per ? "your card %s" : C.cashPct + "%";
+  const head = buy() ? (even ? `Fair at ${P}` : m.bal > 0 ? `${money(m.bal)} under ${P}` : `${money(-m.bal)} over ${P}`)
+    : even ? "Even trade" : m.bal > 0 ? `${Who()} owes you ${money(m.bal)}` : `You're ${money(-m.bal)} short`;
+  const sub = buy() ? (even ? `${Who()}'s cash offer matches ${P} of market for your cards.` : m.bal > 0 ? `${Who()} is paying ${money(C.cashOut)}. At ${P} your cards come to ${money(m.credit)}, so ask for ${money(m.bal)} more.` : `${Who()} is paying ${money(C.cashOut)}, which is more than ${P} of market for your cards.`)
+    : even ? (Math.abs(m.bal) < 0.005 ? "Both sides match at these numbers." : `Within ${money(Math.abs(m.bal))}, so both sides match.`)
     : m.bal > 0 ? `Your side is worth more at these numbers. Ask for ${money(m.bal)} cash or another card.`
     : `Add ${money(-m.bal)} cash or more cards.${m.need != null ? ` At ${C.pct}%, you'd need ${money(m.need)} in cards to even it out.` : ""}`;
-  $("res").innerHTML = `<div class="lbl">At your numbers</div><div class="big" style="color:var(${even ? "--fg" : m.bal > 0 ? "--up" : "--dn"})">${head}</div><div class="msg">${sub}</div>
-    <div class="ln sep"><span>Trade credit for your cards</span><b>${money(m.credit)}</b></div>
+  $("res").innerHTML = `<div class="lbl">At your numbers</div><div class="big" style="color:var(${even ? "--fg" : (m.bal > 0) !== buy() ? "--up" : "--dn"})">${head}</div><div class="msg">${sub}</div>
+    ${buy() ? `<div class="ln sep"><span>Your cards at ${P} cash</span><b>${money(m.credit)}</b></div>
+    <div class="ln"><span>${Who()} pays</span><b>${money(C.cashOut)}</b></div>`
+    : `<div class="ln sep"><span>Trade credit for your cards</span><b>${money(m.credit)}</b></div>
     <div class="ln"><span>${Who()}'s cards</span><b>${money(m.out)}</b></div>
-    <div class="ln sep"><span>Or sell your cards for cash at ${C.cashPct}%</span><b>${money(m.cash)}</b></div>`;
-  for (const k of ["pct", "cashPct"]) { const n = $(k + "n"); if (n && document.activeElement !== n) n.value = C[k]; const r = $(k + "r"); if (r) r.hidden = C[k] === D.trade[k] && !(k === "pct" && C.per); }
+    <div class="ln sep"><span>Or sell your cards for cash at ${C.cashPct}%</span><b>${money(m.cash)}</b></div>`}`;
+  for (const k of ["pct", "cashPct"]) { const n = $(k + "n"); if (n && document.activeElement !== n) n.value = C[k]; const r = $(k + "r"); if (r) r.hidden = C[k] === D.trade[k] && !(k === baseK() && C.per); }
   document.querySelectorAll("[data-cpv]").forEach((v) => { const c = D.trade.get.find((x) => x.id === v.dataset.cpv); v.innerHTML = `${Math.round(pctOf(c) * 100) / 100}%<small>${c.px > 0 ? money(val(c) * pctOf(c) / 100) : ""}</small>`; });
 }
 function drawSend() {
@@ -236,7 +243,7 @@ function changed() { keep(); upd(); }
 function wire() {
   for (const k of ["pct", "cashPct"]) {
     const r = $(k), n = $(k + "n"); if (!r) continue;
-    r.oninput = () => { C[k] = +r.value; if (k === "pct" && C.per) document.querySelectorAll("[data-cp]").forEach((x) => { if (C.cardPct[x.dataset.cp] == null) x.value = C.pct; }); changed(); };
+    r.oninput = () => { C[k] = +r.value; if (k === baseK() && C.per) document.querySelectorAll("[data-cp]").forEach((x) => { if (C.cardPct[x.dataset.cp] == null) x.value = C[k]; }); changed(); };
     n.onchange = () => { const v = Math.min(200, Math.max(0, Math.round((+n.value || 0) * 100) / 100)); C[k] = v; r.value = Math.min(+r.max, Math.max(+r.min, v)); changed(); };
   }
   const per = $("per"); if (per) per.onchange = () => { C.per = per.checked; if (!C.per) C.cardPct = {}; drawPer(); changed(); };
