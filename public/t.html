@@ -187,7 +187,7 @@ function crow(c, extra) {
 }
 function draw() {
   const t = D.trade, A = D.allow;
-  app.innerHTML = `<div class="hero"><h2>${title()}</h2><div class="from">Open until ${when(D.exp, D.exp - D.made < 2 * 864e5)}</div>
+  app.innerHTML = `<div class="hero"><h2>${title()}</h2>
     <div class="frz">🔒 Cards and prices are locked: TCGplayer market price on ${when(D.made, true)}</div>${contactHTML(D.contact)}
     <div class="hero-b"><a class="pl" href="#chat" id="tochat">Message ${who()}<span class="dot" id="hdot" hidden></span></a></div></div>
   <div class="pad" style="padding-top:6px" id="cards"></div>
