@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Trade proposal · Price Plot</title>
+<title>Trade Proposal · Price Plot</title>
 <link rel="icon" href="/brand/icon-small.svg" type="image/svg+xml">
 <script>document.documentElement.dataset.theme="light";try{if(localStorage.getItem("pp_theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <link rel="manifest" id="mf">
@@ -26,7 +26,6 @@
 .seg{display:flex;background:var(--soft);border-radius:14px;padding:3px;gap:2px;font-size:13.5px}
 .seg button{flex:1;border:0;background:transparent;color:var(--mut);font:inherit;font-weight:600;padding:6px 12px;border-radius:11px;cursor:pointer;min-height:36px}
 .seg button[aria-pressed="true"]{background:var(--segon);color:var(--segfg)}
-@media (max-width:420px){.tpl{display:none}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
 button,input,textarea{font:inherit;color:inherit}
@@ -138,7 +137,7 @@ a.tn{color:inherit;text-decoration:underline;text-decoration-color:var(--blue);t
 </head>
 <body>
 <div class="wrap">
-  <div class="top"><a class="brand" href="/" aria-label="Price Plot"><img src="/brand/icon-small.svg" width="26" height="26" alt="">Price<span class="d">·</span>Plot</a><span style="display:inline-flex;align-items:center;gap:6px"><span class="mu tpl" style="font-size:12.5px">Trade proposal</span><div class="seg" id="thm" role="group" aria-label="Light or dark mode"><button type="button" data-th="light">Light</button><button type="button" data-th="dark">Dark</button></div></span></div>
+  <div class="top"><a class="brand" href="/" aria-label="Price Plot"><img src="/brand/icon-small.svg" width="26" height="26" alt="">Price<span class="d">·</span>Plot</a><span style="display:inline-flex;align-items:center;gap:6px"><div class="seg" id="thm" role="group" aria-label="Light or dark mode"><button type="button" data-th="light">Light</button><button type="button" data-th="dark">Dark</button></div></span></div>
   <main id="app"><div class="empty mu">Loading the trade…</div></main>
 </div>
 <script>
@@ -150,6 +149,8 @@ const COND = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "
 const when = (ms, time) => new Date(ms).toLocaleString(undefined, time ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric" });
 let D = null, C = null, KEY = "pp_tview_" + code;
 const q = (c) => Math.max(1, +c.qty || 1), val = (c) => (c.px > 0 ? c.px * q(c) : 0);
+// the heading: "Nomadic Trading's Trade Proposal", or just "Trade Proposal" with no name
+const title = () => (D.name ? `${esc(D.name)}${/s$/i.test(D.name) ? "'" : "'s"} Trade Proposal` : "Trade Proposal");
 // the other side is "the vendor" when they didn't give a name
 const who = () => (D.name ? esc(D.name) : "the vendor"), Who = () => (D.name ? esc(D.name) : "The vendor");
 // a cash buy (the trader gives no cards): your cards are valued at the cash %, like the app's cash-buy mode
@@ -186,7 +187,7 @@ function crow(c, extra) {
 }
 function draw() {
   const t = D.trade, A = D.allow;
-  app.innerHTML = `<div class="hero"><h2>Trade from ${who()}</h2><div class="from">Open until ${when(D.exp, D.exp - D.made < 2 * 864e5)}</div>
+  app.innerHTML = `<div class="hero"><h2>${title()}</h2><div class="from">Open until ${when(D.exp, D.exp - D.made < 2 * 864e5)}</div>
     <div class="frz">🔒 Cards and prices are locked: TCGplayer market price on ${when(D.made, true)}</div>${contactHTML(D.contact)}
     <div class="hero-b"><a class="pl" href="#chat" id="tochat">Message ${who()}<span class="dot" id="hdot" hidden></span></a></div></div>
   <div class="pad" style="padding-top:6px" id="cards"></div>
@@ -285,7 +286,7 @@ function contactHTML(c, label) {
   if (c.other) out.push(`<span>${esc(c.other)}</span>`);
   return out.length ? `${label ? `<div style="font-size:13px;font-weight:700;margin-top:10px">${label}</div>` : ""}<div class="ct">${out.join("")}</div>` : "";
 }
-const head = () => `<div class="hero"><h2>Trade from ${who()}</h2></div>`;
+const head = () => `<div class="hero"><h2>${title()}</h2></div>`;
 // the link is gone (expired, or the trader stopped it): say so, and how to reach them if they left contact info
 function drawGone(j) {
   const nm = j && j.name ? esc(j.name) : "the vendor", c = contactHTML(j && j.contact, `Reach ${nm}`);
@@ -464,7 +465,7 @@ const chatInView = () => { const l = $("chl"); if (!l || document.hidden) return
 function seen() {
   const n = unread().length, dot = $("hdot");
   if (n && chatInView()) { ST.seen = lastAt; stSave(); return seen(); }
-  document.title = n ? `(${n}) New message · Price Plot` : D && D.paused ? "Trade paused · Price Plot" : "Trade proposal · Price Plot";
+  document.title = n ? `(${n}) New message · Price Plot` : D && D.paused ? "Trade paused · Price Plot" : "Trade Proposal · Price Plot";
   if (dot) { dot.hidden = !n; dot.textContent = n; }
   const p = $("newp"); if (!n && p) p.remove();
 }
