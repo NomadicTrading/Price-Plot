@@ -471,7 +471,7 @@ label.pill{display:inline-block}
 <div id="scrub"></div>
 <div id="cw"><div id="chart"></div><div class="zc"><button id="zr" class="rs" type="button" hidden>Reset zoom</button></div></div>
 <div class="seg" id="rg" role="group" aria-label="Time range"></div>
-<div class="lg"><span><i style="background:var(--dot)"></i>Sold</span><span><i style="border:2px solid var(--act)"></i>For sale (grouped beside today)</span><span><i style="background:var(--gray);opacity:.5"></i>No condition or grade listed</span><span>The blue line is the average price trend, and the shaded area is the usual price range.</span></div>
+<div class="lg" id="elg"><span><i style="background:var(--dot)"></i>Sold</span><span><i style="border:2px solid var(--act)"></i>For sale (grouped beside today)</span><span><i style="background:var(--gray);opacity:.5"></i>No condition or grade listed</span><span>The blue line is the average price trend, and the shaded area is the usual price range.</span></div>
 <div id="sl"></div>
 <div id="detail">Tap a dot to see its listing.</div>
 <div class="sm" id="hid"></div><div class="sm" id="hist"></div><div class="sm" id="status">Search for a card to see its listings.</div>
@@ -723,15 +723,23 @@ function draw(){
  if(sd0){const px=X(-scrub);sg+=`<line x1="${px}" x2="${px}" y1="${m.t}" y2="${m.t+ih}" stroke="var(--fg)" stroke-width="1" stroke-dasharray="3 3"/>`;
   if(sc)sg+=`<circle cx="${px}" cy="${Y(sc.m)}" r="6" fill="var(--trend)" stroke="var(--bg)" stroke-width="2"/><circle cx="${px}" cy="${Y(sc.hi)}" r="3.5" fill="var(--mut)"/><circle cx="${px}" cy="${Y(sc.lo)}" r="3.5" fill="var(--mut)"/>`}
  g+=`<g clip-path="url(#cp)"><g pointer-events="none">${bd}</g>`;
- /* dots: smaller, and for-sale dots are grouped in a column beside today, lowest price first, so they don't pile up */
+ // the key under the chart: condition colors for raw cards, otherwise sold / for sale
+let elgRaw=null;
+function elgDraw(raw){if(raw===elgRaw)return;elgRaw=raw;const el=$("elg");if(!el)return;
+ el.innerHTML=raw?[["NM","var(--trend)"],["LP","var(--act)"],["MP","#F59E0B"],["HP","var(--dot)"],["DMG","var(--gray)"]].map(([a,c])=>`<span><i style="background:${c}"></i>${a}</span>`).join("")+`<span><i style="background:var(--gray);opacity:.45"></i>No condition listed</span><span>Filled dots sold; rings are for sale (grouped beside today). The blue line is the average price trend, and the shaded area is the usual price range.</span>`
+ :`<span><i style="background:var(--dot)"></i>Sold</span><span><i style="border:2px solid var(--act)"></i>For sale (grouped beside today)</span><span><i style="background:var(--gray);opacity:.5"></i>No condition or grade listed</span><span>The blue line is the average price trend, and the shaded area is the usual price range.</span>`}
+/* dots: smaller, and for-sale dots are grouped in a column beside today, lowest price first, so they don't pile up */
  const DR=3.6,D=2*DR+1.6,cxs=pts.map(x=>X(-x.d));
  if(hasAct){const ids=[];pts.forEach((x,i)=>{if(x.type==="For sale")ids.push(i)});ids.sort((a,b)=>pts[a].price-pts[b].price);
   const placed=[],cols=Math.floor(gut/D)+1,base=X(0)+DR+2;
   ids.forEach(i=>{const cy=Y(pts[i].price);let ox=0;
    for(let k=0;k<cols;k++){ox=k*D;if(!placed.some(p=>Math.abs(p.y-cy)<D&&Math.abs(p.x-(base+ox))<D))break}
    cxs[i]=base+ox;placed.push({x:cxs[i],y:cy})})}
- pts.forEach((x,i)=>{const cx=cxs[i],cy=Y(x.price),a=x.type==="For sale",k=!!(x.grader||x.cond);
-  g+=`<g class="pt" data-i="${i}" tabindex="0" role="link" aria-label="${x.type} ${fmt(x.price)}"><title>${esc(x.type+" "+fmt(x.price)+": "+x.title)}</title><circle cx="${cx}" cy="${cy}" r="10" fill="transparent"/><circle class="dot" cx="${cx}" cy="${cy}" r="${a?DR+.2:DR}" fill="${a?"var(--bg)":k?"var(--dot)":"var(--gray)"}" fill-opacity="${a?1:k?.72:.45}" stroke="${a?(k?"var(--act)":"var(--gray)"):"var(--bg)"}" stroke-width="${a?1.6:.8}"${a&&!k?' stroke-opacity=".7"':""}/></g>`});
+ /* raw cards: each dot takes its condition's color from the TCGplayer tab (NM blue, LP green, MP orange, HP red, DMG gray); no condition listed stays faint gray */
+ const ECOL={NM:"var(--trend)",LP:"var(--act)",MP:"#F59E0B",HP:"var(--dot)",DMG:"var(--gray)"},rawM=mode==="raw";
+ elgDraw(rawM);
+ pts.forEach((x,i)=>{const cx=cxs[i],cy=Y(x.price),a=x.type==="For sale",k=!!(x.grader||x.cond),col=rawM&&x.cond?ECOL[x.cond]:null;
+  g+=`<g class="pt" data-i="${i}" tabindex="0" role="link" aria-label="${x.type} ${fmt(x.price)}"><title>${esc(x.type+" "+fmt(x.price)+": "+x.title)}</title><circle cx="${cx}" cy="${cy}" r="10" fill="transparent"/><circle class="dot" cx="${cx}" cy="${cy}" r="${a?DR+.2:DR}" fill="${a?"var(--bg)":col||(k?"var(--dot)":"var(--gray)")}" fill-opacity="${a?1:col?.85:k?.72:.45}" stroke="${a?(col||(k?"var(--act)":"var(--gray)")):"var(--bg)"}" stroke-width="${a?1.6:.8}"${a&&!k?' stroke-opacity=".7"':""}/></g>`});
  g+=`<g pointer-events="none">${sg}</g></g>`;
  const sc2=$("chart").clientWidth/W||1;
  $("chart").innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="touch-action:none" role="img" aria-label="Scatter plot of card prices over time">${g}</svg><div class="az ay" data-z="y" style="top:0;right:0;width:${m.r*sc2}px;height:${(m.t+ih)*sc2}px"></div><div class="az ax" data-z="x" style="left:0;top:${(m.t+ih)*sc2}px;width:${(W-m.r)*sc2}px;height:${m.b*sc2}px"></div>`;
