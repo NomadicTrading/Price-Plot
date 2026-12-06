@@ -59,6 +59,7 @@ header{border-bottom:1px solid var(--line)}
 .dr .th{position:absolute;top:4px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--bg);border:2px solid var(--blue);box-shadow:0 1px 3px rgba(0,0,0,.3)}
 .py b{white-space:nowrap;font-size:13px;min-width:84px;text-align:center}
 /* typed price limits beside the price slider */
+.vmw{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}.tcs{font:inherit;font-size:13.5px;font-weight:600;color:var(--fg);background:var(--bg);padding:6px 10px;cursor:pointer;max-width:170px}
 .pin{display:flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap}.pin label{display:flex;align-items:center;gap:1px;font-weight:700}
 .pin input{width:64px;font:inherit;font-size:16px;font-weight:600;padding:5px 6px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--fg);text-align:right}
 @media (max-width:480px){.py{flex-wrap:wrap}.py .dr{flex-basis:100%;order:3;margin:4px 12px 0}.pin{margin-left:auto}}
@@ -472,7 +473,7 @@ label.pill{display:inline-block}
 </div>
 <div id="qc" hidden></div>
 <div class="ch-h"><div><h2>Sales History</h2><div id="chg"></div></div>
-<button class="pill" id="vm" type="button" aria-pressed="true" title="Show or hide the trend line and usual price range">Trend line</button></div>
+<div class="vmw"><button class="pill" id="vm" type="button" aria-pressed="true" title="Show or hide the trend line and usual price range">Trend line</button><select class="pill tcs" id="tcs" aria-label="Condition the trend line follows" hidden></select></div></div>
 <div id="scrub"></div>
 <div id="cw"><div id="chart"></div><div class="zc"><button id="zr" class="rs" type="button" hidden>Reset zoom</button></div></div>
 <div class="seg" id="rg" role="group" aria-label="Time range"></div>
@@ -512,6 +513,8 @@ function dual(id,cb){const el=$(id),st={min:0,max:100,step:1,lo:0,hi:100};let h=
   try{el.setPointerCapture(e.pointerId)}catch{}if(e.preventDefault)e.preventDefault();mv(e)});
  el.addEventListener("pointermove",mv);const end=()=>{h=null};el.addEventListener("pointerup",end);el.addEventListener("pointercancel",end);
  st.paint();return st}
+let tcond="all"; // which condition the eBay chart's trend line follows ("all" = every dot shown)
+$("tcs").onchange=e=>{tcond=e.target.value;scrub=null;draw()};
 let data=[],prints=[],pre=[],show={S:true,A:true,U:true,R:true,P:true},cset=new Set(),fmode="any",mode="all",rsel="90",vm="trend",live=false,view=null,full=null,G={},scrub=null,SPAN=90,ser=[],yr={lo:0,hi:0,min:0,max:0},psel=new Set(),axis=null;
 let noLots=(()=>{try{return localStorage.getItem("pp_nolots")!=="0"}catch{return true}})();
 // a listing for more than one card: lots, bundles, bulk, "x10", "5 cards", playsets, binders
@@ -688,7 +691,13 @@ function draw(){
  const allSold=data.filter(x=>x.type==="Sold").map(x=>x.d),span=allSold.length?Math.round(Math.max(...allSold)):0;
  $("hist").textContent=!live?"":!allSold.length?"No sold sales yet, so the sale stats show a dash. Sold data needs a sold-data service key or eBay Marketplace Insights access.":rsel!=="all"&&R>90&&span<R-7?`Sold data for this search only goes back ${span} days, so the chart shows that span.`:"";
  const win=Math.max(5,Math.min(30,Math.round(S/6)));
- const avgAt=t=>{let n=0,s=0,q=0;for(const p of sPts)if(p.d>=t&&p.d<=t+win){n++;s+=p.price;q+=p.price*p.price}
+ // the trend line can follow one condition: the menu lists the conditions on the chart right now
+ const TK=[["NM","NM"],["LP","LP"],["MP","MP"],["HP","HP"],["DMG","DMG"],["none","Unspecified"],["graded","Graded"]],tKey=x=>x.grader?"graded":x.cond||"none";
+ const have=new Set(sPts.filter(x=>x.type==="Sold").map(tKey)),opts=TK.filter(([k])=>have.has(k));
+ if(tcond!=="all"&&!have.has(tcond))tcond="all";
+ const tsel=$("tcs");tsel.hidden=vm!=="trend"||opts.length<2;tsel.innerHTML=`<option value="all">Trend: all shown</option>`+opts.map(([k,l])=>`<option value="${k}" ${k===tcond?"selected":""}>Trend: ${l}</option>`).join("");tsel.value=tcond;
+ const tPts=tcond==="all"?sPts:sPts.filter(x=>tKey(x)===tcond);
+ const avgAt=t=>{let n=0,s=0,q=0;for(const p of tPts)if(p.d>=t&&p.d<=t+win){n++;s+=p.price;q+=p.price*p.price}
   if(n<3)return null;const m=s/n;return{n,m,sd:Math.sqrt(Math.max(0,q/n-m*m))}};
  const raw=[];for(let i=0;i<=NS;i++){const t=S-S*i/NS,a=avgAt(t);raw.push(a&&{x:-t,m:a.m,lo:Math.max(0,a.m-2*a.sd),hi:a.m+2*a.sd,n:a.n})}
  ser=fillSeries(raw,S);
@@ -726,7 +735,7 @@ function draw(){
  if(v.x0<=0&&v.x1>=0)g+=`<text x="${Math.min(X(0),W-m.r-gut-14)}" y="${H-8}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--fg)">Today</text>`;
  let bd="";
  if(vm!=="sales"&&ser.length>1){const pl=k=>ser.map(s=>X(s.x)+","+Y(s[k])).join(" ");
-  bd=`<polygon points="${pl("hi")} ${ser.slice().reverse().map(s=>X(s.x)+","+Y(s.lo)).join(" ")}" fill="var(--band)"/><polyline points="${pl("m")}" fill="none" stroke="var(--trend)" stroke-width="2.5" stroke-linejoin="round"/>`}
+  bd=`<polygon points="${pl("hi")} ${ser.slice().reverse().map(s=>X(s.x)+","+Y(s.lo)).join(" ")}" fill="var(--band)"/><polyline points="${pl("m")}" fill="none" stroke="${{NM:"var(--trend)",LP:"var(--act)",MP:"#F59E0B",HP:"var(--dot)",DMG:"var(--gray)",none:"var(--fg)",graded:"#8B5CF6"}[tcond]||"var(--trend)"}" stroke-width="2.5" stroke-linejoin="round"/>`}
  const sd0=vm!=="sales"&&scrub!=null&&scrub<=S&&ser.length>1,sc=sd0?ser[Math.min(NS,Math.max(0,Math.round((S-scrub)/S*NS)))]:null;let sg="";
  if(sd0){const px=X(-scrub);sg+=`<line x1="${px}" x2="${px}" y1="${m.t}" y2="${m.t+ih}" stroke="var(--fg)" stroke-width="1" stroke-dasharray="3 3"/>`;
   if(sc)sg+=`<circle cx="${px}" cy="${Y(sc.m)}" r="6" fill="var(--trend)" stroke="var(--bg)" stroke-width="2"/><circle cx="${px}" cy="${Y(sc.hi)}" r="3.5" fill="var(--mut)"/><circle cx="${px}" cy="${Y(sc.lo)}" r="3.5" fill="var(--mut)"/>`}
@@ -736,7 +745,7 @@ let elgKey=null;
 function elgDraw(k){if(k===elgKey)return;elgKey=k;const el=$("elg");if(!el)return;
  el.innerHTML=k==="graded"?`<span><i style="background:var(--dot)"></i>Sold</span><span><i style="border:2px solid var(--act)"></i>For sale (grouped beside today)</span><span>The blue line is the average price trend, and the shaded area is the usual price range.</span>`
  :[["NM","var(--trend)"],["LP","var(--act)"],["MP","#F59E0B"],["HP","var(--dot)"],["DMG","var(--gray)"],...(k==="all"?[["Graded","#8B5CF6"]]:[]),["No condition listed","var(--fg)"]].map(([a,c])=>`<span><i style="background:${c}"></i>${a}</span>`).join("")
-  +`<span>Filled dots sold; rings are for sale (grouped beside today). The blue line is the average price trend, and the shaded area is the usual price range.</span>`}
+  +`<span>Filled dots sold; rings are for sale (grouped beside today). The line is the average price trend (in the color of the condition it follows, picked next to Trend line), and the shaded area is the usual price range.</span>`}
 /* dots: smaller, and for-sale dots are grouped in a column beside today, lowest price first, so they don't pile up */
  const DR=3.6,D=2*DR+1.6,cxs=pts.map(x=>X(-x.d));
  if(hasAct){const ids=[];pts.forEach((x,i)=>{if(x.type==="For sale")ids.push(i)});ids.sort((a,b)=>pts[a].price-pts[b].price);
