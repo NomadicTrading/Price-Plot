@@ -726,7 +726,7 @@ function draw(){
  // the key under the chart: condition colors for raw cards, otherwise sold / for sale
 let elgRaw=null;
 function elgDraw(raw){if(raw===elgRaw)return;elgRaw=raw;const el=$("elg");if(!el)return;
- el.innerHTML=raw?[["NM","var(--trend)"],["LP","var(--act)"],["MP","#F59E0B"],["HP","var(--dot)"],["DMG","var(--gray)"]].map(([a,c])=>`<span><i style="background:${c}"></i>${a}</span>`).join("")+`<span><i style="background:var(--gray);opacity:.45"></i>No condition listed</span><span>Filled dots sold; rings are for sale (grouped beside today). The blue line is the average price trend, and the shaded area is the usual price range.</span>`
+ el.innerHTML=raw?[["NM","var(--trend)"],["LP","var(--act)"],["MP","#F59E0B"],["HP","var(--dot)"],["DMG","var(--gray)"]].map(([a,c])=>`<span><i style="background:${c}"></i>${a}</span>`).join("")+`<span><i style="background:var(--fg)"></i>No condition listed</span><span>Filled dots sold; rings are for sale (grouped beside today). The blue line is the average price trend, and the shaded area is the usual price range.</span>`
  :`<span><i style="background:var(--dot)"></i>Sold</span><span><i style="border:2px solid var(--act)"></i>For sale (grouped beside today)</span><span><i style="background:var(--gray);opacity:.5"></i>No condition or grade listed</span><span>The blue line is the average price trend, and the shaded area is the usual price range.</span>`}
 /* dots: smaller, and for-sale dots are grouped in a column beside today, lowest price first, so they don't pile up */
  const DR=3.6,D=2*DR+1.6,cxs=pts.map(x=>X(-x.d));
@@ -735,10 +735,10 @@ function elgDraw(raw){if(raw===elgRaw)return;elgRaw=raw;const el=$("elg");if(!el
   ids.forEach(i=>{const cy=Y(pts[i].price);let ox=0;
    for(let k=0;k<cols;k++){ox=k*D;if(!placed.some(p=>Math.abs(p.y-cy)<D&&Math.abs(p.x-(base+ox))<D))break}
    cxs[i]=base+ox;placed.push({x:cxs[i],y:cy})})}
- /* raw cards: each dot takes its condition's color from the TCGplayer tab (NM blue, LP green, MP orange, HP red, DMG gray); no condition listed stays faint gray */
+ /* raw cards: each dot takes its condition's color from the TCGplayer tab (NM blue, LP green, MP orange, HP red, DMG gray); no condition listed is black (white in dark mode) */
  const ECOL={NM:"var(--trend)",LP:"var(--act)",MP:"#F59E0B",HP:"var(--dot)",DMG:"var(--gray)"},rawM=mode==="raw";
  elgDraw(rawM);
- pts.forEach((x,i)=>{const cx=cxs[i],cy=Y(x.price),a=x.type==="For sale",k=!!(x.grader||x.cond),col=rawM&&x.cond?ECOL[x.cond]:null;
+ pts.forEach((x,i)=>{const cx=cxs[i],cy=Y(x.price),a=x.type==="For sale",k=!!(x.grader||x.cond),col=rawM?(x.cond?ECOL[x.cond]:x.grader?null:"var(--fg)"):null;
   g+=`<g class="pt" data-i="${i}" tabindex="0" role="link" aria-label="${x.type} ${fmt(x.price)}"><title>${esc(x.type+" "+fmt(x.price)+": "+x.title)}</title><circle cx="${cx}" cy="${cy}" r="10" fill="transparent"/><circle class="dot" cx="${cx}" cy="${cy}" r="${a?DR+.2:DR}" fill="${a?"var(--bg)":col||(k?"var(--dot)":"var(--gray)")}" fill-opacity="${a?1:col?.85:k?.72:.45}" stroke="${a?(col||(k?"var(--act)":"var(--gray)")):"var(--bg)"}" stroke-width="${a?1.6:.8}"${a&&!k?' stroke-opacity=".7"':""}/></g>`});
  g+=`<g pointer-events="none">${sg}</g></g>`;
  const sc2=$("chart").clientWidth/W||1;
