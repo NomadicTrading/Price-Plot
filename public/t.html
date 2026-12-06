@@ -180,13 +180,13 @@ function draw() {
     <div class="frz">🔒 Cards and prices are locked: TCGplayer market price on ${when(D.made, true)}</div>${contactHTML(D.contact)}
     <div class="hero-b"><a class="pl" href="#chat" id="tochat">Message ${who()}<span class="dot" id="hdot" hidden></span></a></div></div>
   <div class="pad" style="padding-top:6px" id="cards"></div>
-  <div class="res" id="res"></div>
   <div class="ctl"><h3 style="margin:4px 0 2px">Try your own numbers</h3><p class="mu" style="margin:0 0 4px;font-size:12.5px">Only changes this page.${A.send ? " Send them to " + who() + " when you're happy." : ""}</p>
     ${slider("pct", "Trade % on your cards", A.pct, 40, 100)}
     ${A.pct && t.get.length > 1 ? `<label class="chk"><input type="checkbox" id="per" ${C.per ? "checked" : ""}> Set % card by card</label><div id="pcs"></div>` : ""}
     ${slider("cashPct", "Cash % (selling them instead)", A.cash, 20, 100)}
     ${A.money ? `<div class="sl"><b style="font-size:15px">Cash in the deal</b><div class="cash"><label>You add<span class="in">$<input id="ci" type="number" min="0" step="any" inputmode="decimal" value="${C.cashIn || ""}" placeholder="0"></span></label><label>${Who()} adds<span class="in">$<input id="co" type="number" min="0" step="any" inputmode="decimal" value="${C.cashOut || ""}" placeholder="0"></span></label></div></div>` : ""}
   </div>
+  <div class="res" id="res"></div>
   <div id="sendbox"></div>
   <div id="chatbox"></div>
   <div class="foot">Prices are TCGplayer market prices for each card's condition when ${who()} shared this trade. This page shows only this trade. Made with Price·Plot.</div>`;
