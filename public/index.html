@@ -38,8 +38,6 @@ header{border-bottom:1px solid var(--line)}
 .sr-go{flex:none;font:inherit;font-weight:700;border:0;border-radius:12px;padding:10px 14px;background:var(--blue);color:var(--onb,#14213D);cursor:pointer;min-height:44px}
 .sr-l{flex:1;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:6px 10px calc(20px + env(safe-area-inset-bottom,0px));max-width:760px;width:100%;margin:0 auto;box-sizing:border-box}
 .sr-l .sug-r{padding:8px}.sr-l .sug-r img,.sr-l .sug-r .ph{width:48px;height:67px}
-.sr-eb{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;font:inherit;color:var(--fg);background:var(--soft);border:0;border-radius:12px;padding:12px 14px;margin:4px 0 8px;cursor:pointer;font-size:20px}
-.sr-eb b{display:block;font-size:14.5px}.sr-eb .mu{display:block;font-size:12.5px}
 .sr-c,.sr-f{font-size:12.5px;padding:4px 8px}
 .brand{display:inline-flex;align-items:center;gap:10px;color:var(--fg);text-decoration:none;font:700 24px/1 "Space Grotesk","Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.6px}
 .brand img{width:36px;height:36px;flex:none}.brand .pp-dot{color:#F59E0B}
@@ -852,13 +850,13 @@ sugEl.addEventListener("mousedown",e=>e.preventDefault()); // keep the keyboard 
 sugEl.addEventListener("click",e=>{if(e.target.closest("[data-smore]")){sugMoreLoad();return}const b=e.target.closest("[data-si]");if(b)sugPick(+b.dataset.si)});
 document.addEventListener("click",e=>{if(!sugEl.hidden&&!sugEl.contains(e.target)&&e.target!==$("q"))sugHide()});
 addEventListener("resize",()=>{if(!sugEl.hidden)sugPlace()});
-// the old Search: straight to eBay (or the TCGplayer tab if that's open). Now reached from the results page's eBay row.
+// a search with an empty box: reloads the open tab
 function searchDirect(){sugHide();tWant={id:"",set:""};clearTimeout(sugT);if(sugCtl)sugCtl.abort();tcgQ="";if(tab==="tcg"){loadTcg();return} // the eBay search waits until the eBay tab is opened
  if(tab==="pf"){ebayQ="";const b=$("tb").querySelector('[data-t="ebay"]');if(b){ebayQ=$("q").value.trim();b.click()}}load()}
 $("f").onsubmit=e=>{e.preventDefault();const q=$("q").value.trim();if(!q)return searchDirect();clearTimeout(sugT);if(sugCtl)sugCtl.abort();sugHide();srOpen(q)};
-/* Search results page: pressing Search opens every TCGplayer match for what's typed, full screen, in the same rows as the
-   suggestions. More load as you scroll until there are none left. Tapping one opens it like a suggestion; the row at the
-   top still searches eBay sold listings for the typed words. */
+/* Search results page: pressing Search opens every TCGplayer match for what's typed (the same lookup as adding a card to
+   the portfolio or a trade), full screen, in the same rows as the suggestions. More load as you scroll until there are
+   none left. Tapping one opens that card on the TCGplayer tab. */
 let srItems=[],srPs=null,srPage=0,srMore=false,srBusy=false,srOpenNow=false;
 const sr=document.createElement("div");sr.id="sres";sr.hidden=true;sr.setAttribute("role","dialog");sr.setAttribute("aria-modal","true");sr.setAttribute("aria-label","Search results");
 sr.innerHTML=`<form class="sr-h" id="srf"><button type="button" class="sr-x" data-srx="1" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
@@ -869,9 +867,8 @@ const srRow=(c,i)=>{const num=c.numberText||(c.number?c.number+(c.printedTotal&&
  <span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+num:"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed?`<i class="sug-p">Sealed</i>`:c.print?`<i class="sug-p">${esc(c.print)}</i>`:c.rarity?`<i class="sug-p">${esc(c.rarity)}</i>`:""}</span>
  <span class="sug-v">${c.nm!=null?pf(c.nm):"–"}<small>${c.sealed?"sealed":c.overall?"market":"NM"}</small></span></button>`};
 function srRender(note){const q=srPs?srPs.q:"",on=rfOn();
- $("srl").innerHTML=`<button type="button" class="sr-eb" data-sreb="1"><span><b>eBay sold listings</b><span class="mu">for “${esc(q)}”</span></span><span aria-hidden="true">›</span></button>
- ${on.length?`<div class="sr-f mu">Refine: ${esc(on.map(([k,v])=>rfLabel(k,v)).join(", "))}</div>`:""}
- ${note?`<div class="sug-n">${note}</div>`:!srItems.length&&!srBusy?`<div class="sug-n">No TCGplayer matches${on.length?" with your Refine settings":""}. Try other words, or check eBay sold listings above.</div>`:""}
+ $("srl").innerHTML=`${on.length?`<div class="sr-f mu">Refine: ${esc(on.map(([k,v])=>rfLabel(k,v)).join(", "))}</div>`:""}
+ ${note?`<div class="sug-n">${note}</div>`:!srItems.length&&!srBusy?`<div class="sug-n">No TCGplayer matches for “${esc(q)}”${on.length?" with your Refine settings":""}. Try fewer or different words, like the card's name and number.</div>`:""}
  ${srItems.length?`<div class="sr-c mu">${srItems.length}${srMore?"+":""} result${srItems.length===1&&!srMore?"":"s"} on TCGplayer</div>`:""}
  ${srItems.map(srRow).join("")}
  ${srBusy?`<div class="sug-n" style="text-align:center">${srItems.length?"Loading more…":"Looking on TCGplayer…"}</div>`:srItems.length&&!srMore?`<div class="sug-n" style="text-align:center">That's everything.</div>`:""}`;
@@ -886,7 +883,7 @@ async function srRun(q){const ps={q,...Object.fromEntries(rfOn())};srPs=ps;srIte
  // what the suggestions already found for the same words shows right away
  if(sugPs&&JSON.stringify(sugPs)===JSON.stringify(ps)&&sugItems.length){srItems=sugItems.slice();srPage=sugPage;srMore=sugMore;srBusy=false;srRender();return}
  try{const r=await fetch("/api/suggest?"+new URLSearchParams(ps));const j=await r.json();if(ps!==srPs)return;
-  if(!r.ok){srBusy=false;return srRender("TCGplayer results aren't available right now. Check eBay sold listings above.")}
+  if(!r.ok){srBusy=false;return srRender("TCGplayer results aren't available right now. Try again in a moment.")}
   srItems=j.items||[];srMore=!!j.more;srPage=j.page??0;srBusy=false;srRender()}
  catch{if(ps===srPs){srBusy=false;srRender("Couldn't reach TCGplayer. Check your connection and try again.")}}}
 function srOpen(q){$("srq").value=q;if(!srOpenNow){srOpenNow=true;sr.hidden=false;document.documentElement.style.overflow="hidden";try{history.pushState({sres:1},"")}catch{}}
@@ -897,7 +894,6 @@ $("srl").addEventListener("scroll",srFill,{passive:true});
 $("srf").onsubmit=e=>{e.preventDefault();const q=$("srq").value.trim();if(!q)return;$("q").value=q;sugQ=q;srRun(q);$("srq").blur()};
 sr.addEventListener("click",e=>{const t=e.target;
  if(t.closest("[data-srx]"))return srClose();
- if(t.closest("[data-sreb]")){const q=srPs?srPs.q:$("srq").value.trim();$("q").value=q;sugQ=q;srClose();return searchDirect()}
  const b=t.closest("[data-sri]");if(b){const c=srItems[+b.dataset.sri];if(!c)return;sugItems=[c];sugQ="";srClose();sugPick(0)}});
 sr.addEventListener("keydown",e=>{if(e.key==="Escape")srClose()});
 $("tS").onclick=e=>{show.S=!show.S;e.target.setAttribute("aria-pressed",show.S);draw()};
