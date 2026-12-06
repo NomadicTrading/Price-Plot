@@ -30,6 +30,7 @@ header{border-bottom:1px solid var(--line)}
 .sug-p{display:inline-block;font-style:normal;margin-top:2px;font-size:11.5px;font-weight:700;border:1px solid var(--line);border-radius:999px;padding:1px 7px;color:var(--fg)}
 .sug-v{flex:none;text-align:right;font-size:14.5px;font-weight:700}.sug-v small{display:block;font-size:11px;font-weight:600;color:var(--mut)}
 .sug-n{padding:10px;font-size:13.5px;color:var(--mut)}
+.sug-near{border-style:dashed;color:var(--mut)}
 /* search results page (full screen) */
 #sres{position:fixed;inset:0;z-index:55;background:var(--bg);display:flex;flex-direction:column}#sres[hidden]{display:none}
 .sr-h{display:flex;align-items:center;gap:6px;padding:calc(8px + env(safe-area-inset-top,0px)) 10px 8px;border-bottom:1px solid var(--line);margin:0}
@@ -824,7 +825,7 @@ function sugRender(){
  if(!sugItems.length)return sugShow(`<div class="sug-n">No TCGplayer matches${rfOn().length?" with your Refine settings ("+esc(rfOn().map(([k,v])=>rfLabel(k,v)).join(", "))+")":""}. Press Search to look on eBay anyway.</div>`);
  sugShow(sugItems.map((c,i)=>{const num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):"");
   return `<button type="button" class="sug-r" role="option" id="sug-${i}" data-si="${i}" aria-selected="${i===sugAt}">${c.image?`<img src="${esc(safeUrl(c.image)||"")}" alt="" loading="lazy">`:'<span class="ph"></span>'}
-  <span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+num:"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed?`<i class="sug-p">Sealed</i>`:c.print?`<i class="sug-p">${esc(c.print)}</i>`:c.rarity?`<i class="sug-p">${esc(c.rarity)}</i>`:""}</span>
+  <span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+num:"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed?`<i class="sug-p">Sealed</i>`:c.print?`<i class="sug-p">${esc(c.print)}</i>`:c.rarity?`<i class="sug-p">${esc(c.rarity)}</i>`:""}${c.near?` <i class="sug-p sug-near">Close number</i>`:""}</span>
   <span class="sug-v">${c.nm!=null?pf(c.nm):"–"}<small>${c.sealed?"sealed":c.overall?"market":"NM"}</small></span></button>`}).join("")+(sugMore?`<button type="button" class="sug-more" data-smore="1">${sugBusy?"Loading more…":"Show more"}</button>`:""))}
 function sugPick(i){const c=sugItems[i];if(!c)return;
  const num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):"");
@@ -864,7 +865,7 @@ sr.innerHTML=`<form class="sr-h" id="srf"><button type="button" class="sr-x" dat
 document.body.appendChild(sr);
 const srRow=(c,i)=>{const num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):"");
  return `<button type="button" class="sug-r" data-sri="${i}">${c.image?`<img src="${esc(safeUrl(c.image)||"")}" alt="" loading="lazy">`:'<span class="ph"></span>'}
- <span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+num:"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed?`<i class="sug-p">Sealed</i>`:c.print?`<i class="sug-p">${esc(c.print)}</i>`:c.rarity?`<i class="sug-p">${esc(c.rarity)}</i>`:""}</span>
+ <span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+num:"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed?`<i class="sug-p">Sealed</i>`:c.print?`<i class="sug-p">${esc(c.print)}</i>`:c.rarity?`<i class="sug-p">${esc(c.rarity)}</i>`:""}${c.near?` <i class="sug-p sug-near">Close number</i>`:""}</span>
  <span class="sug-v">${c.nm!=null?pf(c.nm):"–"}<small>${c.sealed?"sealed":c.overall?"market":"NM"}</small></span></button>`};
 function srRender(note){const q=srPs?srPs.q:"",on=rfOn();
  $("srl").innerHTML=`${on.length?`<div class="sr-f mu">Refine: ${esc(on.map(([k,v])=>rfLabel(k,v)).join(", "))}</div>`:""}
@@ -1295,5 +1296,5 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=149"></script>
+<script src="/portfolio.js?v=150"></script>
 </body></html>

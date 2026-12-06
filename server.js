@@ -631,8 +631,17 @@ async function sugByNumber(name, num, tot, lines) {
   const z = (v) => String(v || "").toLowerCase().replace(/^([a-z]*)0+(?=\d)/, "$1"), want = z(num), wantT = tot ? z(tot) : "";
   // pages of 50; if TCGplayer won't give 50 at once, the same range in two pages of 25
   const pages = await Promise.all([0, 50, 100, 150].map((from) => tcgScan(name, { from, size: 50, lines }).catch(() => Promise.all([tcgScan(name, { from, size: 25, lines }), tcgScan(name, { from: from + 25, size: 25, lines })]).then((x) => x.flat()).catch(() => []))));
-  const seen = new Set(), list = [];
-  for (const c of pages.flat()) if (!seen.has(c.tcgId) && z(c.number) === want && (!wantT || z(c.printedTotal) === wantT)) { seen.add(c.tcgId); list.push(c); }
+  // exact number first, then numbers that start with what was typed (a number half read off a photo: 8 → 85, 8x), then
+  // numbers that contain it (85 → 185); the set total works the same way. Close matches come after every exact one.
+  const rank = (c) => {
+    const n = z(c.number), t = z(c.printedTotal), tOk = !wantT ? 0 : t === wantT ? 0 : t.startsWith(wantT) ? 1 : -1;
+    if (tOk < 0 || !n) return -1;
+    return (n === want ? 0 : n.startsWith(want) ? 2 : n.includes(want) ? 4 : -1) + (tOk && n === want ? 1 : 0) + (tOk && n !== want ? 1 : 0);
+  };
+  const seen = new Set(), hits = [];
+  for (const c of pages.flat()) { if (seen.has(c.tcgId)) continue; const r = rank(c); if (r >= 0) { seen.add(c.tcgId); hits.push([r, c]); } }
+  hits.sort((a, b) => a[0] - b[0] || (+z(a[1].number) || 0) - (+z(b[1].number) || 0));
+  const list = hits.filter(([r]) => r <= 1).map(([, c]) => c).concat(hits.filter(([r]) => r > 1).slice(0, 40).map(([, c]) => ({ ...c, near: true })));
   numCache.set(key, { exp: Date.now() + 6 * 3600e3, list }); if (numCache.size > 2000) numCache.delete(numCache.keys().next().value);
   return list;
 }
@@ -665,7 +674,7 @@ app.get("/api/suggest", async (req, res) => {
   const hist = await Promise.all(prods.map((c, i) => i < PER ? Promise.race([tpLatest(c.tcgId).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), 6000))]) : null));
   const items = [];
   prods.forEach((c, i) => {
-    const base = { tcgId: c.tcgId, name: c.name, numberText: c.raw || "", number: c.number, printedTotal: c.printedTotal, set: c.set, image: c.image, rarity: c.rarity, jp: c.jp, ...(c.sealed ? { sealed: true } : {}) };
+    const base = { ...(c.near ? { near: true } : {}), tcgId: c.tcgId, name: c.name, numberText: c.raw || "", number: c.number, printedTotal: c.printedTotal, set: c.set, image: c.image, rarity: c.rarity, jp: c.jp, ...(c.sealed ? { sealed: true } : {}) };
     // sealed products have no condition on TCGplayer (they're listed as unopened)
     const rows = (hist[i] || []).filter((r) => (c.sealed ? !r.cond || r.cond === "Near Mint" : r.cond === "Near Mint") && (!r.lang || (c.jp ? /japan/i.test(r.lang) : /english/i.test(r.lang))));
     const byPrint = new Map(); for (const r of rows) if (!byPrint.has(r.print) || r.t > byPrint.get(r.print).t) byPrint.set(r.print, r);
