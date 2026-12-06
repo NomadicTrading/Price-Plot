@@ -40,6 +40,7 @@ header{border-bottom:1px solid var(--line)}
 .sr-l{flex:1;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:6px 10px calc(20px + env(safe-area-inset-bottom,0px));max-width:760px;width:100%;margin:0 auto;box-sizing:border-box}
 .sr-l .sug-r{padding:8px}.sr-l .sug-r img,.sr-l .sug-r .ph{width:48px;height:67px}
 .sr-c,.sr-f{font-size:12.5px;padding:4px 8px}
+.sr-s{position:absolute;left:10px;right:10px;top:calc(62px + env(safe-area-inset-top,0px));max-width:740px;margin:0 auto;z-index:2}
 .brand{display:inline-flex;align-items:center;gap:10px;color:var(--fg);text-decoration:none;font:700 24px/1 "Space Grotesk","Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.6px}
 .brand img{width:36px;height:36px;flex:none}.brand .pp-dot{color:#F59E0B}
 #f{flex:1;min-width:240px;display:flex;border:1px solid var(--fg);border-radius:999px;overflow:hidden;background:var(--bg)}
@@ -861,7 +862,7 @@ $("f").onsubmit=e=>{e.preventDefault();const q=$("q").value.trim();if(!q)return 
 let srItems=[],srPs=null,srPage=0,srMore=false,srBusy=false,srOpenNow=false;
 const sr=document.createElement("div");sr.id="sres";sr.hidden=true;sr.setAttribute("role","dialog");sr.setAttribute("aria-modal","true");sr.setAttribute("aria-label","Search results");
 sr.innerHTML=`<form class="sr-h" id="srf"><button type="button" class="sr-x" data-srx="1" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
- <input id="srq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search"><button type="submit" class="sr-go">Search</button></form><div class="sr-l" id="srl"></div>`;
+ <input id="srq" type="search" enterkeyhint="search" autocomplete="off" aria-label="Search"><button type="submit" class="sr-go">Search</button></form><div class="sr-s sug" id="srs" role="listbox" hidden></div><div class="sr-l" id="srl"></div>`;
 document.body.appendChild(sr);
 const srRow=(c,i)=>{const num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):"");
  return `<button type="button" class="sug-r" data-sri="${i}">${c.image?`<img src="${esc(safeUrl(c.image)||"")}" alt="" loading="lazy">`:'<span class="ph"></span>'}
@@ -889,10 +890,28 @@ async function srRun(q){const ps={q,...Object.fromEntries(rfOn())};srPs=ps;srIte
  catch{if(ps===srPs){srBusy=false;srRender("Couldn't reach TCGplayer. Check your connection and try again.")}}}
 function srOpen(q){$("srq").value=q;if(!srOpenNow){srOpenNow=true;sr.hidden=false;document.documentElement.style.overflow="hidden";try{history.pushState({sres:1},"")}catch{}}
  srRun(q);$("srq").blur()}
-function srClose(fromHistory){if(!srOpenNow)return;srOpenNow=false;sr.hidden=true;document.documentElement.style.overflow="";srPs=null;if(!fromHistory&&history.state&&history.state.sres)try{history.back()}catch{}}
+function srClose(fromHistory){if(!srOpenNow)return;srsHide();srOpenNow=false;sr.hidden=true;document.documentElement.style.overflow="";srPs=null;if(!fromHistory&&history.state&&history.state.sres)try{history.back()}catch{}}
 addEventListener("popstate",()=>{if(srOpenNow)srClose(true)});
 $("srl").addEventListener("scroll",srFill,{passive:true});
-$("srf").onsubmit=e=>{e.preventDefault();const q=$("srq").value.trim();if(!q)return;$("q").value=q;sugQ=q;srRun(q);$("srq").blur()};
+$("srf").onsubmit=e=>{e.preventDefault();const q=$("srq").value.trim();if(!q)return;srsHide();$("q").value=q;sugQ=q;srRun(q);$("srq").blur()};
+// suggestions as you type a new search on the results page, the same as under the main search bar
+let srsT=0,srsCtl=null,srsItems=[],srsQ="";
+const srs=$("srs");
+function srsHide(){srs.hidden=true;clearTimeout(srsT);if(srsCtl)srsCtl.abort()}
+$("srq").addEventListener("input",()=>{const q=$("srq").value.trim();clearTimeout(srsT);if(srsCtl)srsCtl.abort();
+ if(q.length<3||(srPs&&q===srPs.q)){srs.hidden=true;return}
+ srsT=setTimeout(async()=>{srsCtl=new AbortController();const ctl=srsCtl;if(srs.hidden){srs.innerHTML='<div class="sug-n">Looking on TCGplayer…</div>';srs.hidden=false}
+  try{const r=await fetch("/api/suggest?"+new URLSearchParams({q,...Object.fromEntries(rfOn())}),{signal:ctl.signal});const j=await r.json();if(ctl.signal.aborted||$("srq").value.trim()!==q)return;
+   if(!r.ok){srs.innerHTML='<div class="sug-n">TCGplayer suggestions unavailable right now.</div>';return}
+   srsItems=j.items||[];srsQ=q;srs.innerHTML=(srsItems.length?srsItems.map((c,i)=>srRow(c,i).replace('data-sri=','data-srsi=')).join(""):'<div class="sug-n">No TCGplayer matches yet. Keep typing, or press Search.</div>')
+    +(srsItems.length?`<button type="button" class="sug-more" data-srsall="1">See all results for “${esc(q)}”</button>`:"");srs.scrollTop=0;srs.hidden=false}
+  catch(e){if(e.name!=="AbortError")srs.hidden=true}},350)});
+srs.addEventListener("mousedown",e=>e.preventDefault()); // keeps the keyboard up while choosing
+srs.addEventListener("click",e=>{const t=e.target;
+ if(t.closest("[data-srsall]")){$("srf").requestSubmit();return}
+ const b=t.closest("[data-srsi]");if(b){const c=srsItems[+b.dataset.srsi];if(!c)return;srsHide();sugItems=[c];sugQ="";srClose();sugPick(0)}});
+$("srq").addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement!==$("srq"))srs.hidden=true},150));
+$("srq").addEventListener("keydown",e=>{if(e.key==="Escape"&&!srs.hidden){e.stopPropagation();srs.hidden=true}});
 sr.addEventListener("click",e=>{const t=e.target;
  if(t.closest("[data-srx]"))return srClose();
  const b=t.closest("[data-sri]");if(b){const c=srItems[+b.dataset.sri];if(!c)return;sugItems=[c];sugQ="";srClose();sugPick(0)}});
