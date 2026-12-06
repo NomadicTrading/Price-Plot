@@ -58,6 +58,11 @@ header{border-bottom:1px solid var(--line)}
 .dr .fl{position:absolute;top:14px;height:4px;background:var(--blue)}
 .dr .th{position:absolute;top:4px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--bg);border:2px solid var(--blue);box-shadow:0 1px 3px rgba(0,0,0,.3)}
 .py b{white-space:nowrap;font-size:13px;min-width:84px;text-align:center}
+/* typed price limits beside the price slider */
+.pin{display:flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap}.pin label{display:flex;align-items:center;gap:1px;font-weight:700}
+.pin input{width:64px;font:inherit;font-size:16px;font-weight:600;padding:5px 6px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--fg);text-align:right}
+@media (max-width:480px){.py{flex-wrap:wrap}.py .dr{flex-basis:100%;order:3;margin:4px 12px 0}.pin{margin-left:auto}}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ch-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-top:22px}
 .ch-h h2{margin:0;font-size:24px;letter-spacing:-.3px}
 #chg{font-size:15px;font-weight:600;margin-top:2px}.mu{color:var(--mut);font-weight:400}
@@ -454,7 +459,7 @@ label.pill{display:inline-block}
 <div class="bar fs">
 <button class="pill" id="tS" type="button" aria-pressed="true">Sold</button><button class="pill" id="tA" type="button" aria-pressed="true">For sale</button><span class="sep"></span><button class="pill" id="tU" type="button" aria-pressed="true">No condition listed</button><button class="pill" id="tR" type="button" aria-pressed="true">Hide unrelated</button><button class="pill" id="tL" type="button" aria-pressed="true" title="Lots, bundles, bulk and multi-card listings (x10, 5 cards…)">Hide lots</button>
 </div>
-<div class="py fs" id="pw2"><span class="pl">Price</span><div class="dr" id="pd" role="group" aria-label="Price range"></div><b id="pt"></b></div>
+<div class="py fs" id="pw2"><span class="pl">Price</span><div class="dr" id="pd" role="group" aria-label="Price range"></div><span class="pin"><label><span class="vh">Lowest price</span>$<input id="pta" inputmode="decimal" enterkeyhint="done" autocomplete="off"></label><span class="mu">to</span><label><span class="vh">Highest price</span>$<input id="ptb" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="no limit"></label></span></div>
 <details class="mf" id="mf"><summary>More filters</summary>
 <div class="py fs" id="py"><span class="pl">Print year</span><div class="dr" id="yd" role="group" aria-label="Print year range"></div><b id="yt"></b></div>
 <div class="bar fs" id="ln" role="group" aria-label="Language"></div>
@@ -513,7 +518,7 @@ let noLots=(()=>{try{return localStorage.getItem("pp_nolots")!=="0"}catch{return
 const LOT_RE=/\b(lots?|bundles?|bulk|playsets?|binder|job ?lot|collection lot|grab ?bags?|mystery|random|repack|set of \d+|\d+\s?(?:cards|card lot|pcs|pieces|count)|x\s?\d{1,3}|\d{1,3}\s?x(?![a-z\d]))\b/i;
 const isLot=x=>LOT_RE.test(x.title||"");
 let lmode="any",emode="any",smode="any",shipOn=false,outl=false,dedupe=true,bad=new Set(),pr={min:0,max:0,a:0,b:200},expRows=[];
-const ydr=dual("yd",s=>{yr.lo=s.lo;yr.hi=s.hi;ytxt();view=null;scrub=null;draw()}),pdr=dual("pd",s=>{pr.a=s.lo;pr.b=s.hi;ptxt();view=null;scrub=null;draw()});
+const ydr=dual("yd",s=>{yr.lo=s.lo;yr.hi=s.hi;ytxt();view=null;scrub=null;draw()}),pdr=dual("pd",s=>{pr.a=s.lo;pr.b=s.hi;pr.va=pr.vb=null;ptxt();view=null;scrub=null;draw()});
 const MODES=[["all","All"],["raw","Raw"],["PSA","PSA"],["BGS","Beckett"],["CGC","CGC"],["TAG","TAG"]];
 const RNG=[["14","2W","Past 2 Weeks"],["30","1M","Past Month"],["90","3M","Past 3 Months"],["180","6M","Past 6 Months"],["365","1Y","Past Year"],["all","All","All Time"]];
 const rangeDays=()=>rsel==="all"?MAXD:+rsel;
@@ -580,7 +585,10 @@ const langOk=x=>lmode==="any"||(lmode==="en"?!x.lang||x.lang==="en":x.lang===lmo
 const edOk=x=>emode==="any"||(emode==="none"?!x.ed:x.ed===emode);
 const fmtOk=x=>smode==="any"||x.type==="Sold"||(smode==="offer"?!!x.offer:x.fmt===smode);
 const pv=i=>pr.min+(pr.max-pr.min)*Math.pow(i/200,2);
-const priceOk=x=>(!pr.a||x.price>=pv(pr.a))&&(pr.b>=200||x.price<=pv(pr.b));
+// price limits: typed dollars (va, vb) win over the slider's positions (a, b)
+const pLo=(P,f)=>P.va!=null?P.va:P.a?f(P.a):null,pHi=(P,f)=>P.vb!=null?P.vb:P.b<200?f(P.b):null;
+const pIdx=(P,v)=>P.max>P.min?Math.round(200*Math.sqrt(Math.min(1,Math.max(0,(v-P.min)/(P.max-P.min))))):0;
+const priceOk=x=>{const lo=pLo(pr,pv),hi=pHi(pr,pv);return(lo==null||x.price>=lo)&&(hi==null||x.price<=hi)};
 const pass=x=>gradeOk(x)&&condOk(x)&&finOk(x)&&printOk(x)&&langOk(x)&&edOk(x)&&fmtOk(x)&&priceOk(x)&&!(x.seller&&bad.has(x.seller))&&(show.U||x.grader||x.cond)&&(!show.R||x.rel!==false)&&!(noLots&&isLot(x));
 
 function sample(q){let s=[...q].reduce((a,c)=>a+c.charCodeAt(0),7);const r=()=>(s=(s*1664525+1013904223)%4294967296)/4294967296,b=50+r()*300,G=[null,null,"PSA","BGS","CGC","TAG"];
@@ -984,7 +992,7 @@ ${tcgLastSold(tpd)}</div><div class="tc-r">${tImgs.length?`<button type="button"
 <div class="bar fs" id="tpr" role="group" aria-label="Printing">${prints.map(p=>`<button class="pill" type="button" data-tp="${esc(p)}" aria-pressed="${p===tprint}">${esc(p)}</button>`).join("")}</div>
 <div class="bar fs" id="tcd" role="group" aria-label="Condition"${tSeal?" hidden":""}>${TCOND.filter(([n])=>n in byC).map(([n,a])=>`<button class="pill" type="button" data-tc="${n}" aria-pressed="${tconds.has(n)}">${a}</button>`).join("")}</div>
 <div class="ch-h"><div><h2>Market Price</h2><div class="mu" style="font-size:12.5px">TCGplayer market price${tSeal?"":" by condition"}${tover&&tid?", with sold cards and live listings":""}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none">${tid?`<button class="pill" type="button" style="white-space:nowrap" data-tover="1" aria-pressed="${tover}">Sales &amp; listings</button>`:""}<button class="pill" type="button" style="white-space:nowrap" data-tboll="1" aria-pressed="${tboll}" title="20-day average of the market price, with a band 2 standard deviations either side">Bollinger bands</button></div></div>
-${tover&&tid?`<div class="py fs" id="tpw" hidden><span class="pl">Price</span><div class="dr" id="tpdr" role="group" aria-label="Sold and listed price range"></div><b id="tpt"></b></div><div class="mu" style="font-size:12.5px;margin-top:6px" id="tsm"></div>`:""}
+${tover&&tid?`<div class="py fs" id="tpw" hidden><span class="pl">Price</span><div class="dr" id="tpdr" role="group" aria-label="Sold and listed price range"></div><span class="pin"><label><span class="vh">Lowest price</span>$<input id="tpta" inputmode="decimal" enterkeyhint="done" autocomplete="off"></label><span class="mu">to</span><label><span class="vh">Highest price</span>$<input id="tptb" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="no limit"></label></span></div><div class="mu" style="font-size:12.5px;margin-top:6px" id="tsm"></div>`:""}
 <div id="trd"></div>
 ${hasHist||(tover&&tid)?`<div id="tch"></div><div class="seg" id="trg" role="group" aria-label="Time range" style="margin-top:8px">${TRNG.map(([k,l])=>`<button type="button" data-tr="${k}" aria-pressed="${k===trng}">${l}</button>`).join("")}</div>`:`<p class="sm">No price history came back for this card, so only today's prices are shown.</p>`}
 <div id="ttab"></div>
@@ -1055,10 +1063,10 @@ function boll(hist){const s=hist.filter(x=>x&&x[1]!=null).slice().sort((a,b)=>a[
 /* price slider for the sold dots and live listings: same feel as the eBay one, finer steps at the low end */
 let tpr={min:0,max:0,a:0,b:200},tprK="";
 const tpv=i=>tpr.min+(tpr.max-tpr.min)*Math.pow(i/200,2);
-const tpOkP=v=>(!tpr.a||v>=tpv(tpr.a))&&(tpr.b>=200||v<=tpv(tpr.b));
-function tpPrice(P){if(!P||(!tpr.a&&tpr.b>=200))return P;
- return{sold:P.sold.filter(x=>tpOkP(x.v)),act:P.act.filter(x=>tpOkP(x.v)),wpts:(P.wpts||[]).filter(x=>tpOkP(x.v)),weeks:P.weeks.filter(x=>tpOkP(x.lo)||tpOkP(x.v)||(x.lo<tpv(tpr.a)&&x.v>tpv(tpr.b)))}}
-const tptxt=()=>{const t=$("tpt");if(t)t.textContent=(tpr.a?fmt(Math.round(tpv(tpr.a))):fmt(tpr.min))+" to "+(tpr.b<200?fmt(Math.round(tpv(tpr.b))):"no limit")};
+const tpOkP=v=>{const lo=pLo(tpr,tpv),hi=pHi(tpr,tpv);return(lo==null||v>=lo)&&(hi==null||v<=hi)};
+function tpPrice(P){const lo=pLo(tpr,tpv),hi=pHi(tpr,tpv);if(!P||(lo==null&&hi==null))return P;
+ return{sold:P.sold.filter(x=>tpOkP(x.v)),act:P.act.filter(x=>tpOkP(x.v)),wpts:(P.wpts||[]).filter(x=>tpOkP(x.v)),weeks:P.weeks.filter(x=>tpOkP(x.lo)||tpOkP(x.v)||(x.lo<(lo??-Infinity)&&x.v>(hi??Infinity)))}}
+const tptxt=()=>pinFill("tpt",tpr,tpv);
 function tpSlider(d){const w=$("tpw");if(!w)return;const P=tpPoints(d,0);
  const vals=P?[...P.sold,...P.act,...(P.wpts||[])].map(x=>x.v):[];
  if(vals.length<2){w.hidden=true;return}
@@ -1066,8 +1074,9 @@ function tpSlider(d){const w=$("tpw");if(!w)return;const P=tpPoints(d,0);
  if(mx<=mn){w.hidden=true;return}
  if(k!==tprK){tprK=k;tpr={min:mn,max:mx,a:0,b:200}}
  w.hidden=false;
- const s=dual("tpdr",st=>{tpr.a=st.lo;tpr.b=st.hi;tptxt();tsel=null;if(TG)drawTcgChart(TG.vs,TG.tpd)});
- Object.assign(s,{min:0,max:200,step:1,lo:tpr.a,hi:tpr.b});s.paint();tptxt()}
+ const s=dual("tpdr",st=>{tpr.a=st.lo;tpr.b=st.hi;tpr.va=tpr.vb=null;tptxt();tsel=null;if(TG)drawTcgChart(TG.vs,TG.tpd)});
+ Object.assign(s,{min:0,max:200,step:1,lo:tpr.a,hi:tpr.b});s.paint();tptxt();
+ pinWire("tpt",{get va(){return tpr.va},set va(v){tpr.va=v},get vb(){return tpr.vb},set vb(v){tpr.vb=v},get a(){return tpr.a},set a(v){tpr.a=v},get b(){return tpr.b},set b(v){tpr.b=v},get min(){return tpr.min},get max(){return tpr.max}},s,()=>{tptxt();tsel=null;if(TG)drawTcgChart(TG.vs,TG.tpd)})}
 function tpPoints(d,t0){
  if(!d||d.loading||d.error)return null;
  const now=Date.now(),val=x=>+(x.price+(tship&&x.ship?x.ship:0)).toFixed(2),base=x=>tpPrintOk(x)&&tpLangOk(x)&&tconds.has(x.c2);
@@ -1255,7 +1264,7 @@ function drawSealed(){
  </div><div class="tc-r"><button type="button" class="tci-b" data-zoom="1" aria-label="Enlarge the picture"><img class="tci" id="tci" src="${esc(img)}" alt="${esc(s.name)}" data-alt="${esc(s.image||"")}"></button>
   <div class="tc-btns"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open TCGplayer</a><button class="btn o" type="button" data-addsealed="1">+ Add to portfolio</button><button class="btn o" type="button" data-addtr="1">⇄ Add to trade</button></div></div></div>
 <div class="ch-h"><div><h2>Market Price</h2><div class="mu" style="font-size:12.5px">TCGplayer weekly market price${tover?", with sold sales and live listings":""}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none"><button class="pill" type="button" style="white-space:nowrap" data-tover="1" aria-pressed="${tover}">Sales &amp; listings</button><button class="pill" type="button" style="white-space:nowrap" data-tboll="1" aria-pressed="${tboll}" title="20-week average of the market price, with a band 2 standard deviations either side">Bollinger bands</button></div></div>
-${tover?`<div class="py fs" id="tpw" hidden><span class="pl">Price</span><div class="dr" id="tpdr" role="group" aria-label="Sold and listed price range"></div><b id="tpt"></b></div><div class="mu" style="font-size:12.5px;margin-top:6px" id="tsm"></div>`:""}
+${tover?`<div class="py fs" id="tpw" hidden><span class="pl">Price</span><div class="dr" id="tpdr" role="group" aria-label="Sold and listed price range"></div><span class="pin"><label><span class="vh">Lowest price</span>$<input id="tpta" inputmode="decimal" enterkeyhint="done" autocomplete="off"></label><span class="mu">to</span><label><span class="vh">Highest price</span>$<input id="tptb" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="no limit"></label></span></div><div class="mu" style="font-size:12.5px;margin-top:6px" id="tsm"></div>`:""}
 <div id="trd"></div>
 ${showCh?`<div id="tch"></div><div class="seg" id="trg" role="group" aria-label="Time range" style="margin-top:8px">${TRNG.map(([k,l])=>`<button type="button" data-tr="${k}" aria-pressed="${k===trng}">${l}</button>`).join("")}</div>`:ok||(d&&d.error)?`<p class="sm">No price history came back for this product, so only today's price is shown.</p>`:`<p class="sm">Loading price history…</p>`}
 <div id="ttab"></div>
@@ -1295,7 +1304,17 @@ function pillBar(id,opts,cur,on){$(id).innerHTML=opts.map(([k,l])=>`<button clas
 pillBar("ln",[["any","Any language"],["en","English"],["jp","Japanese"],["kr","Korean"],["cn","Chinese"],["other","Other"]],lmode,k=>lmode=k);
 pillBar("ed",[["any","Any edition"],["1st","1st Edition"],["shadowless","Shadowless"],["unlimited","Unlimited"],["none","Not stated"]],emode,k=>emode=k);
 pillBar("sf",[["any","For sale: any"],["auction","Auction"],["bin","Buy It Now"],["offer","Best Offer"]],smode,k=>smode=k);
-function ptxt(){$("pt").textContent=(pr.a?fmt(Math.round(pv(pr.a))):fmt(pr.min))+" to "+(pr.b<200?fmt(Math.round(pv(pr.b))):"no limit")}
+// the two price boxes show the current limits (whole dollars from the slider, exactly what was typed otherwise)
+function pinFill(id,P,f){const a=$(id+"a"),b=$(id+"b");if(!a||!b)return;const lo=pLo(P,f),hi=pHi(P,f),r=v=>P.va!=null||P.vb!=null?String(+v.toFixed(2)):String(Math.round(v));
+ a.placeholder=String(Math.floor(P.min));if(document.activeElement!==a)a.value=lo==null?"":r(lo);if(document.activeElement!==b)b.value=hi==null?"":r(hi)}
+// typing a price: the slider handles move to match, and the chart filters to exactly those dollars
+function pinWire(id,P,sl,redraw){const a=$(id+"a"),b=$(id+"b");if(!a||!b)return;
+ const set=()=>{const pa=parseFloat(a.value.replace(/[^\d.]/g,"")),pb=parseFloat(b.value.replace(/[^\d.]/g,""));let lo=isFinite(pa)&&pa>0?pa:null,hi=isFinite(pb)?pb:null;
+  if(lo!=null&&hi!=null&&lo>hi)[lo,hi]=[hi,lo];
+  P.va=lo;P.vb=hi;P.a=lo==null?0:pIdx(P,lo);P.b=hi==null?200:Math.max(P.a,pIdx(P,hi));if(sl){sl.lo=P.a;sl.hi=P.b;sl.paint()}redraw()};
+ for(const el of [a,b]){el.onchange=set;el.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();el.blur()}}}}
+function ptxt(){pinFill("pt",pr,pv)}
+pinWire("pt",{get va(){return pr.va},set va(v){pr.va=v},get vb(){return pr.vb},set vb(v){pr.vb=v},get a(){return pr.a},set a(v){pr.a=v},get b(){return pr.b},set b(v){pr.b=v},get min(){return pr.min},get max(){return pr.max}},pdr,()=>{ptxt();view=null;scrub=null;draw()});
 function initPrice(){const a=data.filter(x=>x.rel!==false).map(x=>x.price);if(!a.length)return;
  pr={min:Math.floor(Math.min(...a)),max:Math.ceil(Math.max(...a)),a:0,b:200};Object.assign(pdr,{min:0,max:200,step:1,lo:0,hi:200});pdr.paint();$("pw2").hidden=pr.max<=pr.min;ptxt()}
 function updBad(){$("tX").hidden=!bad.size;$("tX").textContent=`Show ${bad.size} hidden seller${bad.size===1?"":"s"}`}
