@@ -372,6 +372,28 @@ label.pill{display:inline-block}
 .sh-kv{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-size:13.5px;margin-top:6px}.sh-kv b{text-align:right}
 .sh-was{font-size:11px;font-weight:700;color:var(--link)}
 .sh-new{display:flex;align-items:center;justify-content:space-between;gap:10px;border:2px solid var(--blue)}
+/* share panel: Messages and Link tabs, the chat with the other trader, paused state */
+.sh-tabs{display:flex;border-bottom:1px solid var(--line);margin:10px -18px 12px;padding:0 18px}
+.sh-tabs button{flex:1;font:inherit;font-weight:700;font-size:14px;border:0;background:none;color:var(--mut);padding:10px 0;min-height:44px;border-bottom:3px solid transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
+.sh-tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--blue)}
+.sh-dot{background:#d92d20;color:#fff;font-size:11px;border-radius:999px;padding:1px 7px}
+.sh-tag{font-size:11px;font-weight:700;vertical-align:middle;background:var(--soft);border-radius:6px;padding:2px 6px;color:var(--mut)}
+.sh-pz{margin:8px 0;padding:10px 12px;border-radius:12px;border:2px solid var(--blue);font-size:13px}
+.sh-ns{font-size:12.5px;color:var(--mut);margin:4px 0}.sh-ns .pill{font-size:13px;margin:4px 0 0}
+.sh .lnk{font:inherit;font-weight:700;color:var(--link);background:none;border:0;padding:0;cursor:pointer}
+.sh-chl{display:flex;flex-direction:column;gap:8px;padding:8px 0}
+.sh .cs{text-align:center;font-size:11.5px;color:var(--mut);margin:2px 0}
+.sh .cm{max-width:82%;display:flex;flex-direction:column;gap:2px}.sh .cm.l{align-self:flex-start}.sh .cm.r{align-self:flex-end;align-items:flex-end}
+.sh .cm small{font-size:11.5px;color:var(--mut);padding:0 4px}
+.sh .bb{border-radius:16px;padding:8px 12px;font-size:14.5px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}.sh .l .bb{background:var(--soft);border-bottom-left-radius:4px}.sh .r .bb{background:var(--blue);color:var(--onb);border-bottom-right-radius:4px}
+.sh .cu{align-self:center;font-size:12px;background:#FFF3D6;color:#14213D;border-radius:999px;padding:5px 12px}
+.sh .sh-co{align-self:stretch}
+.sh-cc{position:sticky;bottom:-16px;background:var(--bg);border-top:1px solid var(--line);margin:8px -18px -16px;padding:10px 14px 14px}
+.sh .cc-c{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}.sh .cc-c button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:34px}
+.sh .cc-r{display:flex;gap:8px;align-items:flex-end}.sh .cc-r textarea{flex:1;font:inherit;font-size:16px;min-height:44px;max-height:140px;border:1px solid var(--bd);border-radius:22px;padding:10px 14px;resize:none;line-height:1.35;background:var(--bg);color:var(--fg)}
+.sh .snd{width:46px;height:46px;border-radius:50%;border:0;background:var(--blue);display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer}.sh .snd[disabled]{opacity:.5}
+.sh-err{color:var(--dn);font-size:12.5px}.sh-err:empty{display:none}
+.sh-opt input[data-shct]{width:auto;flex:0 1 62%;min-width:0;text-align:left}
 
 /* trade analyzer and trade summary: your cards and their cards side by side, search bars above each list */
 .tr-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start;margin:14px 0;position:relative;border-top:2px solid #9aa0a6;padding-top:12px}
@@ -1220,5 +1242,5 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=143"></script>
+<script src="/portfolio.js?v=144"></script>
 </body></html>

@@ -555,7 +555,7 @@ let shName = (() => { try { return localStorage.getItem("pp_share_name") || ""; 
 // what the other trader sees: cards, conditions, prices right now and the %s. Nothing else from the portfolio.
 function shPayload() {
   const card = (c, get) => ({ id: c.id, name: c.name, set: c.set || "", num: c.num || "", cond: condLabel(c), var: c.var || "", qty: trQ(c), px: trEach(c),
-    img: c.img || (c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : ""), ...(get && c.pct != null ? { pct: c.pct } : {}) });
+    img: c.img || (c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : ""), ...(c.tcgId ? { tcg: String(c.tcgId) } : {}), ...(get && c.pct != null ? { pct: c.pct } : {}) });
   return { give: TRD.give.map((c) => card(c)), get: TRD.get.map((c) => card(c, true)), pct: TRD.pct, cashPct: TRD.cashPct, cashIn: +TRD.cashIn || 0, cashOut: +TRD.cashOut || 0 };
 }
 // same trade? (cards, conditions, quantities, %s and cash; prices that refresh on their own don't count)
@@ -577,45 +577,115 @@ async function shStart(repaint) {
   const btn = document.querySelector("[data-share]"); if (btn) { btn.disabled = true; btn.textContent = "Making link…"; }
   try {
     const payload = shPayload();
-    const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trade: payload, opts: { name: shName, days: 7 } }) });
+    const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trade: payload, opts: { name: shName, days: 7, contact: shContact }, ...(shPush ? { ownerSub: shPush } : {}) }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Couldn't make the link. Try again.");
     const snap = JSON.parse(JSON.stringify({ ...TRD, shareCode: undefined }));
-    SH.unshift({ code: j.code, key: j.key, made: j.made, exp: j.exp, payload, snap, seen: 0, last: j }); SH = SH.slice(0, 40); shStore();
+    SH.unshift({ code: j.code, key: j.key, made: j.made, exp: j.exp, payload, snap, seen: 0, seenM: Date.now(), last: j, fresh: true }); SH = SH.slice(0, 40); shStore();
     TRD.shareCode = j.code; trSave();
     if (!j.saved) console.warn("Shared trades are kept in memory only (no database set), so links stop working when the server restarts.");
     if (repaint) repaint(); shPanel(j.code, repaint);
   } catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = "Share with trader"; } }
 }
 const shWhen = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-function shCounterHTML(x, k, i) {
+function shCounterHTML(x, k, ci) {
   const t = (x.last && x.last.trade) || x.payload, was = (a, b, f) => (a !== b ? ` <span class="sh-was">was ${f(b)}</span>` : "");
   const v = (c) => (c.px > 0 ? c.px * (c.qty || 1) : 0), give = t.give.reduce((a, c) => a + v(c), 0);
   const per = Object.keys(k.cardPct || {}).length, pc = (c) => (per && k.cardPct[c.id] != null ? k.cardPct[c.id] : k.pct);
   const credit = t.get.reduce((a, c) => a + v(c) * pc(c) / 100, 0), pos = credit + k.cashIn - give - k.cashOut, up = pos >= -0.005;
-  return `<div class="sh-co${i < (x.last.counters.length - x.seen) ? " new" : ""}"><div class="sh-coh"><b>Counter-offer</b><span class="mu">${shWhen(k.at)}</span></div>
+  return `<div class="sh-co${ci >= (x.seen || 0) ? " new" : ""}"><div class="sh-coh"><b>Counter-offer${x.last.them && x.last.them.name ? " from " + esc(x.last.them.name) : ""}</b><span class="mu">${shWhen(k.at)}</span></div>
     ${k.note ? `<div class="sh-q">“${esc(k.note)}”</div>` : ""}
     <div class="sh-kv"><span>Trade %</span><b>${k.pct}%${was(k.pct, t.pct, (z) => z + "%")}</b><span>Cash %</span><b>${k.cashPct}%${was(k.cashPct, t.cashPct, (z) => z + "%")}</b>
     ${k.cashIn || t.cashIn ? `<span>Cash they add</span><b>${money(k.cashIn)}${was(k.cashIn, t.cashIn, money)}</b>` : ""}${k.cashOut || t.cashOut ? `<span>Cash you add</span><b>${money(k.cashOut)}${was(k.cashOut, t.cashOut, money)}</b>` : ""}
     <span>Credit for their cards</span><b>${money(credit)}</b><span>Your position at their numbers</span><b style="color:var(${up ? "--up" : "--dn"})">${up ? "+" : "−"}${money(Math.abs(pos))}</b></div>
     ${per ? `<div class="mu" style="font-size:12px;margin-top:4px">Card by card: ${t.get.map((c) => `${esc(c.name)} ${trPct2(pc(c))}%`).join(" · ")}</div>` : ""}
-    <button type="button" class="ppm-x primary" data-shload="${i}" style="width:100%;margin-top:10px">Open in trade analyzer</button></div>`;
+    <button type="button" class="ppm-x primary" data-shload="${ci}" style="width:100%;margin-top:10px">Load into trade analyzer</button></div>`;
 }
-// the share panel: link, QR code, settings, activity
-function shPanel(code, repaint) {
+// how to reach you: shown on every trade page you share, and still there after a link expires
+const shContactKey = "pp_share_contact";
+let shContact = (() => { try { return JSON.parse(localStorage.getItem(shContactKey) || "null") || { ig: "", phone: "", email: "", other: "" }; } catch { return { ig: "", phone: "", email: "", other: "" }; } })();
+// this phone's push subscription, sent with every link it makes so new messages reach you
+let shPush = (() => { try { return JSON.parse(localStorage.getItem("pp_push") || "null"); } catch { return null; } })();
+const shIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const shStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const shPushOK = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+const shU8 = (b64) => { const s = atob((b64 + "===".slice((b64.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+async function shPushOn(vapid) {
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked for Price Plot. Turn them on in your browser or phone settings." : "Notifications weren't turned on.");
+  const reg = await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && sub.options && sub.options.applicationServerKey && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") !== vapid) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: shU8(vapid) });
+  shPush = sub.toJSON(); try { localStorage.setItem("pp_push", JSON.stringify(shPush)); } catch {}
+  for (const y of SH.filter((z) => z.exp > Date.now())) { try { y.last = await shApi(y.code, "PUT", { ownerSub: shPush }); } catch {} }
+  shStore();
+}
+async function shPushOff() {
+  shPush = null; try { localStorage.removeItem("pp_push"); } catch {}
+  try { const reg = await navigator.serviceWorker.getRegistration("/sw.js"); const sub = reg && (await reg.pushManager.getSubscription()); if (sub) await sub.unsubscribe(); } catch {}
+  for (const y of SH.filter((z) => z.exp > Date.now())) { try { y.last = await shApi(y.code, "PUT", { ownerSub: null }); } catch {} }
+  shStore();
+}
+// a soft ding and a buzz for a new message while the app is open
+let shAudio = null;
+addEventListener("pointerdown", () => { try { shAudio = shAudio || new (window.AudioContext || window.webkitAudioContext)(); if (shAudio.state === "suspended") shAudio.resume(); } catch {} }, { passive: true });
+function shDing() {
+  try { if (shAudio) { const t0 = shAudio.currentTime; [[880, 0], [1320, 0.12]].forEach(([f, d]) => { const o = shAudio.createOscillator(), g = shAudio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.18, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.35); o.connect(g).connect(shAudio.destination); o.start(t0 + d); o.stop(t0 + d + 0.4); }); } } catch {}
+  try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch {}
+}
+const shTm = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const shDay = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const shThem = (x) => (x.last && x.last.them && x.last.them.name) || "Them";
+const shNewMsgs = (x) => ((x.last && x.last.msgs) || []).filter((m) => m.by === "them" && m.at > (x.seenM || 0));
+// the chat on your side: their messages on the left, yours on the right, counter-offers as cards you can load
+function shThread(x) {
+  const L = x.last || {}, msgs = L.msgs || [], cs = L.counters || [], inThread = new Set(msgs.filter((m) => m.ci != null).map((m) => m.ci));
+  let out = `<div class="cs">You shared this trade · ${shWhen(x.made)}</div>`;
+  cs.forEach((k, ci) => { if (!inThread.has(ci)) out += shCounterHTML(x, k, ci); }); // offers sent before messages existed
+  msgs.forEach((m, i) => {
+    const prev = msgs[i - 1]; if (!prev || shDay(prev.at) !== shDay(m.at)) out += `<div class="cs">${shDay(m.at)}</div>`;
+    if (m.up) { out += `<div class="cu">You updated the trade · ${shTm(m.at)}</div>`; return; }
+    if (m.ci != null && cs[m.ci]) { out += shCounterHTML(x, cs[m.ci], m.ci); return; }
+    const mine = m.by === "me";
+    out += `<div class="cm ${mine ? "r" : "l"}"><div class="bb">${esc(m.text || "")}</div><small>${mine ? "You" : esc(shThem(x))} · ${shTm(m.at)}</small></div>`;
+  });
+  if (!msgs.length && !cs.length) out += `<div class="cs" style="margin-top:6px">No messages yet. They can message you from the trade page, and you can message them here.</div>`;
+  return out;
+}
+// the share panel: Messages (chat with the other trader) and Link (link, QR code, settings, contact info, activity, pause, stop)
+function shPanel(code, repaint, tab) {
   const x = SH.find((y) => y.code === code); if (!x) return;
   const old = $("ppshare"); if (old) old.remove();
   const ov = document.createElement("div"); ov.className = "ppm-ov"; ov.id = "ppshare";
-  let busy = false, timer = null;
-  const close = () => { clearInterval(timer); removeEventListener("keydown", key); ov.remove(); if (repaint) repaint(); renderIfTrade(); }, key = (e) => { if (e.key === "Escape") close(); };
+  let busy = false, timer = null, sending = false, err = "";
+  tab = tab || (x.fresh ? "link" : "msg"); delete x.fresh;
+  const close = () => { clearTimeout(timer); removeEventListener("keydown", key); ov.remove(); if (repaint) repaint(); renderIfTrade(); }, key = (e) => { if (e.key === "Escape" && !ov.querySelector("textarea:focus")) close(); };
+  const markSeen = () => { if (tab !== "msg" || document.hidden) return; const m = (x.last && x.last.msgs) || []; x.seenM = Math.max(x.seenM || 0, ...m.map((y) => y.at)); x.seen = ((x.last && x.last.counters) || []).length; shStore(); shBadge(); };
   const paint = () => {
-    const L = x.last || {}, o = L.opts || { name: shName, days: 7, allow: { pct: true, cash: true, money: true, send: true } }, A = o.allow, url = shUrl(code);
-    const changed = TRD.shareCode === code && !shSame(shPayload(), x.payload);
-    const evs = (L.events || []).slice().reverse().map((e) => `<div class="sh-ev"><i></i><div><b>${e.t === "made" ? "Link made" : e.t === "open" ? "They opened the link" : "You updated the trade"}</b><div class="mu">${shWhen(e.at)}</div></div></div>`).join("");
-    const cos = (L.counters || []).slice().reverse().map((k, i) => shCounterHTML(x, k, i)).join("");
+    const L = x.last || {}, o = L.opts || { name: shName, days: 7, allow: { pct: true, cash: true, money: true, send: true } }, A = o.allow, url = shUrl(code), paused = !!o.paused, ct = o.contact || shContact;
+    const changed = TRD.shareCode === code && !shSame(shPayload(), x.payload), them = L.them || {}, unread = shNewMsgs(x).length;
+    // keep what's being typed, where it's scrolled to, and focus across repaints
+    const pm = ov.querySelector(".ppm"), ta = ov.querySelector("#sh-msg"), draft = ta ? ta.value : x.draft || "", hadFocus = ta && document.activeElement === ta, sel = ta ? [ta.selectionStart, ta.selectionEnd] : null;
+    const atEnd = pm ? pm.scrollTop + pm.clientHeight >= pm.scrollHeight - 40 : tab === "msg", top = pm ? pm.scrollTop : 0;
+    const fOn = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.shct;
+    const evName = (e) => ({ made: "Link made", open: "They opened the link", updated: "You updated the trade", paused: "You paused the link", resumed: "You turned the link back on" }[e.t] || e.t);
+    const evs = (L.events || []).slice().reverse().map((e) => `<div class="sh-ev"><i></i><div><b>${evName(e)}</b><div class="mu">${shWhen(e.at)}</div></div></div>`).join("");
     const tog = (k, label) => `<label class="sh-opt"><span>${label}</span><span class="sh-sw"><input type="checkbox" data-sha="${k}" ${A[k] ? "checked" : ""}><span></span></span></label>`;
-    ov.innerHTML = `<div class="ppm sh" role="dialog" aria-modal="true" aria-label="Shared trade">
-      <div class="sh-hd"><h3>Shared with trader</h3><button type="button" class="pill" data-shx="1">Done</button></div>
-      <div class="mu" style="font-size:12.5px">Link works until ${shWhen(x.exp)}</div>
+    const cf = (k, label, ph, type) => `<label class="sh-opt"><span>${label}</span><input data-shct="${k}" type="${type || "text"}" value="${esc(ct[k] || "")}" placeholder="${ph}" maxlength="${k === "other" ? 120 : 60}" autocomplete="off"></label>`;
+    const pushLine = !shPushOK() ? "" : shPush ? `<div class="sh-ns">You get notifications on this phone. <button type="button" class="lnk" data-shpush="0">Turn off</button></div>`
+      : shIOS && !shStandalone ? `<div class="sh-ns">To get notifications on iPhone, add Price Plot to your Home Screen (Share, then Add to Home Screen) and open it from there.</div>`
+      : `<div class="sh-ns"><button type="button" class="pill" data-shpush="1">Get notifications on this phone</button></div>`;
+    const theyGet = them.push ? "notifications on their phone" : them.email ? "email" : "";
+    const msgTab = `${paused ? `<div class="sh-pz">This link is paused. They can't see the trade, but you can still message each other. <button type="button" class="lnk" data-shpause="0">Turn it back on</button></div>` : ""}
+      <div class="sh-ns">${theyGet ? `${esc(them.name || "They")} get${them.name ? "s" : ""} your replies by <b>${theyGet}</b>.` : `${esc(them.name || "They")} only see${them.name ? "s" : ""} your replies when the trade page is open.`}</div>${pushLine}
+      <div class="sh-chl">${shThread(x)}</div>
+      <div class="sh-cc">${changed && !paused ? `<div class="cc-c"><button type="button" data-shup="1">Attach updated trade</button></div>` : ""}
+        <div class="cc-r"><label for="sh-msg" style="position:absolute;left:-9999px">Message</label><textarea id="sh-msg" rows="1" maxlength="800" placeholder="Message ${esc(them.name || "them")}…"></textarea>
+        <button type="button" class="snd" data-shsendmsg="1" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#14213D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button></div>
+        <div class="sh-err" role="alert">${esc(err)}</div></div>`;
+    const linkTab = `<div class="mu" style="font-size:12.5px">Link works until ${shWhen(x.exp)}</div>
+      ${paused ? `<div class="sh-pz">Paused. The link shows “paused” instead of the trade. <button type="button" class="lnk" data-shpause="0">Turn it back on</button></div>` : ""}
       ${changed ? `<div class="sh-chg">You've changed this trade since sharing it. <button type="button" class="pill" data-shup="1">Update the link</button></div>` : ""}
       <div class="sh-link"><span>${esc(url.replace(/^https?:\/\//, "").replace(/\/t\/.*/, "/t/"))}<b>${code}</b></span><button type="button" class="pill" data-shcp="1">Copy</button></div>
       <div class="sh-acts">${navigator.share ? `<button type="button" class="pill" data-shsend="1">Send…</button>` : ""}<a class="pill" href="${url}?me=1" target="_blank" rel="noopener">Preview their page</a></div>
@@ -626,32 +696,87 @@ function shPanel(code, repaint) {
         <div class="sh-opt sh-optw"><span>Link works for</span><span class="sh-chips">${[[1, "24 hours"], [7, "7 days"], [30, "30 days"]].map(([d, l]) => `<button type="button" class="sh-chip" data-shd="${d}" aria-pressed="${o.days === d}">${l}</button>`).join("")}</span></div>
         ${tog("pct", "They can change trade %")}${tog("cash", "They can change cash %")}${tog("money", "They can add cash")}${tog("send", "They can send numbers back")}
       </div>
+      <h4 class="sh-h4">Your contact info</h4>
+      <p class="mu" style="font-size:12px;margin:0 0 2px">Shows on the trade page, and stays on the link after it expires or you stop it, so they can still find you. Saved on this phone for every link you share.</p>
+      <div class="sh-set">${cf("ig", "Instagram", "@yourshop")}${cf("phone", "Phone", "Call or text", "tel")}${cf("email", "Email", "you@email.com", "email")}${cf("other", "Other", "Facebook, website, show table…")}</div>
       <p class="mu" style="font-size:11.5px;margin:8px 0 0">They see both sides' cards and the market prices from when you shared. They never see your position or anything else in your app.</p>
-      <h4 class="sh-h4">Activity</h4>${cos}${evs || `<div class="mu" style="font-size:13px">Nothing yet.</div>`}
-      <button type="button" class="ppm-x danger" data-shstop="1" style="width:100%;margin-top:14px">Stop sharing</button></div>`;
+      <h4 class="sh-h4">Activity</h4>${evs || `<div class="mu" style="font-size:13px">Nothing yet.</div>`}
+      <button type="button" class="ppm-x danger" data-shstop="1" style="width:100%;margin-top:14px">Stop sharing</button>
+      <button type="button" class="ppm-x" data-shpause="${paused ? 0 : 1}" style="width:100%;margin-top:8px">${paused ? "Resume sharing" : "Pause sharing"}</button>
+      <p class="mu" style="font-size:11.5px;margin:6px 0 0;text-align:center">${paused ? "Turns the same link back on, with the chat and history." : "Pause hides the trade but keeps the link, the chat and the history, so you can turn it back on."}</p>`;
+    ov.innerHTML = `<div class="ppm sh" role="dialog" aria-modal="true" aria-label="Shared trade">
+      <div class="sh-hd"><h3>Shared with ${esc(them.name || "trader")}${paused ? ` <span class="sh-tag">Paused</span>` : ""}</h3><button type="button" class="pill" data-shx="1">Done</button></div>
+      <div class="sh-tabs" role="tablist"><button type="button" role="tab" data-shtab="msg" aria-selected="${tab === "msg"}">Messages${unread ? ` <span class="sh-dot">${unread}</span>` : ""}</button><button type="button" role="tab" data-shtab="link" aria-selected="${tab === "link"}">Link & settings</button></div>
+      ${tab === "msg" ? msgTab : linkTab}</div>`;
+    const npm = ov.querySelector(".ppm"), nta = ov.querySelector("#sh-msg");
+    if (nta) { nta.value = draft; const fit = () => { nta.style.height = "auto"; nta.style.height = Math.min(140, nta.scrollHeight + 2) + "px"; }; nta.oninput = () => { x.draft = nta.value; fit(); }; fit(); if (hadFocus) { nta.focus(); try { nta.setSelectionRange(sel[0], sel[1]); } catch {} } }
+    if (npm) npm.scrollTop = tab === "msg" && atEnd ? npm.scrollHeight : top;
+    if (fOn) { const f = ov.querySelector(`[data-shct="${fOn}"]`); if (f) f.focus(); }
+    markSeen();
   };
   const save = async (body) => { if (busy) return; busy = true; try { x.last = await shApi(code, "PUT", body); x.exp = x.last.exp; if (body.trade) { x.payload = body.trade; x.snap = JSON.parse(JSON.stringify({ ...TRD, shareCode: undefined })); } shStore(); } catch (e) { toast(e.message); if (!SH.includes(x)) return close(); } busy = false; paint(); };
-  const refresh = async () => { try { x.last = await shApi(code, "GET"); x.exp = x.last.exp; shStore(); paint(); x.seen = (x.last.counters || []).length; shStore(); shBadge(); } catch (e) { if (!SH.includes(x)) { toast(e.message); close(); } } };
+  const refresh = async () => {
+    try {
+      const before = shNewMsgs(x).length; x.last = await shApi(code, "GET"); x.exp = x.last.exp;
+      if (shNewMsgs(x).length > before) shDing();
+      shStore(); paint(); shBadge();
+    } catch (e) { if (!SH.includes(x)) { toast(e.message); close(); } }
+  };
+  const loop = () => { clearTimeout(timer); timer = setTimeout(async () => { const f = document.activeElement; if (!document.hidden && !busy && !sending && !(f && f.matches && f.matches("input[data-shname],input[data-shct]"))) await refresh(); loop(); }, tab === "msg" ? 6000 : 15000); };
+  const sendMsg = async () => {
+    const ta = ov.querySelector("#sh-msg"), text = ta ? ta.value.trim() : ""; if (!text || sending) return;
+    sending = true; err = ""; const b = ov.querySelector("[data-shsendmsg]"); if (b) b.disabled = true;
+    try {
+      const r = await fetch(`/api/share/${code}/msg`, { method: "POST", headers: { "Content-Type": "application/json", "x-share-key": x.key }, body: JSON.stringify({ text }) }), j = await r.json().catch(() => ({}));
+      if (r.status === 404) { SH = SH.filter((y) => y.code !== code); shStore(); toast(j.error || "This link has expired."); sending = false; return close(); }
+      if (!r.ok) throw new Error(j.error || "Couldn't send. Try again.");
+      ta.value = ""; x.draft = ""; x.last.msgs = [...(x.last.msgs || []), j.msg]; shStore();
+    } catch (e) { err = e.message || "Couldn't send. Check your connection."; }
+    sending = false; paint(); const pm = ov.querySelector(".ppm"); if (pm) pm.scrollTop = pm.scrollHeight; const nt = ov.querySelector("#sh-msg"); if (nt) nt.focus();
+  };
+  const saveContact = () => {
+    const c = { ...shContact }; ov.querySelectorAll("[data-shct]").forEach((i) => (c[i.dataset.shct] = i.value.trim()));
+    shContact = c; try { localStorage.setItem(shContactKey, JSON.stringify(c)); } catch {}
+    save({ opts: { ...(x.last && x.last.opts), contact: c } }).then(() => { if (x.last && x.last.opts && x.last.opts.contact) { shContact = { ...c, ...x.last.opts.contact }; try { localStorage.setItem(shContactKey, JSON.stringify(shContact)); } catch {} } });
+    // your other live links get the same contact info
+    for (const y of SH.filter((z) => z !== x && z.exp > Date.now() && z.last)) shApi(y.code, "PUT", { opts: { ...y.last.opts, contact: c } }).then((j) => { y.last = j; shStore(); }).catch(() => {});
+  };
   ov.addEventListener("click", async (e) => {
     const t = e.target;
     if (t === ov || t.closest("[data-shx]")) return close();
-    if (t.closest("[data-shcp]")) { try { await navigator.clipboard.writeText(shUrl(code)); toast("Link copied"); } catch { toast(shUrl(code)); } }
+    if (t.closest("[data-shtab]")) { tab = t.closest("[data-shtab]").dataset.shtab; err = ""; paint(); if (tab === "msg") { const pm = ov.querySelector(".ppm"); if (pm) pm.scrollTop = pm.scrollHeight; } loop(); }
+    else if (t.closest("[data-shsendmsg]")) sendMsg();
+    else if (t.closest("[data-shpush]")) {
+      if (t.closest("[data-shpush]").dataset.shpush === "1") { try { await shPushOn(x.last && x.last.vapid); toast("Notifications on for your shared trades"); } catch (er) { toast(er.message || "Couldn't turn on notifications"); } }
+      else { await shPushOff(); toast("Notifications off"); }
+      paint();
+    }
+    else if (t.closest("[data-shcp]")) { try { await navigator.clipboard.writeText(shUrl(code)); toast("Link copied"); } catch { toast(shUrl(code)); } }
     else if (t.closest("[data-shsend]")) { try { await navigator.share({ title: "Trade proposal", text: "Here's the trade. Try your own %s and send them back:", url: shUrl(code) }); } catch {} }
     else if (t.closest("[data-shd]")) save({ opts: { ...(x.last && x.last.opts), days: +t.closest("[data-shd]").dataset.shd } });
     else if (t.closest("[data-shup]")) save({ trade: shPayload() });
-    else if (t.closest("[data-shload]")) { const L = x.last.counters.slice().reverse()[+t.closest("[data-shload]").dataset.shload]; if (await shLoad(x, L)) close(); }
+    else if (t.closest("[data-shload]")) { const L = x.last.counters[+t.closest("[data-shload]").dataset.shload]; if (L && (await shLoad(x, L))) close(); }
+    else if (t.closest("[data-shpause]")) { const on = t.closest("[data-shpause]").dataset.shpause === "1"; await save({ opts: { ...(x.last && x.last.opts), paused: on } }); toast(on ? "Paused. The link shows “paused” until you turn it back on." : "Sharing is back on. Same link."); }
     else if (t.closest("[data-shstop]")) {
-      if (!(await modal({ title: "Stop sharing this trade?", text: "The link stops working right away and anything they sent is cleared.", buttons: [{ label: "Stop sharing", value: true, kind: "danger" }, { label: "Keep it", value: false, kind: "primary" }] }))) return;
-      try { await shApi(code, "DELETE"); } catch {} SH = SH.filter((y) => y.code !== code); shStore(); if (TRD.shareCode === code) { delete TRD.shareCode; trSave(); } toast("Sharing stopped. The link no longer opens."); close();
+      const v = await modal({ title: "Stop sharing this trade?", text: "The link stops working right away, and the messages and anything they sent are deleted. Your contact info stays on the link. To keep everything, pause instead.", buttons: [{ label: "Stop sharing", value: "stop", kind: "danger" }, { label: "Pause instead", value: "pause", kind: "primary" }, { label: "Keep it", value: false, kind: "plain" }] });
+      if (v === "pause") { await save({ opts: { ...(x.last && x.last.opts), paused: true } }); toast("Paused. The link shows “paused” until you turn it back on."); return; }
+      if (v !== "stop") return;
+      try { await shApi(code, "DELETE"); } catch {} SH = SH.filter((y) => y.code !== code); shStore(); if (TRD.shareCode === code) { delete TRD.shareCode; trSave(); } toast("Sharing stopped. The link now says it has expired."); close();
     }
   });
+  ov.addEventListener("keydown", (e) => { if (e.target.id === "sh-msg" && e.key === "Enter" && !e.shiftKey && matchMedia("(hover:hover)").matches) { e.preventDefault(); sendMsg(); } });
   ov.addEventListener("change", (e) => {
     const t = e.target;
     if (t.dataset.sha) save({ opts: { ...(x.last && x.last.opts), allow: { ...((x.last && x.last.opts && x.last.opts.allow) || {}), [t.dataset.sha]: t.checked } } });
     else if (t.dataset.shname) { shName = t.value.trim(); try { localStorage.setItem("pp_share_name", shName); } catch {} save({ opts: { ...(x.last && x.last.opts), name: shName } }); }
+    else if (t.dataset.shct) saveContact();
   });
+  const vis = () => { if (!document.hidden) { markSeen(); refresh(); } }; document.addEventListener("visibilitychange", vis);
+  // stop listening once the panel is gone
+  new MutationObserver((_, mo) => { if (!ov.isConnected) { document.removeEventListener("visibilitychange", vis); clearTimeout(timer); mo.disconnect(); } }).observe(document.body, { childList: true });
   paint(); addEventListener("keydown", key); document.body.appendChild(ov);
-  refresh(); timer = setInterval(() => { const f = document.activeElement; if (!document.hidden && !busy && !(f && f.matches && f.matches("input[data-shname]"))) refresh(); }, 15000);
+  if (tab === "msg") { const pm = ov.querySelector(".ppm"); if (pm) pm.scrollTop = pm.scrollHeight; }
+  refresh(); loop();
 }
 // a counter-offer's numbers into the trade analyzer: the same trade if it's still open there, otherwise the shared copy
 async function shLoad(x, k) {
@@ -671,9 +796,13 @@ async function shLoad(x, k) {
   return true;
 }
 function renderIfTrade() { shBadge(); }
-// new counter-offers on any of this phone's links
-const shUnseen = () => SH.filter((x) => x.exp > Date.now() && x.last && (x.last.counters || []).length > (x.seen || 0));
-function shBanner() { const n = shUnseen(); return n.length ? `<div class="sv-on sh-new" id="tr-shnew" role="note"><span><b>New counter-offer</b> on ${n.length === 1 ? "your shared trade" : n.length + " shared trades"}</span><button type="button" class="pill" data-shopen="${n[0].code}">View</button></div>` : `<span id="tr-shnew" hidden></span>`; }
+// new messages or counter-offers on any of this phone's links
+const shUnseen = () => SH.filter((x) => x.exp > Date.now() && x.last && (shNewMsgs(x).length || (x.last.counters || []).length > (x.seen || 0)));
+function shBanner() {
+  const n = shUnseen(); if (!n.length) return `<span id="tr-shnew" hidden></span>`;
+  const k = n.reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), who = n.length === 1 && n[0].last.them && n[0].last.them.name ? " from " + esc(n[0].last.them.name) : "";
+  return `<div class="sv-on sh-new" id="tr-shnew" role="note"><span><b>${k === 1 ? "New message" : k + " new messages"}${who}</b> on ${n.length === 1 ? "your shared trade" : n.length + " shared trades"}</span><button type="button" class="pill" data-shopen="${n[0].code}">View</button></div>`;
+}
 function shBadge() { const b = $("tr-shnew"); if (b) b.outerHTML = shBanner(); }
 let shPolling = false;
 async function shPoll() {
@@ -681,13 +810,23 @@ async function shPoll() {
   SH = SH.filter((x) => x.exp > Date.now()); shStore();
   for (const x of SH.slice(0, 15)) {
     try {
-      const before = x.last ? (x.last.counters || []).length : 0; x.last = await shApi(x.code, "GET"); x.exp = x.last.exp;
-      const n = (x.last.counters || []).length; if (n > before && n > (x.seen || 0) && !$("ppshare")) toast("New counter-offer on a shared trade", { label: "View", run: () => shPanel(x.code) });
+      const before = x.last ? shNewMsgs(x).length : 0; x.last = await shApi(x.code, "GET"); x.exp = x.last.exp;
+      const n = shNewMsgs(x).length; if (n > before && !$("ppshare")) { shDing(); toast(`New message from ${shThem(x) === "Them" ? "the other trader" : shThem(x)}`, { label: "View", run: () => shPanel(x.code, null, "msg") }); }
     } catch {}
   }
   shStore(); shBadge(); shPolling = false;
 }
-document.addEventListener("click", (e) => { const b = e.target.closest("[data-shopen]"); if (b) shPanel(b.dataset.shopen); });
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-shopen]"); if (b) shPanel(b.dataset.shopen, null, "msg"); });
+// a tapped notification opens that trade's messages (?share=CODE), whether the app was closed or already open
+function shOpenFromUrl(u) {
+  const code = new URL(u || location.href, location.origin).searchParams.get("share"); if (!code) return;
+  if (!u) history.replaceState(null, "", location.pathname + location.hash);
+  if (SH.some((x) => x.code === code)) shPanel(code, null, "msg"); else toast("That shared trade was made on another phone, or its link has expired.");
+}
+setTimeout(() => shOpenFromUrl(), 600);
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "pp-open") shOpenFromUrl(e.data.url); });
+// the tab title counts unread messages
+setInterval(() => { const n = shUnseen().reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), base = document.title.replace(/^\(\d+\) /, ""); document.title = n ? `(${n}) ${base}` : base; }, 3000);
 setTimeout(shPoll, 3000); setInterval(shPoll, 60000); document.addEventListener("visibilitychange", () => { if (!document.hidden) shPoll(); });
 
 /* Complete trade: your cards leave the portfolio, theirs come in. What you gave (your cards at market, plus cash you

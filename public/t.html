@@ -6,6 +6,13 @@
 <meta name="robots" content="noindex">
 <title>Trade proposal · Price Plot</title>
 <link rel="icon" href="/brand/icon-small.svg" type="image/svg+xml">
+<link rel="manifest" id="mf">
+<script>/* "Add to Home Screen" makes an app that opens this trade (iPhone needs that for notifications) */ (function () { var m = location.pathname.match(/\/t\/([a-z2-9]{5})/); if (m) document.getElementById("mf").href = "/t/" + m[1] + "/app.webmanifest"; })();</script>
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trade">
+<meta name="theme-color" content="#14213D">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&display=swap">
@@ -84,6 +91,41 @@ textarea{width:100%;border:1px solid var(--bd);border-radius:12px;background:var
 .crow{cursor:pointer}.crow.full .nm b{white-space:normal;overflow:visible}.crow.full .sn{flex-wrap:wrap;white-space:normal}.crow.full .sn-s{overflow:visible}
 .cpx{margin-top:3px;font-size:13px;line-height:1.3}.cpx b{white-space:nowrap}.cpx small{display:block;font-size:11.5px;color:var(--mut)}
 .ctot{display:flex;justify-content:space-between;gap:6px;padding:6px 0 0;margin-top:2px;border-top:1px solid var(--bd);font-size:13.5px}.ctot b{white-space:nowrap}.ccash{display:flex;justify-content:space-between;gap:6px;padding:4px 0 0;font-size:13.5px;font-weight:600;color:var(--link,#B45309)}.ccash b{white-space:nowrap}
+/* card names open that card on TCGplayer */
+a.tn{color:inherit;text-decoration:underline;text-decoration-color:var(--blue);text-underline-offset:2px}a.tn:hover,a.tn:focus-visible{color:var(--link)}
+/* how to reach the trader */
+.ct{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.ct a,.ct span{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;border:1px solid var(--line);border-radius:999px;padding:5px 10px;color:var(--fg);text-decoration:none;background:var(--bg)}
+.ct a:hover{border-color:var(--bd)}.ct svg{flex:none}
+.hero-b{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.pl{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--bd);border-radius:999px;padding:7px 13px;font-weight:700;font-size:13px;background:var(--bg);color:var(--fg);text-decoration:none;cursor:pointer}
+.dot{background:#d92d20;color:#fff;font-size:11px;border-radius:999px;padding:1px 7px}
+.pz{margin:12px 16px;padding:16px;border-radius:16px;border:2px solid var(--blue);background:var(--soft)}.pz h3{font-size:17px}
+/* chat */
+.ch{border-top:8px solid var(--soft);padding:16px 0 6px;scroll-margin-top:8px}
+.ch-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:0 16px}.ch-h h3{font-size:17px}.ch-h .mu{font-size:12px;text-align:right}
+.nb{margin:10px 16px 0;padding:12px 14px;border-radius:14px;border:1px solid var(--blue);background:#FFF8EB;color:#191919;font-size:13.5px}
+.nb .mu{color:#4d4d4d}.nb-r{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.nb-r .pl{flex:1;justify-content:center;min-height:42px;background:#fff;color:#191919;border-color:#767676}.nb-r .pl.go{background:var(--blue);border-color:var(--blue);color:var(--onb)}
+.nb-x{border:0;background:none;color:#8a4a06;font-weight:700;font-size:12.5px;padding:6px 0 0;cursor:pointer}
+.ns{margin:8px 16px 0;font-size:12.5px;color:var(--mut);display:flex;gap:8px;flex-wrap:wrap;align-items:center}.ns button{border:0;background:none;color:var(--link);font-weight:700;font-size:12.5px;padding:0;cursor:pointer}
+.chl{padding:12px 16px 4px;display:flex;flex-direction:column;gap:8px}
+.cs{text-align:center;font-size:11.5px;color:var(--mut);margin:2px 0}
+.cm{max-width:80%;display:flex;flex-direction:column;gap:2px}.cm.l{align-self:flex-start}.cm.r{align-self:flex-end;align-items:flex-end}
+.cm small{font-size:11.5px;color:var(--mut);padding:0 4px}
+.bb{border-radius:16px;padding:8px 12px;font-size:14.5px;white-space:pre-wrap;overflow-wrap:anywhere}.l .bb{background:var(--soft);border-bottom-left-radius:4px}.r .bb{background:var(--blue);color:var(--onb);border-bottom-right-radius:4px}
+.nk{border:1px solid var(--line);border-radius:14px;padding:9px 12px;font-size:13.5px;min-width:200px}.nk .lbl{font-size:11px}.nk div{display:flex;justify-content:space-between;gap:12px}
+.cu{align-self:center;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;font-size:12px;background:#FFF3D6;color:#14213D;border-radius:999px;padding:5px 12px}.cu button{border:0;background:none;font-weight:700;color:#8a4a06;padding:0;cursor:pointer;font-size:12px}
+.cc{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 12px calc(12px + env(safe-area-inset-bottom,0px));margin-top:8px}
+.cc-c{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}.cc-c button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:700;cursor:pointer;min-height:34px}.cc-c button[aria-pressed="true"]{background:var(--onb);color:#fff;border-color:var(--onb)}
+.cc-r{display:flex;gap:8px;align-items:flex-end}.cc-r textarea{flex:1;min-height:44px;max-height:140px;border-radius:22px;padding:10px 14px;resize:none;line-height:1.35}
+.snd{width:46px;height:46px;border-radius:50%;border:0;background:var(--blue);display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer}.snd[disabled]{opacity:.5}
+.newp{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + env(safe-area-inset-bottom,0px));z-index:5;border:0;background:#14213D;color:#fff;font-weight:700;font-size:13px;border-radius:999px;padding:9px 16px;box-shadow:0 4px 16px rgba(0,0,0,.25);cursor:pointer}
+.sheet-ov{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);color:var(--fg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:20px 20px 0 0;padding:10px 18px calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}
+.sheet .grab{align-self:center;width:40px;height:5px;border-radius:3px;background:var(--line)}
+.sheet label.f{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:700;color:var(--mut)}
+.sheet input{border:1px solid var(--bd);border-radius:12px;padding:11px 12px;font-size:16px;background:var(--bg);color:var(--fg);font-weight:400}
+.nopt{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px}.nopt.on{border:2px solid var(--blue)}
+.nopt-h{display:flex;justify-content:space-between;align-items:center;gap:10px}.nopt-h b{font-size:14.5px}.nopt-h .mu{font-size:12.5px}
+.ios{background:#FFF8EB;color:#3d3d3d;border-radius:10px;padding:10px;font-size:12.5px;display:flex;flex-direction:column;gap:6px}.ios b{color:#14213D}.ios ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
 @media (min-width:520px){.cols{gap:18px}.crow{grid-template-columns:42px minmax(0,1fr)}.crow .pic{width:42px;height:58px}}
 </style>
 </head>
@@ -119,16 +161,24 @@ function row(c, extra) {
   return `<div class="row">${pic(c)}<div class="nm"><b>${esc(c.name)}</b><span class="mu">${esc([c.set, c.num].filter(Boolean).join(" · "))}</span><span class="tg">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</span></div>
     <div class="v">${c.px > 0 ? money(val(c)) : `<span class="mu">no price</span>`}${q(c) > 1 && c.px > 0 ? `<small>${money(c.px)} each</small>` : ""}${extra || ""}</div></div>`;
 }
+// the card on TCGplayer, like tapping a name in the app: its exact product and condition when known, otherwise a search
+const TCG_CONDS = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"];
+function tcgUrl(c) {
+  if (c.tcg) { const p = new URLSearchParams({ Language: "English" }); if (TCG_CONDS.includes(c.cond)) p.set("Condition", c.cond); return `https://www.tcgplayer.com/product/${encodeURIComponent(c.tcg)}?${p}`; }
+  return "https://www.tcgplayer.com/search/all/product?" + new URLSearchParams({ q: [c.name, c.num].filter(Boolean).join(" ") });
+}
+const tname = (c) => `<a class="tn" href="${esc(tcgUrl(c))}" target="_blank" rel="noopener" title="See it on TCGplayer">${esc(c.name)}</a>`;
 // a card in one of the two columns: picture, then name, set, tags and price stacked so it fits half a phone screen
 function crow(c, extra) {
   const tags = [c.grade || COND[c.cond] || c.cond, c.var, q(c) > 1 ? "×" + q(c) : ""].filter(Boolean);
-  return `<div class="crow">${pic(c)}<div class="nm"><b>${esc(c.name)}</b>${c.set || c.num ? `<span class="mu sn">${c.set ? `<span class="sn-s">${esc(c.set)}</span>` : ""}${c.num ? `<span class="sn-n">${c.set ? "\u00a0·\u00a0" : ""}${esc(c.num)}</span>` : ""}</span>` : ""}<span class="tg">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</span>
+  return `<div class="crow">${pic(c)}<div class="nm"><b>${tname(c)}</b>${c.set || c.num ? `<span class="mu sn">${c.set ? `<span class="sn-s">${esc(c.set)}</span>` : ""}${c.num ? `<span class="sn-n">${c.set ? "\u00a0·\u00a0" : ""}${esc(c.num)}</span>` : ""}</span>` : ""}<span class="tg">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</span>
     <div class="cpx">${c.px > 0 ? `<b>${money(val(c))}</b>${q(c) > 1 ? ` <span class="mu">(${money(c.px)} each)</span>` : ""}` : `<span class="mu">no price</span>`}${extra || ""}</div></div></div>`;
 }
 function draw() {
   const t = D.trade, A = D.allow;
   app.innerHTML = `<div class="hero"><h2>Trade from ${who()}</h2><div class="from">Open until ${when(D.exp, D.exp - D.made < 2 * 864e5)}</div>
-    <div class="frz">🔒 Cards and prices are locked: TCGplayer market price on ${when(D.made, true)}</div></div>
+    <div class="frz">🔒 Cards and prices are locked: TCGplayer market price on ${when(D.made, true)}</div>${contactHTML(D.contact)}
+    <div class="hero-b"><a class="pl" href="#chat" id="tochat">Message ${who()}<span class="dot" id="hdot" hidden></span></a></div></div>
   <div class="pad" style="padding-top:6px" id="cards"></div>
   <div class="res" id="res"></div>
   <div class="ctl"><h3 style="margin:4px 0 2px">Try your own numbers</h3><p class="mu" style="margin:0 0 4px;font-size:12.5px">Only changes this page.${A.send ? " Send them to " + who() + " when you're happy." : ""}</p>
@@ -138,8 +188,9 @@ function draw() {
     ${A.money ? `<div class="sl"><b style="font-size:15px">Cash in the deal</b><div class="cash"><label>You add<span class="in">$<input id="ci" type="number" min="0" step="any" inputmode="decimal" value="${C.cashIn || ""}" placeholder="0"></span></label><label>${Who()} adds<span class="in">$<input id="co" type="number" min="0" step="any" inputmode="decimal" value="${C.cashOut || ""}" placeholder="0"></span></label></div></div>` : ""}
   </div>
   <div id="sendbox"></div>
+  <div id="chatbox"></div>
   <div class="foot">Prices are TCGplayer market prices for each card's condition when ${who()} shared this trade. This page shows only this trade. Made with Price·Plot.</div>`;
-  wire(); upd(); drawPer(); drawSend();
+  wire(); upd(); drawPer(); drawSend(); chatDraw();
 }
 function slider(k, label, on, lo, hi) {
   const prop = D.trade[k];
@@ -195,26 +246,252 @@ function wire() {
 async function send() {
   const b = $("send"), err = $("err"); b.disabled = true; err.textContent = "";
   try {
-    const r = await fetch(`/api/share/${code}/counter`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pct: C.pct, cashPct: C.cashPct, cashIn: C.cashIn, cashOut: C.cashOut, cardPct: C.per ? C.cardPct : {}, note: C.note }) });
+    const r = await fetch(`/api/share/${code}/counter`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pct: C.pct, cashPct: C.cashPct, cashIn: C.cashIn, cashOut: C.cashOut, cardPct: C.per ? C.cardPct : {}, note: C.note, ...(ST.name ? { name: ST.name } : {}) }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Couldn't send. Try again.");
-    C.sent++; C.lastNote = !!C.note.trim(); keep(); drawSend();
+    C.sent++; C.lastNote = !!C.note.trim(); keep(); drawSend(); if (j.msg) chatAdd([j.msg]);
   } catch (e) { b.disabled = false; err.textContent = e.message || "Couldn't send. Check your connection and try again."; }
 }
 // a cut-off name or set: tap the card to see all of it
-app.addEventListener("click", (e) => { const r = e.target.closest(".crow"); if (r) r.classList.toggle("full"); });
-(async () => {
+app.addEventListener("click", (e) => { if (e.target.closest("a")) return; const r = e.target.closest(".crow"); if (r) r.classList.toggle("full"); });
+/* ---------- reaching the trader: contact info, messages, notifications ---------- */
+const IC = {
+  ig: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>`,
+  ph: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>`,
+  em: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6l-10 7L2 6"/></svg>`,
+  bell: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none;margin-top:1px"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>`,
+  send: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#14213D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>`,
+};
+function contactHTML(c, label) {
+  c = c || {}; const out = [];
+  if (c.ig) out.push(`<a href="https://instagram.com/${encodeURIComponent(c.ig)}" target="_blank" rel="noopener">${IC.ig}@${esc(c.ig)}</a>`);
+  if (c.phone) { const t = c.phone.replace(/[^\d+]/g, ""); out.push(`<a href="sms:${esc(t)}">${IC.ph}Text ${esc(c.phone)}</a><a href="tel:${esc(t)}">Call</a>`); }
+  if (c.email) out.push(`<a href="mailto:${esc(c.email)}">${IC.em}${esc(c.email)}</a>`);
+  if (c.other) out.push(`<span>${esc(c.other)}</span>`);
+  return out.length ? `${label ? `<div style="font-size:13px;font-weight:700;margin-top:10px">${label}</div>` : ""}<div class="ct">${out.join("")}</div>` : "";
+}
+const head = () => `<div class="hero"><h2>Trade from ${who()}</h2></div>`;
+// the link is gone (expired, or the trader stopped it): say so, and how to reach them if they left contact info
+function drawGone(j) {
+  const nm = j && j.name ? esc(j.name) : "the trader", c = contactHTML(j && j.contact, `Reach ${nm}`);
+  app.innerHTML = `<div class="empty"><h2>This link has expired.</h2><p class="mu">Ask ${nm} for a new link.</p>${c ? `<div style="display:flex;flex-direction:column;align-items:center">${c}</div>` : ""}</div>`;
+  document.title = "Link expired · Price Plot"; stopPoll(); const np = $("newp"); if (np) np.remove();
+}
+// paused by the trader: no trade to look at, but messages still work
+function drawPaused() {
+  app.innerHTML = `${head()}<div class="pz"><h3>${Who()} paused this trade</h3><p class="mu" style="margin:4px 0 0;font-size:13.5px">The cards and prices are hidden for now. You can still message ${who()} below, and this page will show the trade again if they turn it back on.</p>${contactHTML(D.contact, `Other ways to reach ${who()}`)}</div>
+    <div id="chatbox"></div><div class="foot">This page shows only this trade. Made with Price·Plot.</div>`;
+  chatDraw();
+}
+
+// this phone's chat settings for this trade: their name, notifications, what's been read
+const SKEY = "pp_tchat_" + code;
+let ST = (() => { try { return { name: localStorage.getItem("pp_tname") || "", ...JSON.parse(localStorage.getItem(SKEY) || "{}") }; } catch { return { name: "" }; } })();
+const stSave = () => { try { localStorage.setItem(SKEY, JSON.stringify(ST)); if (ST.name) localStorage.setItem("pp_tname", ST.name); } catch {} };
+let MS = [], lastAt = 0, attach = false, pollT = null, chatErr = "";
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const pushOK = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && !!(D && D.vapid);
+const needHome = () => isIOS && !standalone; // iPhone: notifications only work from a Home Screen app
+if ("serviceWorker" in navigator && !me) navigator.serviceWorker.register("/sw.js").catch(() => {});
+function chatLoad(list) { MS = []; lastAt = 0; chatMerge(list); }
+function chatMerge(list) { const ids = new Set(MS.map((m) => m.id)); for (const m of list || []) if (!ids.has(m.id)) MS.push(m); MS.sort((a, b) => a.at - b.at); lastAt = MS.length ? MS[MS.length - 1].at : lastAt; }
+function chatAdd(list) { chatMerge(list); chatList(); }
+const unread = () => (me ? [] : MS.filter((m) => m.by === "me" && m.at > (ST.seen || 0)));
+const tm = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const day = (ms) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+function msgHTML(m, prev) {
+  const sep = !prev || day(prev.at) !== day(m.at) ? `<div class="cs">${day(m.at)}</div>` : "";
+  if (m.up) return sep + `<div class="cu">${Who()} updated the trade · ${tm(m.at)}${D.paused ? "" : ` · <button type="button" data-reload="1">See the new trade</button>`}</div>`;
+  const mine = m.by === "them", side = mine ? "r" : "l", meta = `<small>${mine ? "You" : Who()} · ${tm(m.at)}</small>`;
+  const nk = m.k ? `<div class="nk"><div class="lbl">${mine ? "Your numbers" : "Their numbers"}</div><div><span>Trade %</span><b>${m.k.pct}%${m.k.per ? " (some cards differ)" : ""}</b></div><div><span>Cash %</span><b>${m.k.cashPct}%</b></div>${m.k.cashIn ? `<div><span>${mine ? "You add" : "They add"}</span><b>${money(m.k.cashIn)}</b></div>` : ""}${m.k.cashOut ? `<div><span>${mine ? Who() + " adds" : "You add"}</span><b>${money(m.k.cashOut)}</b></div>` : ""}</div>` : "";
+  return sep + `<div class="cm ${side}">${m.text ? `<div class="bb">${esc(m.text)}</div>` : ""}${nk}${meta}</div>`;
+}
+function chatList() {
+  const l = $("chl"); if (!l) return;
+  const atEnd = l.getBoundingClientRect().bottom <= innerHeight + 80;
+  l.innerHTML = `<div class="cs">${Who()} shared this trade · ${when(D.made, true)}</div>` + MS.map((m, i) => msgHTML(m, MS[i - 1])).join("") + (MS.length ? "" : `<div class="cs" style="margin-top:6px">No messages yet. Ask ${who()} anything about this trade.</div>`);
+  if (atEnd && MS.length) $("cc") && $("cc").scrollIntoView({ block: "end" });
+  seen();
+}
+function notifyHTML() {
+  if (me) return "";
+  const t = D.them || {};
+  if (ST.push || t.email) return `<div class="ns">${IC.bell.replace('width="20" height="20"', 'width="15" height="15"')}<span>${ST.push ? "Notifications are on for this trade." : "You'll get an email when " + who() + " replies."}</span><button type="button" data-noff="1">Turn off</button></div>`;
+  if (ST.hideNb) return "";
+  const canPush = pushOK() && !needHome(), canMail = !!D.emailOn;
+  if (!canPush && !canMail && !needHome()) return "";
+  return `<div class="nb"><div style="display:flex;gap:10px;align-items:flex-start">${IC.bell}<div><b>Get notified when ${who()} replies</b>
+    ${needHome() ? `<div class="mu" style="font-size:12.5px;margin-top:2px">On iPhone, first add this page to your Home Screen: tap Share, then Add to Home Screen. Open the trade from there to turn on notifications.</div>` : ""}</div></div>
+    <div class="nb-r">${canPush ? `<button type="button" class="pl go" data-pushon="1">Turn on notifications</button>` : ""}${canMail ? `<button type="button" class="pl" data-mail="1">${canPush ? "Email me instead" : "Email me"}</button>` : ""}</div>
+    <button type="button" class="nb-x" data-nbx="1">Not now</button></div>`;
+}
+function chatDraw() {
+  const b = $("chatbox"); if (!b) return;
+  const live = !D.paused, chips = me ? "" : `<div class="cc-c">${live && D.allow && D.allow.send ? `<button type="button" data-att="1" aria-pressed="${attach}">Attach my numbers</button>` : ""}<button type="button" data-quick="Deal!">Deal!</button></div>`;
+  b.innerHTML = `<section class="ch" id="chat"><div class="ch-h"><h3>Messages</h3><span class="mu">Only you and ${who()} see these</span></div>
+    <div id="nbox">${notifyHTML()}</div><div class="chl" id="chl"></div>
+    <div class="cc" id="cc">${me ? `<div class="mu" style="font-size:13px;text-align:center">This is what they see. Reply from your Price Plot app.</div>` : `${chips}
+      <div class="cc-r"><label for="cmsg" style="position:absolute;left:-9999px">Message</label><textarea id="cmsg" rows="1" maxlength="800" placeholder="Message ${who()}…">${esc(ST.draft || "")}</textarea>
+      <button type="button" class="snd" id="csend" aria-label="Send">${IC.send}</button></div><div class="err" id="cherr" role="alert">${esc(chatErr)}</div>`}</div></section>`;
+  chatList();
+  const ta = $("cmsg"); if (ta) { const fit = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight + 2) + "px"; }; ta.oninput = () => { ST.draft = ta.value; stSave(); fit(); }; fit(); }
+  const sb = $("csend"); if (sb) sb.onclick = () => chatSend();
+}
+const nbRedraw = () => { const n = $("nbox"); if (n) n.innerHTML = notifyHTML(); };
+async function chatSend(text) {
+  const ta = $("cmsg"); text = (text != null ? text : ta ? ta.value : "").trim(); chatErr = "";
+  if (!text && !attach) return;
+  if (!ST.name) return firstSheet(text);
+  const btn = $("csend"); if (btn) btn.disabled = true;
+  try {
+    const url = attach ? `/api/share/${code}/counter` : `/api/share/${code}/msg`;
+    const body = attach ? { pct: C.pct, cashPct: C.cashPct, cashIn: C.cashIn, cashOut: C.cashOut, cardPct: C.per ? C.cardPct : {}, note: text, name: ST.name } : { text, name: ST.name };
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({}));
+    if (r.status === 404) return drawGone(j);
+    if (!r.ok) throw new Error(j.error || "Couldn't send. Try again.");
+    if (attach) { C.sent++; C.lastNote = !!text; keep(); drawSend(); attach = false; const a = document.querySelector("[data-att]"); if (a) a.setAttribute("aria-pressed", "false"); if (ta) ta.placeholder = `Message ${D.name || "the trader"}…`; }
+    if (ta && text === ta.value.trim()) { ta.value = ""; ta.style.height = ""; ST.draft = ""; stSave(); }
+    if (j.them) D.them = j.them;
+    chatAdd([j.msg]); const cc = $("cc"); if (cc) cc.scrollIntoView({ block: "end", behavior: "smooth" });
+  } catch (e) { chatErr = e.message || "Couldn't send. Check your connection and try again."; const er = $("cherr"); if (er) er.textContent = chatErr; }
+  if (btn) btn.disabled = false;
+}
+// before the first message: their name, and how they want to hear back
+function firstSheet(text) {
+  const ov = document.createElement("div"); ov.className = "sheet-ov";
+  const canPush = pushOK() && !needHome();
+  ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Before your first message"><div class="grab"></div>
+    <div><h3 style="font-size:19px">Before your first message</h3><div class="mu" style="font-size:13px;margin-top:2px">${Who()} sees your name next to your messages.</div></div>
+    <label class="f">Your name<input id="sh-n" maxlength="40" autocomplete="name" value="${esc(ST.name)}" placeholder="First name is fine"></label>
+    <div class="lbl" style="font-size:12px">When ${who()} replies</div>
+    ${pushOK() || needHome() ? `<div class="nopt${ST.push ? " on" : ""}" id="sh-po"><div class="nopt-h"><div><b>Notifications on this phone</b><div class="mu">Even when this page is closed</div></div>${canPush ? `<button type="button" class="pl" data-pushon="1" style="background:var(--blue);border-color:var(--blue);color:var(--onb)">${ST.push ? "On" : "Turn on"}</button>` : ""}</div>
+      ${needHome() ? `<div class="ios"><b>On iPhone? Add this page to your Home Screen first</b><ol><li>Tap the Share button</li><li>Choose <b>Add to Home Screen</b></li><li>Open the trade from your Home Screen and turn notifications on</li></ol></div>` : ""}</div>` : ""}
+    ${D.emailOn ? `<div class="nopt"><div class="nopt-h"><b>Email me <span class="mu" style="font-weight:400">· optional</span></b></div><label for="sh-e" style="position:absolute;left:-9999px">Email</label><input id="sh-e" type="email" autocomplete="email" placeholder="you@email.com" value="">
+      <div class="mu" style="font-size:12px">At most one email every 15 minutes. Only used for this trade, and deleted when the link expires.</div></div>` : ""}
+    <div class="mu" style="font-size:12.5px">While this page is open, you'll hear a ding and see the tab change when ${who()} replies.</div>
+    <button type="button" class="btn" id="sh-go" style="margin-top:0">Send message</button><div class="err" id="sh-err" role="alert"></div></div>`;
+  const close = () => ov.remove();
+  ov.addEventListener("click", async (e) => {
+    if (e.target === ov) return close();
+    if (e.target.closest("[data-pushon]")) { const ok = await pushOn($("sh-n").value.trim()); const b = e.target.closest("[data-pushon]"); if (ok && b) { b.textContent = "On"; $("sh-po").classList.add("on"); } else if (!ok) $("sh-err").textContent = pushErr; }
+    if (e.target.closest("#sh-go")) {
+      const n = $("sh-n").value.trim(); if (!n) { $("sh-err").textContent = "Add your name first."; $("sh-n").focus(); return; }
+      const em = $("sh-e") && $("sh-e").value.trim();
+      if (em) { const ok = await notifyPost({ name: n, email: em }); if (!ok) return ($("sh-err").textContent = pushErr); }
+      ST.name = n; stSave(); close(); chatSend(text); nbRedraw();
+    }
+  });
+  document.body.appendChild(ov); setTimeout(() => $("sh-n").focus(), 50);
+}
+let pushErr = "";
+async function notifyPost(body) {
+  try {
+    const r = await fetch(`/api/share/${code}/notify`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Couldn't save that. Try again.");
+    if (j.them) D.them = j.them; return true;
+  } catch (e) { pushErr = e.message; return false; }
+}
+const u8 = (b64) => { const s = atob((b64 + "===".slice((b64.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+// turn on push for this trade (must start from a tap: phones only ask for permission then)
+async function pushOn(name) {
+  pushErr = "";
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked for this site. Turn them on in your browser or phone settings." : "Notifications weren't turned on.");
+    const reg = await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && D.vapid && sub.options && sub.options.applicationServerKey && btoa(String.fromCharCode(...new Uint8Array(sub.options.applicationServerKey))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") !== D.vapid) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(D.vapid) });
+    if (!(await notifyPost({ sub: sub.toJSON(), ...(name ? { name } : {}) }))) return false;
+    ST.push = sub.endpoint; stSave(); nbRedraw(); return true;
+  } catch (e) { pushErr = pushErr || e.message || "Couldn't turn on notifications."; return false; }
+}
+async function notifyOff() {
+  if (ST.push) { await notifyPost({ unsub: ST.push }); ST.push = ""; }
+  if (D.them && D.them.email) await notifyPost({ email: "" });
+  stSave(); nbRedraw();
+}
+function mailSheet() {
+  const ov = document.createElement("div"); ov.className = "sheet-ov";
+  ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Email me"><div class="grab"></div><h3 style="font-size:19px">Email me when ${who()} replies</h3>
+    <label class="f">Email<input id="ml-e" type="email" autocomplete="email" placeholder="you@email.com"></label>
+    <div class="mu" style="font-size:12px">At most one email every 15 minutes. Only used for this trade, and deleted when the link expires.</div>
+    <button type="button" class="btn" id="ml-go" style="margin-top:0">Save</button><div class="err" id="ml-err" role="alert"></div></div>`;
+  ov.addEventListener("click", async (e) => {
+    if (e.target === ov) return ov.remove();
+    if (e.target.closest("#ml-go")) { const v = $("ml-e").value.trim(); if (!v) return ($("ml-err").textContent = "Add your email first."); if (await notifyPost({ email: v, ...(ST.name ? { name: ST.name } : {}) })) { ov.remove(); nbRedraw(); } else $("ml-err").textContent = pushErr; }
+  });
+  document.body.appendChild(ov); setTimeout(() => $("ml-e").focus(), 50);
+}
+document.addEventListener("click", async (e) => {
+  const t = e.target;
+  if (t.closest(".sheet-ov")) return; // the sheets handle their own taps
+  if (t.closest("[data-pushon]")) { const b = t.closest("[data-pushon]"); b.disabled = true; const ok = await pushOn(ST.name); b.disabled = false; if (!ok) { chatErr = pushErr; const er = $("cherr"); if (er) er.textContent = pushErr; } }
+  else if (t.closest("[data-mail]")) mailSheet();
+  else if (t.closest("[data-nbx]")) { ST.hideNb = true; stSave(); nbRedraw(); }
+  else if (t.closest("[data-noff]")) notifyOff();
+  else if (t.closest("[data-att]")) { attach = !attach; t.closest("[data-att]").setAttribute("aria-pressed", String(attach)); const ta = $("cmsg"); if (ta) { ta.placeholder = attach ? "Add a note with your numbers (optional)" : `Message ${D.name || "the trader"}…`; ta.focus(); } }
+  else if (t.closest("[data-quick]")) chatSend(t.closest("[data-quick]").dataset.quick);
+  else if (t.closest("[data-reload]")) { await load(); const c = $("chat"); if (c) c.scrollIntoView(); }
+  else if (t.closest("#newp")) { t.closest("#newp").remove(); const c = $("cc"); if (c) c.scrollIntoView({ block: "end", behavior: "smooth" }); }
+});
+
+// new messages while the page is open: tab title, a ding, a buzz, and a "new message" button if the chat is off screen
+let actx = null;
+const unlock = () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch {} };
+addEventListener("pointerdown", unlock, { passive: true }); addEventListener("keydown", unlock);
+function ding() {
+  try { if (!actx) return; const t0 = actx.currentTime; [[880, 0], [1320, 0.12]].forEach(([f, d]) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = "sine"; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.18, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.35); o.connect(g).connect(actx.destination); o.start(t0 + d); o.stop(t0 + d + 0.4); }); } catch {}
+  try { navigator.vibrate && navigator.vibrate([120, 60, 120]); } catch {}
+}
+const chatInView = () => { const l = $("chl"); if (!l || document.hidden) return false; const r = l.getBoundingClientRect(); return r.bottom > 0 && r.bottom - 40 < innerHeight; };
+function seen() {
+  const n = unread().length, dot = $("hdot");
+  if (n && chatInView()) { ST.seen = lastAt; stSave(); return seen(); }
+  document.title = n ? `(${n}) New message · Price Plot` : D && D.paused ? "Trade paused · Price Plot" : "Trade proposal · Price Plot";
+  if (dot) { dot.hidden = !n; dot.textContent = n; }
+  const p = $("newp"); if (!n && p) p.remove();
+}
+addEventListener("scroll", () => { if (unread().length) seen(); }, { passive: true });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { seen(); chatPoll(); } });
+function stopPoll() { clearTimeout(pollT); pollT = null; }
+async function chatPoll() {
+  stopPoll(); if (!D) return;
+  if (!document.hidden) {
+    try {
+      const r = await fetch(`/api/share/${code}/msgs?after=${lastAt}${me ? "&me=1" : ""}`), j = await r.json().catch(() => ({}));
+      if (r.status === 404) return drawGone(j);
+      if (r.ok) {
+        const fresh = (j.msgs || []).filter((m) => !MS.some((y) => y.id === m.id)), theirs = fresh.filter((m) => m.by === "me");
+        if (j.them) D.them = j.them; D.contact = j.contact || D.contact; D.name = j.name || D.name;
+        if (!!j.paused !== !!D.paused) { await load(); }
+        else if (fresh.length) {
+          chatAdd(fresh);
+          if (theirs.length && !me) { ding(); if (!chatInView() && !$("newp")) { const p = document.createElement("button"); p.type = "button"; p.className = "newp"; p.id = "newp"; p.textContent = theirs.length === 1 ? "1 new message ↓" : theirs.length + " new messages ↓"; document.body.appendChild(p); } }
+        }
+      }
+    } catch {}
+  }
+  pollT = setTimeout(chatPoll, document.hidden ? 30000 : 6000);
+}
+// a notification tapped while this page is already open: jump to the chat
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "pp-open") { chatPoll(); const c = $("chat"); if (c) c.scrollIntoView(); } });
+async function load() {
   if (!code) { app.innerHTML = `<div class="empty"><h2>No trade here</h2><p class="mu">This link isn't complete. Ask the trader to send it again.</p></div>`; return; }
   try {
     const r = await fetch(`/api/share/${code}/view${me ? "?me=1" : ""}`), j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || "This trade link has expired or was stopped.");
+    if (!r.ok) { if (j.gone || r.status === 404) return drawGone(j); throw new Error(j.error || "Couldn't load the trade."); }
     D = j;
-  } catch (e) { app.innerHTML = `<div class="empty"><h2>Trade not available</h2><p class="mu">${esc(e.message)} Ask the trader for a new link.</p></div>`; return; }
-  try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.made === D.made && JSON.stringify(s.upd) === JSON.stringify(D.trade)) C = s.C; } catch {}
+  } catch (e) { if (D) return; app.innerHTML = `<div class="empty"><h2>Trade not available</h2><p class="mu">${esc(e.message)} Check your connection and try again.</p></div>`; return; }
+  chatLoad(D.msgs || []);
+  if (D.paused || !D.trade) { C = null; return drawPaused(); }
+  C = null; try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.made === D.made && JSON.stringify(s.upd) === JSON.stringify(D.trade)) C = s.C; } catch {}
   if (!C) C = fresh();
   // what they can't change always follows the trade as shared
   if (!D.allow.pct) { const f = fresh(); C.pct = f.pct; C.per = f.per; C.cardPct = f.cardPct; } if (!D.allow.cash) C.cashPct = D.trade.cashPct; if (!D.allow.money) { C.cashIn = D.trade.cashIn || 0; C.cashOut = D.trade.cashOut || 0; }
   draw();
-})();
+}
+load().then(() => { if (D) { chatPoll(); if (location.hash === "#chat") setTimeout(() => { const c = $("chat"); if (c) c.scrollIntoView(); }, 50); } });
 </script>
 </body>
 </html>

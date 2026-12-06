@@ -1341,82 +1341,249 @@ app.post("/ebay/deletion", (req, res) => res.sendStatus(200));
 
 /* Shared trades. "Share with trader" in the trade summary saves a frozen copy of the trade (cards, conditions,
    prices at that moment, the proposed %s) under a 5-letter code. /t/CODE is a plain page for the other trader:
-   no app, no account. They can move the %s you allow and send their numbers back as a counter-offer, which shows
-   in your share's Activity. The copy deletes itself when the link expires (24 hours, 7 or 30 days), or right away
-   with Stop sharing. Only the phone that made the link holds its key, which is needed to see activity, change
-   settings or stop it. */
+   no app, no account. They can move the %s you allow, send their numbers back as a counter-offer and message you;
+   you see all of it in your share's Messages and Activity. The copy deletes itself when the link expires (24 hours,
+   7 or 30 days), or right away with Stop sharing. Pause hides the trade but keeps the link, the chat and the history.
+   Only the phone that made the link holds its key, which is needed to see activity, change settings or stop it.
+   Your contact info outlives the link (a small "gone" record kept 180 days), so an expired link still says how to
+   reach you. */
+let pushSubject = process.env.VAPID_SUBJECT || ""; // who sends the pushes: this site's https address
 const SHARE_DAYS = [1, 7, 30], SHARE_ABC = "abcdefghjkmnpqrstuvwxyz23456789";
-const shareMem = new Map(); // used when there's no database (lost on restart)
+const GONE_TTL = 180 * 864e5, MSG_MAX = 150, MSG_LEN = 800;
+const shareMem = new Map(), goneMem = new Map(); // used when there's no database (lost on restart)
 const shareGet = async (code) => { if (kv.on) return kv.get("share:" + code); const x = shareMem.get(code); return x && x.exp > Date.now() ? x : null; };
 const sharePut = async (code, x) => { const ttl = (x.exp - Date.now()) / 1000; if (ttl <= 0) return shareDel(code); if (kv.on) await kv.set("share:" + code, x, ttl); else shareMem.set(code, x); };
 const shareDel = async (code) => { if (kv.on) await kv.del("share:" + code); else shareMem.delete(code); };
+// what's left once a link is gone: only your name and how to reach you
+const goneGet = async (code) => { if (kv.on) return kv.get("sharegone:" + code); const g = goneMem.get(code); return g && g.until > Date.now() ? g : null; };
+const gonePut = async (x) => { const g = { name: x.opts.name || "", contact: x.opts.contact || {}, until: x.exp + GONE_TTL }; if (kv.on) await kv.set("sharegone:" + x.code, g, (g.until - Date.now()) / 1000); else goneMem.set(x.code, g); };
 const shareHash = (key) => crypto.createHash("sha256").update(String(key || "")).digest("hex");
 const shareCode = (s) => (/^[a-z2-9]{5}$/.test(String(s || "")) ? String(s) : "");
 const str = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
+const strMl = (v, n) => String(v == null ? "" : v).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f]/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
 const numIn = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n * 100) / 100)) : null; };
+const GONE_MSG = "This link has expired.";
 // only what the other trader should see: no portfolio ids, costs or notes
 function shareTrade(t) {
   const card = (c, side) => ({
     id: str(c.id, 24) || crypto.randomBytes(4).toString("hex"), name: str(c.name, 80), set: str(c.set, 80), num: str(c.num, 24), cond: str(c.cond, 24), var: str(c.var, 40),
     qty: Math.max(1, Math.min(999, Math.round(+c.qty || 1))), px: numIn(c.px, 0, 1e7), img: /^https:\/\/[^\s"'<>]{4,400}$/.test(String(c.img || "")) ? String(c.img) : "",
+    ...(/^\d{1,9}$/.test(String(c.tcg || "")) ? { tcg: String(c.tcg) } : {}),
     ...(side === "get" && c.pct != null ? { pct: numIn(c.pct, 0, 200) } : {}),
   });
   const give = (Array.isArray(t && t.give) ? t.give : []).slice(0, 150).map((c) => card(c, "give")), get = (Array.isArray(t && t.get) ? t.get : []).slice(0, 150).map((c) => card(c, "get"));
   return { give, get, pct: numIn(t && t.pct, 0, 200) ?? 80, cashPct: numIn(t && t.cashPct, 0, 200) ?? 70, cashIn: numIn(t && t.cashIn, 0, 1e7) || 0, cashOut: numIn(t && t.cashOut, 0, 1e7) || 0 };
 }
+// how to reach you, shown on the trade page and on an expired link
+function shareContact(c) {
+  c = c && typeof c === "object" ? c : {};
+  const ig = str(c.ig, 40).replace(/^@+/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/[/?#].*$/, "");
+  return { ig: /^[A-Za-z0-9._]{1,30}$/.test(ig) ? ig : "", phone: str(c.phone, 30).replace(/[^\d+()\-. ]/g, ""), email: /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[^\s@<>"]{2,}$/.test(str(c.email, 254)) ? str(c.email, 254) : "", other: str(c.other, 120) };
+}
 function shareOpts(o, old = {}) {
   const a = (o && o.allow) || {}, oa = old.allow || { pct: true, cash: true, money: true, send: true };
   return { name: o && "name" in o ? str(o.name, 40) : old.name || "", days: SHARE_DAYS.includes(+(o && o.days)) ? +o.days : old.days || 7,
-    allow: Object.fromEntries(["pct", "cash", "money", "send"].map((k) => [k, k in a ? !!a[k] : oa[k] !== false])) };
+    allow: Object.fromEntries(["pct", "cash", "money", "send"].map((k) => [k, k in a ? !!a[k] : oa[k] !== false])),
+    contact: o && "contact" in o ? shareContact(o.contact) : old.contact || shareContact({}), paused: o && "paused" in o ? !!o.paused : !!old.paused };
 }
-const shareOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, events: x.events, counters: x.counters, trade: x.trade });
+// a push subscription from a browser: only the parts a push service needs, and only https endpoints
+function pushSub(s) {
+  if (!s || typeof s !== "object" || !s.keys) return null;
+  const ep = String(s.endpoint || ""), p = String(s.keys.p256dh || ""), a = String(s.keys.auth || "");
+  if (!/^https:\/\/[^\s"'<>]{8,800}$/.test(ep) || !/^[A-Za-z0-9_-]{80,100}$/.test(p) || !/^[A-Za-z0-9_-]{16,32}$/.test(a)) return null;
+  return { endpoint: ep, keys: { p256dh: p, auth: a } };
+}
+const addSub = (list, s) => [s, ...(list || []).filter((y) => y.endpoint !== s.endpoint)].slice(0, 5);
+const shareSeen = new Map(); // when the other trader's page last checked in (so no email while they're looking)
+const seeHost = (req) => { if (!pushSubject && req.hostname && !/^(localhost|127\.|\[?::1)/.test(req.hostname)) pushSubject = "https://" + req.hostname; };
+const msgsOf = (x) => (x.msgs || (x.msgs = []));
+const themOf = (x) => (x.them || (x.them = { name: "", email: "", subs: [], mailAt: 0 }));
+const themPublic = (x) => { const t = themOf(x); return { name: t.name, push: (t.subs || []).length > 0, email: !!t.email }; };
+const shareOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, events: x.events, counters: x.counters, trade: x.trade, msgs: msgsOf(x), them: themPublic(x), push: (x.subs || []).length > 0, emailOn: MAIL_ON, vapid: VAPID.pub });
+const shareView = (x) => ({ code: x.code, made: x.made, exp: x.exp, name: x.opts.name, allow: x.opts.allow, contact: x.opts.contact || {}, paused: !!x.opts.paused, trade: x.opts.paused ? null : x.trade,
+  msgs: msgsOf(x), them: themPublic(x), vapid: VAPID.pub, emailOn: MAIL_ON });
 async function shareMine(req, res) {
+  seeHost(req);
   const code = shareCode(req.params.code), x = code && (await shareGet(code));
-  if (!x) { res.status(404).json({ error: "This link has expired or was stopped." }); return null; }
+  if (!x) { res.status(404).json({ error: GONE_MSG }); return null; }
   if (x.key !== shareHash(req.get("x-share-key") || req.query.key)) { res.status(403).json({ error: "This phone didn't make that link." }); return null; }
+  return x;
+}
+// the trade page for a code, or why it isn't there (with your contact info if the link once existed)
+async function shareOpen(req, res) {
+  seeHost(req);
+  const code = shareCode(req.params.code), x = code && (await shareGet(code));
+  if (!x) { const g = code && (await goneGet(code)); res.status(404).json({ error: GONE_MSG, gone: true, name: g ? g.name : "", contact: g ? g.contact : {} }); return null; }
   return x;
 }
 app.post("/api/share", express.json({ limit: "1mb" }), async (req, res) => {
   const trade = shareTrade(req.body && req.body.trade);
   if (!trade.give.length && !trade.get.length) return res.status(400).json({ error: "Add cards to the trade first." });
-  const opts = shareOpts(req.body && req.body.opts);
-  let code = ""; for (let i = 0; i < 8 && !code; i++) { const c = Array.from(crypto.randomBytes(5), (b) => SHARE_ABC[b % SHARE_ABC.length]).join(""); if (!(await shareGet(c))) code = c; }
+  const opts = shareOpts(req.body && req.body.opts); opts.paused = false;
+  let code = ""; for (let i = 0; i < 8 && !code; i++) { const c = Array.from(crypto.randomBytes(5), (b) => SHARE_ABC[b % SHARE_ABC.length]).join(""); if (!(await shareGet(c)) && !(await goneGet(c))) code = c; }
   if (!code) return res.status(503).json({ error: "Couldn't make a link right now. Try again." });
-  const key = crypto.randomBytes(18).toString("base64url"), made = Date.now();
-  const x = { code, key: shareHash(key), made, exp: made + opts.days * 864e5, opts, trade, events: [{ t: "made", at: made }], counters: [] };
-  await sharePut(code, x);
+  const key = crypto.randomBytes(18).toString("base64url"), made = Date.now(), sub = pushSub(req.body && req.body.ownerSub);
+  const x = { code, key: shareHash(key), made, exp: made + opts.days * 864e5, opts, trade, events: [{ t: "made", at: made }], counters: [], msgs: [], subs: sub ? [sub] : [] };
+  await sharePut(code, x); await gonePut(x);
   res.json({ ...shareOwner(x), key, saved: kv.on });
 });
-// your view of a link: settings, who opened it, counter-offers
+// your view of a link: settings, who opened it, counter-offers, messages
 app.get("/api/share/:code", async (req, res) => { const x = await shareMine(req, res); if (x) res.json(shareOwner(x)); });
-// change settings (name, how long it works, what they can change) or put an updated trade on the same link
+// change settings (name, how long it works, what they can change, contact info, pause) or put an updated trade on the same link
 app.put("/api/share/:code", express.json({ limit: "1mb" }), async (req, res) => {
   const x = await shareMine(req, res); if (!x) return;
-  if (req.body.opts) { x.opts = shareOpts(req.body.opts, x.opts); x.exp = x.made + x.opts.days * 864e5; }
-  if (req.body.trade) { const t = shareTrade(req.body.trade); if (t.give.length || t.get.length) { x.trade = t; x.events.push({ t: "updated", at: Date.now() }); x.events = x.events.slice(-60); } }
+  const b = req.body || {}, wasPaused = !!x.opts.paused;
+  if (b.opts) { x.opts = shareOpts(b.opts, x.opts); x.exp = x.made + x.opts.days * 864e5; }
+  if (x.opts.paused !== wasPaused) { x.events.push({ t: x.opts.paused ? "paused" : "resumed", at: Date.now() }); x.events = x.events.slice(-60); }
+  if (b.trade) { const t = shareTrade(b.trade); if (t.give.length || t.get.length) { x.trade = t; const at = Date.now(); x.events.push({ t: "updated", at }); x.events = x.events.slice(-60); msgsOf(x).push({ id: crypto.randomBytes(4).toString("hex"), by: "me", at, up: true }); x.msgs = x.msgs.slice(-MSG_MAX); } }
+  const sub = pushSub(b.ownerSub); if (sub) x.subs = addSub(x.subs, sub); if (b.ownerSub === null) x.subs = [];
   if (x.exp <= Date.now()) { await shareDel(x.code); return res.status(410).json({ error: "That makes the link already expired, so it was stopped." }); }
-  await sharePut(x.code, x); res.json(shareOwner(x));
+  await sharePut(x.code, x); await gonePut(x); res.json(shareOwner(x));
+  if (b.trade) shareNotify(x, "them", { up: true });
 });
-app.delete("/api/share/:code", async (req, res) => { const x = await shareMine(req, res); if (!x) return; await shareDel(x.code); res.json({ ok: true }); });
+// stop sharing: the trade, messages and history go; your name and contact info stay for an expired-link page
+app.delete("/api/share/:code", async (req, res) => { const x = await shareMine(req, res); if (!x) return; await gonePut(x); await shareDel(x.code); res.json({ ok: true }); });
 // the other trader's page asks for the trade; opening it shows in your Activity (at most once every 15 minutes)
 app.get("/api/share/:code/view", async (req, res) => {
-  const code = shareCode(req.params.code), x = code && (await shareGet(code));
-  if (!x) return res.status(404).json({ error: "This trade link has expired or was stopped." });
-  if (req.query.me !== "1") { const last = [...x.events].reverse().find((e) => e.t === "open"); if (!last || Date.now() - last.at > 15 * 60e3) { x.events.push({ t: "open", at: Date.now() }); x.events = x.events.slice(-60); await sharePut(code, x); } }
-  res.set("Cache-Control", "no-store").json({ code, made: x.made, exp: x.exp, name: x.opts.name, allow: x.opts.allow, trade: x.trade });
+  const x = await shareOpen(req, res); if (!x) return;
+  if (req.query.me !== "1" && !x.opts.paused) { const last = [...x.events].reverse().find((e) => e.t === "open"); if (!last || Date.now() - last.at > 15 * 60e3) { x.events.push({ t: "open", at: Date.now() }); x.events = x.events.slice(-60); await sharePut(x.code, x); } }
+  res.set("Cache-Control", "no-store").json(shareView(x));
 });
-// their numbers sent back
+// the trade page checks for new messages every few seconds while it's open
+app.get("/api/share/:code/msgs", async (req, res) => {
+  const x = await shareOpen(req, res); if (!x) return;
+  const after = Number(req.query.after) || 0; if (req.query.me !== "1") shareSeen.set(x.code, Date.now());
+  res.set("Cache-Control", "no-store").json({ msgs: msgsOf(x).filter((m) => m.at > after), paused: !!x.opts.paused, exp: x.exp, name: x.opts.name, contact: x.opts.contact || {}, them: themPublic(x) });
+});
+// a message from either side: yours carry the link's key, theirs don't
+app.post("/api/share/:code/msg", express.json({ limit: "16kb" }), async (req, res) => {
+  const b = req.body || {}, mine = !!req.get("x-share-key");
+  const x = mine ? await shareMine(req, res) : await shareOpen(req, res); if (!x) return;
+  const text = strMl(b.text, MSG_LEN); if (!text) return res.status(400).json({ error: "Type a message first." });
+  if (msgsOf(x).length >= MSG_MAX && !mine) return res.status(429).json({ error: "This chat is full. Reach the trader another way." });
+  if (!mine) { const t = themOf(x); if (b.name != null) t.name = str(b.name, 40); const lastThem = [...x.msgs].reverse().find((m) => m.by === "them"); if (lastThem && Date.now() - lastThem.at < 800) return res.status(429).json({ error: "Slow down a little." }); }
+  const m = { id: crypto.randomBytes(4).toString("hex"), by: mine ? "me" : "them", at: Date.now(), text };
+  x.msgs.push(m); x.msgs = x.msgs.slice(-MSG_MAX); await sharePut(x.code, x);
+  res.json({ ok: true, msg: m, them: themPublic(x) });
+  shareNotify(x, mine ? "them" : "me", m);
+});
+// the other trader: their name, and how they want to hear about your replies (push on this phone, email)
+app.post("/api/share/:code/notify", express.json({ limit: "8kb" }), async (req, res) => {
+  const x = await shareOpen(req, res); if (!x) return;
+  const b = req.body || {}, t = themOf(x);
+  if (b.name != null) t.name = str(b.name, 40);
+  const sub = pushSub(b.sub); if (sub) t.subs = addSub(t.subs, sub);
+  if (b.unsub) t.subs = (t.subs || []).filter((y) => y.endpoint !== String(b.unsub));
+  if (b.email != null) { const e = str(b.email, 254); if (e && !/^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[^\s@<>"]{2,}$/.test(e)) return res.status(400).json({ error: "That email doesn't look right." }); t.email = MAIL_ON ? e : ""; }
+  await sharePut(x.code, x); res.json({ ok: true, them: themPublic(x) });
+});
+// their numbers sent back (they also show in the chat)
 app.post("/api/share/:code/counter", express.json({ limit: "64kb" }), async (req, res) => {
-  const code = shareCode(req.params.code), x = code && (await shareGet(code));
-  if (!x) return res.status(404).json({ error: "This trade link has expired or was stopped." });
+  const x = await shareOpen(req, res); if (!x) return;
+  if (x.opts.paused) return res.status(403).json({ error: "This trade is paused right now." });
   if (!x.opts.allow.send) return res.status(403).json({ error: "Sending numbers back is turned off for this trade." });
   if (x.counters.length >= 30) return res.status(429).json({ error: "This trade has had a lot of offers sent already. Talk to the trader directly." });
   const b = req.body || {}, A = x.opts.allow, t = x.trade, ids = new Set(t.get.map((c) => c.id));
   const cardPct = {}; if (A.pct && b.cardPct && typeof b.cardPct === "object") for (const [k, v] of Object.entries(b.cardPct)) { const n = numIn(v, 0, 200); if (ids.has(k) && n != null) cardPct[k] = n; }
   const k = { at: Date.now(), pct: A.pct ? numIn(b.pct, 0, 200) ?? t.pct : t.pct, cashPct: A.cash ? numIn(b.cashPct, 0, 200) ?? t.cashPct : t.cashPct,
     cashIn: A.money ? numIn(b.cashIn, 0, 1e7) || 0 : t.cashIn, cashOut: A.money ? numIn(b.cashOut, 0, 1e7) || 0 : t.cashOut, cardPct, note: str(b.note, 500) };
-  x.counters.push(k); await sharePut(code, x); res.json({ ok: true });
+  if (b.name != null) themOf(x).name = str(b.name, 40);
+  x.counters.push(k);
+  const m = { id: crypto.randomBytes(4).toString("hex"), by: "them", at: k.at, ci: x.counters.length - 1, k: { pct: k.pct, cashPct: k.cashPct, cashIn: k.cashIn, cashOut: k.cashOut, per: Object.keys(cardPct).length > 0 }, ...(k.note ? { text: k.note } : {}) };
+  msgsOf(x).push(m); x.msgs = x.msgs.slice(-MSG_MAX);
+  await sharePut(x.code, x); res.json({ ok: true, msg: m });
+  shareNotify(x, "me", m);
+});
+// a home-screen app made from one trade page opens on that trade (iPhone needs this for notifications)
+app.get("/t/:code/app.webmanifest", (req, res) => {
+  const code = shareCode(req.params.code); if (!code) return res.status(404).end();
+  res.type("application/manifest+json").json({ name: "Trade · Price Plot", short_name: "Trade", start_url: "/t/" + code, scope: "/t/" + code, display: "standalone", background_color: "#ffffff", theme_color: "#14213D",
+    icons: [{ src: "/brand/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/brand/icon-512.png", sizes: "512x512", type: "image/png" }] });
 });
 app.get("/t/:code", (req, res) => res.sendFile("t.html", { root: "public" }));
+
+/* Telling the other side about a new message.
+   Push: standard Web Push (RFC 8291 encryption, VAPID sign-in), done with Node's own crypto so nothing extra is
+   installed. The VAPID keys come from VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY if set, otherwise they're made once and
+   kept in the database (without a database they change on every restart, and phones have to turn notifications on again).
+   Email: Brevo's free plan (300 a day) when BREVO_API_KEY and EMAIL_FROM (an address verified in Brevo) are set. At most
+   one email per trade every 15 minutes, and none while the person has the page open. */
+const MAIL_KEY = process.env.BREVO_API_KEY || "", MAIL_FROM = process.env.EMAIL_FROM || "", MAIL_ON = !!(MAIL_KEY && MAIL_FROM);
+const b64u = (b) => Buffer.from(b).toString("base64url");
+const VAPID = { pub: "", priv: null };
+async function vapidInit() {
+  let pub = process.env.VAPID_PUBLIC_KEY || "", d = process.env.VAPID_PRIVATE_KEY || "";
+  if (!(pub && d)) { const s = await kv.get("vapid"); if (s && s.pub && s.d) ({ pub, d } = s); }
+  if (!(pub && d)) {
+    const e = crypto.createECDH("prime256v1"); e.generateKeys(); pub = b64u(e.getPublicKey()); d = b64u(e.getPrivateKey());
+    await kv.set("vapid", { pub, d });
+  }
+  const P = Buffer.from(pub, "base64url");
+  VAPID.pub = pub; VAPID.priv = crypto.createPrivateKey({ key: { kty: "EC", crv: "P-256", d, x: b64u(P.subarray(1, 33)), y: b64u(P.subarray(33, 65)) }, format: "jwk" });
+}
+vapidInit().catch((e) => console.error("push keys:", e.message));
+function hkdf(salt, ikm, info, len) { const prk = crypto.createHmac("sha256", salt).update(ikm).digest(); return crypto.createHmac("sha256", prk).update(Buffer.concat([info, Buffer.from([1])])).digest().subarray(0, len); }
+// the encrypted body a push service passes on to the browser (aes128gcm, one record)
+function pushEncrypt(sub, data) {
+  const ua = Buffer.from(sub.keys.p256dh, "base64url"), auth = Buffer.from(sub.keys.auth, "base64url");
+  const e = crypto.createECDH("prime256v1"); e.generateKeys(); const as = e.getPublicKey(), shared = e.computeSecret(ua), salt = crypto.randomBytes(16);
+  const ikm = hkdf(auth, shared, Buffer.concat([Buffer.from("WebPush: info\0"), ua, as]), 32);
+  const cek = hkdf(salt, ikm, Buffer.from("Content-Encoding: aes128gcm\0"), 16), nonce = hkdf(salt, ikm, Buffer.from("Content-Encoding: nonce\0"), 12);
+  const c = crypto.createCipheriv("aes-128-gcm", cek, nonce), body = Buffer.concat([c.update(Buffer.concat([Buffer.from(data), Buffer.from([2])])), c.final(), c.getAuthTag()]);
+  const head = Buffer.alloc(21); salt.copy(head, 0); head.writeUInt32BE(4096, 16); head[20] = as.length;
+  return Buffer.concat([head, as, body]);
+}
+function vapidAuth(endpoint) {
+  const aud = new URL(endpoint).origin, h = b64u(JSON.stringify({ typ: "JWT", alg: "ES256" }));
+  const p = b64u(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: pushSubject || "mailto:noreply@price-plot.app" }));
+  const sig = crypto.sign("sha256", Buffer.from(h + "." + p), { key: VAPID.priv, dsaEncoding: "ieee-p1363" });
+  return `vapid t=${h}.${p}.${b64u(sig)}, k=${VAPID.pub}`;
+}
+// true: delivered; false: that subscription is gone for good and should be dropped
+async function pushSend(sub, obj) {
+  if (!VAPID.priv) return true;
+  try {
+    const r = await fetch(sub.endpoint, { method: "POST", headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high", Authorization: vapidAuth(sub.endpoint) },
+      body: pushEncrypt(sub, JSON.stringify(obj)), signal: AbortSignal.timeout(8000) });
+    if (r.status === 404 || r.status === 410) return false;
+    if (!r.ok) console.error("push refused:", r.status, (await r.text().catch(() => "")).slice(0, 200));
+  } catch (e) { console.error("push failed:", e.message); }
+  return true;
+}
+async function mailSend(to, subject, text, html) {
+  if (!MAIL_ON || !to) return;
+  try {
+    const r = await fetch("https://api.brevo.com/v3/smtp/email", { method: "POST", headers: { "api-key": MAIL_KEY, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ sender: { email: MAIL_FROM, name: "Price Plot" }, to: [{ email: to }], subject, textContent: text, htmlContent: html }), signal: AbortSignal.timeout(10000) });
+    if (!r.ok) console.error("email refused:", r.status, (await r.text().catch(() => "")).slice(0, 200));
+  } catch (e) { console.error("email failed:", e.message); }
+}
+const escH = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// to: "me" (you, the link's maker) or "them" (the other trader)
+async function shareNotify(x, to, m) {
+  try {
+    const vendor = x.opts.name || "The trader", them = themOf(x).name || "The other trader";
+    const what = m.up ? "Updated the trade" : m.k ? `Sent numbers back: ${m.k.pct}% trade, ${m.k.cashPct}% cash${m.text ? " · " + m.text : ""}` : m.text;
+    const base = pushSubject || "";
+    if (to === "me") {
+      const keep = [];
+      for (const s of x.subs || []) if (await pushSend(s, { title: them, body: what.slice(0, 180), url: "/?share=" + x.code, tag: "pp-" + x.code })) keep.push(s);
+      if (keep.length !== (x.subs || []).length) { const y = await shareGet(x.code); if (y) { y.subs = keep; await sharePut(x.code, y); } }
+      return;
+    }
+    const t = themOf(x), keep = [];
+    for (const s of t.subs || []) if (await pushSend(s, { title: vendor, body: what.slice(0, 180), url: "/t/" + x.code + "#chat", tag: "pp-" + x.code })) keep.push(s);
+    const y = await shareGet(x.code); if (!y) return; const yt = themOf(y);
+    if (keep.length !== (t.subs || []).length) yt.subs = keep;
+    // email: not if they have notifications on, not while they're on the page (they asked for messages in the last 40 seconds), at most every 15 minutes
+    if (yt.email && !keep.length && Date.now() - (yt.mailAt || 0) > 15 * 60e3 && Date.now() - (shareSeen.get(x.code) || 0) > 40e3) {
+      yt.mailAt = Date.now();
+      const link = (base || "") + "/t/" + x.code + "#chat";
+      mailSend(yt.email, `New message about your trade with ${vendor}`, `${vendor}: ${what}\n\nOpen the trade: ${link}\n\nYou get this because you asked for emails about this trade. They stop when the link expires.`,
+        `<p style="font:15px/1.5 Helvetica,Arial,sans-serif;color:#191919"><b>${escH(vendor)}</b>: ${escH(what)}</p><p><a href="${escH(link)}" style="display:inline-block;background:#F59E0B;color:#14213D;font:700 15px Helvetica,Arial,sans-serif;text-decoration:none;padding:10px 18px;border-radius:999px">Open the trade</a></p><p style="font:12px Helvetica,Arial,sans-serif;color:#707070">You get this because you asked for emails about this trade. They stop when the link expires.</p>`);
+    }
+    await sharePut(x.code, y);
+  } catch (e) { console.error("notify failed:", e.message); }
+}
 
 app.listen(PORT, () => console.log(`Running at http://localhost:${PORT}`));
