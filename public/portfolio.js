@@ -294,8 +294,7 @@ function trBalHTML() {
     : m.mode === "sell" ? (even ? "Cash they pay for your cards" : up ? `Getting ${d} more than your cards' value` : `Getting ${d} less than your cards' value`)
     : m.mode === "trade" ? (!even ? (up ? `You come out ${d} ahead` : `You're short ${d}`) : m.cout > 0 ? `Even, with ${money(m.cout)} cash from you` : m.cin > 0 ? `Even, with ${money(m.cin)} cash from them` : "Even trade") : "";
   const kind = { trade: "Trade", buy: "Cash buy", sell: "Cash sale" }[m.mode];
-  const st = m.mode === "buy" ? `<span>Their cards <b>${money(m.getMk)}</b></span><span>Cash you pay <b>${money(m.cout)}</b>${m.getMk > 0 ? ` <span class="mu">= ${trPct2(m.cout / m.getMk * 100)}% of market</span>` : ""}</span>
-      <span>${m.cout <= m.getMk ? "Under" : "Over"} market by <b>${money(Math.abs(m.getMk - m.cout))}</b></span>`
+  const st = m.mode === "buy" ? `<span>Their cards <b>${money(m.getMk)}</b></span><span>Cash you pay <b>${money(m.cout)}</b>${m.getMk > 0 ? ` <span class="mu">= ${trPct2(m.cout / m.getMk * 100)}% of market</span>` : ""}</span>`
     : m.mode === "sell" ? `<span>Your cards <b>${money(m.give)}</b></span><span>Cash they pay <b>${money(m.cin)}</b></span>`
     : `<span>Your cards <b>${money(m.give)}</b></span><span>Their cards <b>${money(m.getMk)}</b> <span class="mu">= ${money(m.credit)} credit</span></span>
       ${m.need != null ? `<span>To cover your cards, they need <b>${money(m.need)}</b> <span class="mu">at ${trPct2(TRD.pct)}%</span></span>` : ""}
