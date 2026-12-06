@@ -1460,7 +1460,7 @@ app.post("/api/share/:code/msg", express.json({ limit: "16kb" }), async (req, re
   const b = req.body || {}, mine = !!req.get("x-share-key");
   const x = mine ? await shareMine(req, res) : await shareOpen(req, res); if (!x) return;
   const text = strMl(b.text, MSG_LEN); if (!text) return res.status(400).json({ error: "Type a message first." });
-  if (msgsOf(x).length >= MSG_MAX && !mine) return res.status(429).json({ error: "This chat is full. Reach the trader another way." });
+  if (msgsOf(x).length >= MSG_MAX && !mine) return res.status(429).json({ error: "This chat is full. Reach the vendor another way." });
   if (!mine) { const t = themOf(x); if (b.name != null) t.name = str(b.name, 40); const lastThem = [...x.msgs].reverse().find((m) => m.by === "them"); if (lastThem && Date.now() - lastThem.at < 800) return res.status(429).json({ error: "Slow down a little." }); }
   const m = { id: crypto.randomBytes(4).toString("hex"), by: mine ? "me" : "them", at: Date.now(), text };
   x.msgs.push(m); x.msgs = x.msgs.slice(-MSG_MAX); await sharePut(x.code, x);
@@ -1482,7 +1482,7 @@ app.post("/api/share/:code/counter", express.json({ limit: "64kb" }), async (req
   const x = await shareOpen(req, res); if (!x) return;
   if (x.opts.paused) return res.status(403).json({ error: "This trade is paused right now." });
   if (!x.opts.allow.send) return res.status(403).json({ error: "Sending numbers back is turned off for this trade." });
-  if (x.counters.length >= 30) return res.status(429).json({ error: "This trade has had a lot of offers sent already. Talk to the trader directly." });
+  if (x.counters.length >= 30) return res.status(429).json({ error: "This trade has had a lot of offers sent already. Talk to the vendor directly." });
   const b = req.body || {}, A = x.opts.allow, t = x.trade, ids = new Set(t.get.map((c) => c.id));
   const cardPct = {}; if (A.pct && b.cardPct && typeof b.cardPct === "object") for (const [k, v] of Object.entries(b.cardPct)) { const n = numIn(v, 0, 200); if (ids.has(k) && n != null) cardPct[k] = n; }
   const k = { at: Date.now(), pct: A.pct ? numIn(b.pct, 0, 200) ?? t.pct : t.pct, cashPct: A.cash ? numIn(b.cashPct, 0, 200) ?? t.cashPct : t.cashPct,
@@ -1562,7 +1562,7 @@ const escH = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&"
 // to: "me" (you, the link's maker) or "them" (the other trader)
 async function shareNotify(x, to, m) {
   try {
-    const vendor = x.opts.name || "The trader", them = themOf(x).name || "The other trader";
+    const vendor = x.opts.name || "The vendor", them = themOf(x).name || "The other trader";
     const what = m.up ? "Updated the trade" : m.k ? `Sent numbers back: ${m.k.pct}% trade, ${m.k.cashPct}% cash${m.text ? " · " + m.text : ""}` : m.text;
     const base = pushSubject || "";
     if (to === "me") {

@@ -149,7 +149,8 @@ const COND = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "
 const when = (ms, time) => new Date(ms).toLocaleString(undefined, time ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric" });
 let D = null, C = null, KEY = "pp_tview_" + code;
 const q = (c) => Math.max(1, +c.qty || 1), val = (c) => (c.px > 0 ? c.px * q(c) : 0);
-const who = () => (D.name ? esc(D.name) : "the trader"), Who = () => (D.name ? esc(D.name) : "The trader");
+// the other side is "the vendor" when they didn't give a name
+const who = () => (D.name ? esc(D.name) : "the vendor"), Who = () => (D.name ? esc(D.name) : "The vendor");
 // a cash buy (the trader gives no cards): your cards are valued at the cash %, like the app's cash-buy mode
 const buy = () => !D.trade.give.length, baseK = () => (buy() ? "cashPct" : "pct");
 const pctOf = (c) => (C.per && C.cardPct[c.id] != null ? C.cardPct[c.id] : C[baseK()]);
@@ -286,7 +287,7 @@ function contactHTML(c, label) {
 const head = () => `<div class="hero"><h2>Trade from ${who()}</h2></div>`;
 // the link is gone (expired, or the trader stopped it): say so, and how to reach them if they left contact info
 function drawGone(j) {
-  const nm = j && j.name ? esc(j.name) : "the trader", c = contactHTML(j && j.contact, `Reach ${nm}`);
+  const nm = j && j.name ? esc(j.name) : "the vendor", c = contactHTML(j && j.contact, `Reach ${nm}`);
   app.innerHTML = `<div class="empty"><h2>This link has expired.</h2><p class="mu">Ask ${nm} for a new link.</p>${c ? `<div style="display:flex;flex-direction:column;align-items:center">${c}</div>` : ""}</div>`;
   document.title = "Link expired · Price Plot"; stopPoll(); const np = $("newp"); if (np) np.remove();
 }
@@ -363,7 +364,7 @@ async function chatSend(text) {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({}));
     if (r.status === 404) return drawGone(j);
     if (!r.ok) throw new Error(j.error || "Couldn't send. Try again.");
-    if (attach) { C.sent++; C.lastNote = !!text; keep(); drawSend(); attach = false; const a = document.querySelector("[data-att]"); if (a) a.setAttribute("aria-pressed", "false"); if (ta) ta.placeholder = `Message ${D.name || "the trader"}…`; }
+    if (attach) { C.sent++; C.lastNote = !!text; keep(); drawSend(); attach = false; const a = document.querySelector("[data-att]"); if (a) a.setAttribute("aria-pressed", "false"); if (ta) ta.placeholder = `Message ${D.name || "the vendor"}…`; }
     if (ta && text === ta.value.trim()) { ta.value = ""; ta.style.height = ""; ST.draft = ""; stSave(); }
     if (j.them) D.them = j.them;
     chatAdd([j.msg]); const cc = $("cc"); if (cc) cc.scrollIntoView({ block: "end", behavior: "smooth" });
@@ -444,7 +445,7 @@ document.addEventListener("click", async (e) => {
   else if (t.closest("[data-mail]")) mailSheet();
   else if (t.closest("[data-nbx]")) { ST.hideNb = true; stSave(); nbRedraw(); }
   else if (t.closest("[data-noff]")) notifyOff();
-  else if (t.closest("[data-att]")) { attach = !attach; t.closest("[data-att]").setAttribute("aria-pressed", String(attach)); const ta = $("cmsg"); if (ta) { ta.placeholder = attach ? "Add a note with your numbers (optional)" : `Message ${D.name || "the trader"}…`; ta.focus(); } }
+  else if (t.closest("[data-att]")) { attach = !attach; t.closest("[data-att]").setAttribute("aria-pressed", String(attach)); const ta = $("cmsg"); if (ta) { ta.placeholder = attach ? "Add a note with your numbers (optional)" : `Message ${D.name || "the vendor"}…`; ta.focus(); } }
   else if (t.closest("[data-quick]")) chatSend(t.closest("[data-quick]").dataset.quick);
   else if (t.closest("[data-reload]")) { await load(); const c = $("chat"); if (c) c.scrollIntoView(); }
   else if (t.closest("#newp")) { t.closest("#newp").remove(); const c = $("cc"); if (c) c.scrollIntoView({ block: "end", behavior: "smooth" }); }
@@ -496,7 +497,7 @@ const thmLabel = () => { const b = $("thm"); if (b) b.setAttribute("aria-label",
 $("thm").onclick = () => { const t = isDark() ? "light" : "dark"; document.documentElement.dataset.theme = t; try { localStorage.setItem("pp_ttheme", t); } catch {} thmLabel(); };
 thmLabel(); matchMedia("(prefers-color-scheme: dark)").addEventListener("change", thmLabel);
 async function load() {
-  if (!code) { app.innerHTML = `<div class="empty"><h2>No trade here</h2><p class="mu">This link isn't complete. Ask the trader to send it again.</p></div>`; return; }
+  if (!code) { app.innerHTML = `<div class="empty"><h2>No trade here</h2><p class="mu">This link isn't complete. Ask the vendor to send it again.</p></div>`; return; }
   try {
     const r = await fetch(`/api/share/${code}/view${me ? "?me=1" : ""}`), j = await r.json().catch(() => ({}));
     if (!r.ok) { if (j.gone || r.status === 404) return drawGone(j); throw new Error(j.error || "Couldn't load the trade."); }
