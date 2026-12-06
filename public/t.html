@@ -150,7 +150,7 @@ const pctOf = (c) => (C.per && C.cardPct[c.id] != null ? C.cardPct[c.id] : C[bas
 function math() {
   const t = D.trade, out = t.give.reduce((a, c) => a + val(c), 0), mine = t.get.reduce((a, c) => a + val(c), 0);
   const credit = t.get.reduce((a, c) => a + val(c) * pctOf(c) / 100, 0), bal = credit + C.cashIn - out - C.cashOut;
-  return { out, mine, credit, bal, need: !buy() && C.pct > 0 ? Math.max(0, out + C.cashOut - C.cashIn) / (C.pct / 100) : null, cash: mine * C.cashPct / 100 };
+  return { out, mine, credit, bal, need: !buy() && C.pct > 0 ? Math.max(0, out + C.cashOut - C.cashIn) / (C.pct / 100) : null, cash: mine * C.cashPct / 100, trade: mine * C.pct / 100 };
 }
 function fresh() {
   const t = D.trade, cardPct = {}, base = t.give.length ? t.pct : t.cashPct; t.get.forEach((c) => { if (c.pct != null && c.pct !== base) cardPct[c.id] = c.pct; });
@@ -185,7 +185,7 @@ function draw() {
   <div class="ctl"><h3 style="margin:4px 0 2px">Try your own numbers</h3><p class="mu" style="margin:0 0 4px;font-size:12.5px">Only changes this page.${A.send ? " Send them to " + who() + " when you're happy." : ""}</p>
     ${buy() ? slider("cashPct", "Cash % on your cards", A.cash, 20, 100) : slider("pct", "Trade % on your cards", A.pct, 40, 100)}
     ${(buy() ? A.cash : A.pct) && t.get.length > 1 ? `<label class="chk"><input type="checkbox" id="per" ${C.per ? "checked" : ""}> Set % card by card</label><div id="pcs"></div>` : ""}
-    ${buy() ? "" : slider("cashPct", "Cash % (selling them instead)", A.cash, 20, 100)}
+    ${buy() ? slider("pct", "Trade % (trading them instead)", A.pct, 40, 100) : slider("cashPct", "Cash % (selling them instead)", A.cash, 20, 100)}
     ${A.money ? `<div class="sl"><b style="font-size:15px">Cash in the deal</b><div class="cash"><label>You add<span class="in">$<input id="ci" type="number" min="0" step="any" inputmode="decimal" value="${C.cashIn || ""}" placeholder="0"></span></label><label>${Who()} adds<span class="in">$<input id="co" type="number" min="0" step="any" inputmode="decimal" value="${C.cashOut || ""}" placeholder="0"></span></label></div></div>` : ""}
   </div>
   <div class="res" id="res"></div>
@@ -224,7 +224,8 @@ function upd() {
     : `Add ${money(-m.bal)} cash or more cards.${m.need != null ? ` At ${C.pct}%, you'd need ${money(m.need)} in cards to even it out.` : ""}`;
   $("res").innerHTML = `<div class="lbl">At your numbers</div><div class="big" style="color:var(${even ? "--fg" : (m.bal > 0) !== buy() ? "--up" : "--dn"})">${head}</div><div class="msg">${sub}</div>
     ${buy() ? `<div class="ln sep"><span>Your cards at ${P} cash</span><b>${money(m.credit)}</b></div>
-    <div class="ln"><span>${Who()} pays</span><b>${money(C.cashOut)}</b></div>`
+    <div class="ln"><span>${Who()} pays</span><b>${money(C.cashOut)}</b></div>
+    <div class="ln sep"><span>Or trade them at ${C.pct}%${m.trade > m.credit + 0.005 ? `<small class="mu" style="display:block;font-size:12px">${money(m.trade - m.credit)} more than cash, in ${who()}'s cards</small>` : ""}</span><b>${money(m.trade)}</b></div>`
     : `<div class="ln sep"><span>Trade credit for your cards</span><b>${money(m.credit)}</b></div>
     <div class="ln"><span>${Who()}'s cards</span><b>${money(m.out)}</b></div>
     <div class="ln sep"><span>Or sell your cards for cash at ${C.cashPct}%</span><b>${money(m.cash)}</b></div>`}`;
