@@ -1736,7 +1736,7 @@ function alWatch(w, old) {
   w = w && typeof w === "object" ? w : {}; old = old || {};
   const tcg = /^\d{1,9}$/.test(String(w.tcg || "")) ? String(w.tcg) : "";
   const o = { id: old.id || crypto.randomBytes(5).toString("hex"), made: old.made || Date.now(), name: str(w.name, 80), set: str(w.set, 80), num: str(w.num, 24), tcg,
-    cond: tpCond(w.cond) || "Near Mint", print: str(w.print, 40), jp: !!w.jp, img: /^https:\/\/[^\s"'<>]{4,400}$/.test(String(w.img || "")) ? String(w.img) : "",
+    cond: w.cond === "Sealed" ? "Sealed" : tpCond(w.cond) || "Near Mint", print: str(w.print, 40), jp: !!w.jp, img: /^https:\/\/[^\s"'<>]{4,400}$/.test(String(w.img || "")) ? String(w.img) : "",
     cross: null, move: null, under: null, sold: null, supply: null, grade: null, st: old.st || {} };
   const same = old.tcg === o.tcg && old.cond === o.cond && old.print === o.print;
   const px = alNum(w.cross && w.cross.px, 0.01, 1e7); if (w.cross && w.cross.on && px) o.cross = { px, side: same && old.cross && old.cross.px === px ? old.cross.side : null };
@@ -1745,7 +1745,7 @@ function alWatch(w, old) {
   const up = alNum(w.under && w.under.pct, 1, 150); if (w.under && w.under.on && up) o.under = { pct: up };
   if (w.sold && w.sold.on) o.sold = { on: true };
   const sp = alNum(w.supply && w.supply.pct, 1, 100); if (w.supply && w.supply.on && sp) o.supply = { pct: sp };
-  const gx = alNum(w.grade && w.grade.x, 1.1, 100); if (w.grade && w.grade.on && gx) o.grade = { x: gx };
+  const gx = alNum(w.grade && w.grade.x, 1.1, 100); if (w.grade && w.grade.on && gx && o.cond !== "Sealed") o.grade = { x: gx };
   if (!same) o.st = {};
   return o.name && (o.cross || o.move || o.under || o.sold || o.supply || o.grade) ? o : null;
 }
@@ -1825,7 +1825,9 @@ function alLocal(tz, t = Date.now()) {
 }
 const alQuiet = (x) => { if (!x.set.quiet) return false; const h = alLocal(x.tz).hour, a = x.set.qFrom, b = x.set.qTo; return a === b ? false : a < b ? h >= a && h < b : h >= a || h < b; };
 const money2 = (v) => "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
-const COND_AB = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", Damaged: "DMG" };
+const COND_AB = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", Damaged: "DMG", Sealed: "Sealed" };
+// a TCGplayer sale or listing at the watched condition (sealed products have just the one)
+const alCondOk = (w, c) => w.cond === "Sealed" || tpCond(c) === w.cond;
 const alCardName = (w) => `${w.name}${w.print && !/^normal$/i.test(w.print) ? " · " + w.print : ""} · ${COND_AB[w.cond] || w.cond}`;
 // an alert: into the inbox, then a notification (unless it's quiet hours) and an email (if asked for)
 async function alSend(x, m, w) {
@@ -1862,7 +1864,7 @@ async function alCheckWatch(x, w, first) {
     const lim = Math.round(px * w.under.pct) / 100, q = alQ(w), pq = parseQuery(q), seen = new Set(st.useen || []);
     const items = await alSearch(q, lim).catch((e) => (console.error("alerts eBay:", e.message), null));
     if (items) { const ab = COND_AB[w.cond];
-      const fits = items.filter((i) => i.price <= lim && relevant(i.title, pq, q) && !parseGrade(i.title).grader && (() => { const c = parseCond(i.title, i.bc); return !c || c === ab; })());
+      const fits = items.filter((i) => i.price <= lim && relevant(i.title, pq, q) && !parseGrade(i.title).grader && (() => { const c = parseCond(i.title, i.bc); return w.cond === "Sealed" || !c || c === ab; })());
       if (st.useen) for (const i of fits.filter((y) => !seen.has(y.id)).slice(0, 3))
         await alSend(x, { kind: "under", group: "buy", title: `Underpriced: ${w.name}`, body: `Listed on eBay for ${money2(i.price)}, ${Math.round(i.price / px * 100)}% of TCGplayer market (${money2(px)}). ${i.title}`, url: i.url, act: "View listing" }, w);
       st.useen = [...new Set([...items.map((i) => i.id), ...(st.useen || [])])].slice(0, 300); } }
@@ -1870,22 +1872,22 @@ async function alCheckWatch(x, w, first) {
   if (w.sold && w.tcg && S.sold && (first || now - (st.soldAt || 0) > 55 * 60e3)) {
     st.soldAt = now;
     const sales = await tpSales(w.tcg).catch(() => null);
-    if (sales) { const pr = (w.print || "").toLowerCase(), mine = sales.filter((s) => tpCond(s.cond) === w.cond && (!pr || s.print.toLowerCase() === pr) && (w.jp ? /japan/i.test(s.lang) : !/japan/i.test(s.lang || "")))
+    if (sales) { const pr = (w.print || "").toLowerCase(), mine = sales.filter((s) => alCondOk(w, s.cond) && (!pr || s.print.toLowerCase() === pr) && (w.jp ? /japan/i.test(s.lang) : !/japan/i.test(s.lang || "")))
         .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
       const last = st.lastSale || 0, fresh = mine.filter((s) => Date.parse(s.date) > last);
       if (last && fresh.length) { const s = fresh[0], prev = mine.find((y) => Date.parse(y.date) <= last), gap = prev ? Math.round((Date.parse(s.date) - Date.parse(prev.date)) / 864e5) : null;
-        await alSend(x, { kind: "sold", group: "buy", title: `New sale: ${w.name}`, body: `${alCardName(w)} sold on TCGplayer for ${money2(s.price)}${fresh.length > 1 ? ` (${fresh.length} new sales)` : ""}.${gap >= 14 ? ` First sale at this condition in ${gap} days.` : ""}`, url: `https://www.tcgplayer.com/product/${w.tcg}`, act: "Open on TCGplayer" }, w); st.hit = "sold"; }
+        await alSend(x, { kind: "sold", group: "buy", title: `New sale: ${w.name}`, body: `${alCardName(w)} sold on TCGplayer for ${money2(s.price)}${fresh.length > 1 ? ` (${fresh.length} new sales)` : ""}.${gap >= 14 ? ` First sale${w.cond === "Sealed" ? "" : " at this condition"} in ${gap} days.` : ""}`, url: `https://www.tcgplayer.com/product/${w.tcg}`, act: "Open on TCGplayer" }, w); st.hit = "sold"; }
       if (mine.length) st.lastSale = Math.max(last, Date.parse(mine[0].date)); else if (!last) st.lastSale = 1; } }
   if (daily) {
     st.dayAt = now;
     // supply: active TCGplayer listings at this condition and printing, once a day, against a week ago
     if (w.supply && w.tcg && S.supply) { const ls = await tpListings(w.tcg).catch(() => null);
-      if (ls) { const pr = (w.print || "").toLowerCase(), n = ls.filter((l) => tpCond(l.cond) === w.cond && (!pr || l.print.toLowerCase() === pr) && (w.jp ? /japan/i.test(l.lang) : !/japan/i.test(l.lang || ""))).length;
+      if (ls) { const pr = (w.print || "").toLowerCase(), n = ls.filter((l) => alCondOk(w, l.cond) && (!pr || l.print.toLowerCase() === pr) && (w.jp ? /japan/i.test(l.lang) : !/japan/i.test(l.lang || ""))).length;
         const h = (st.sup || []).filter((y) => now - y[0] < 9 * 864e5); const old = h.find((y) => now - y[0] >= 6 * 864e5);
         if (old && old[1] >= 4 && n <= old[1] * (1 - w.supply.pct / 100) && now - (st.supAt || 0) > 6 * 864e5) { st.supAt = now; await alSend(x, { kind: "supply", group: "market", title: `Supply drying up: ${w.name}`, body: `${alCardName(w)}: TCGplayer listings down ${Math.round((1 - n / old[1]) * 100)}% this week (${old[1]} to ${n}).` }, w); st.hit = "supply"; }
         h.push([now, n]); st.sup = h; } }
     // worth grading: PSA 10 (middle eBay PSA 10 listing) against raw NM on TCGplayer
-    if (w.grade && w.tcg && S.grade && alEbayOk()) { const nm = w.cond === "Near Mint" ? px : (await tcgMarket(w.tcg, "Near Mint", w.print, w.jp, true).catch(() => null))?.market;
+    if (w.grade && w.tcg && S.grade && w.cond !== "Sealed" && alEbayOk()) { const nm = w.cond === "Near Mint" ? px : (await tcgMarket(w.tcg, "Near Mint", w.print, w.jp, true).catch(() => null))?.market;
       if (nm > 0) { const q = alQ(w) + " psa 10", pq = parseQuery(alQ(w)), items = await alSearch(q, 0).catch(() => null);
         const p10 = (items || []).filter((i) => relevant(i.title, pq, alQ(w)) && (() => { const g = parseGrade(i.title); return g.grader === "PSA" && g.grade === 10; })()).map((i) => i.price).sort((a, b) => a - b);
         if (p10.length >= 3) { const mid = p10[Math.floor(p10.length / 2)], r = mid / nm; st.gr = Math.round(r * 10) / 10;

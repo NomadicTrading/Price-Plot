@@ -10,7 +10,7 @@
   const $id = (id) => document.getElementById(id);
   const money = (v) => "$" + Number(v).toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(+v) ? 0 : 2, maximumFractionDigits: 2 });
   const CONDS = [["Near Mint", "NM"], ["Lightly Played", "LP"], ["Moderately Played", "MP"], ["Heavily Played", "HP"], ["Damaged", "DMG"]];
-  const AB = Object.fromEntries(CONDS);
+  const AB = { ...Object.fromEntries(CONDS), Sealed: "Sealed" };
   const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Chicago"; } catch { return "America/Chicago"; } };
   const toastA = (m) => (window.ppPf ? window.ppPf.toast(m) : alert(m));
 
@@ -119,14 +119,14 @@
     NA.mBusy = false; if (view === "new") paint();
   }
   function newHTML() {
-    const c = NA.card, m = NA.mkt, n = ["cross", "move", "under", "sold", "supply", "grade"].filter((k) => NA[k].on).length;
+    const c = NA.card, m = NA.mkt; if (c.cond === "Sealed") NA.grade.on = false; const n = ["cross", "move", "under", "sold", "supply", "grade"].filter((k) => NA[k].on).length;
     const box = (k, inner) => `<div class="al-op${NA[k].on ? " on" : ""}"><input type="checkbox" id="na-${k}" data-on="${k}" ${NA[k].on ? "checked" : ""}><div>${inner}</div></div>`;
     const num = (k, f, v, w, pre, post, step) => `<span class="al-in">${pre || ""}<input type="number" inputmode="decimal" min="0" step="${step || "any"}" data-num="${k}.${f}" value="${e(v)}" aria-label="${e(k + " " + f)}" style="width:${w}px">${post || ""}</span>`;
     const tg = (f, l) => `<button type="button" class="al-tg" data-tg="${f}" aria-pressed="${!!NA.move[f]}">${NA.move[f] ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>' : ""}${l}</button>`;
     const at = m > 0 && NA.under.pct > 0 ? money(Math.round(m * NA.under.pct) / 100) : "";
     return `<div class="al-hd"><h2>${NA.wid ? "Edit alerts" : "New alert"}</h2><button type="button" class="pill" style="min-height:40px;font-weight:700" data-go="${NA.from || "close"}">Cancel</button></div>
       <div class="al-card">${c.img ? `<img src="${e(c.img)}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="al-ph" aria-hidden="true"></span>`}<div style="min-width:0"><div class="al-cn">${e(c.name)}</div><div class="al-cs">${e([c.set, c.num, c.print].filter(Boolean).join(" · "))}</div>
-        <div class="al-cr"><label class="vh" for="na-cond">Condition</label><select id="na-cond" data-cond="1">${CONDS.map(([v, a]) => `<option value="${v}"${v === c.cond ? " selected" : ""}>${a}</option>`).join("")}</select><span>TCGplayer <b>${NA.mBusy ? "…" : m > 0 ? money(m) : "no price"}</b></span></div></div></div>
+        <div class="al-cr">${c.cond === "Sealed" ? `<b>Sealed</b>` : `<label class="vh" for="na-cond">Condition</label><select id="na-cond" data-cond="1">${CONDS.map(([v, a]) => `<option value="${v}"${v === c.cond ? " selected" : ""}>${a}</option>`).join("")}</select>`}<span>TCGplayer <b>${NA.mBusy ? "…" : m > 0 ? money(m) : "no price"}</b></span></div></div></div>
       ${c.graded ? `<p class="al-note">Alerts follow TCGplayer's raw card prices, so this graded card is watched at the condition picked here.</p>` : ""}
       ${c.tcg ? "" : `<p class="al-note">This card isn't matched to a TCGplayer product, so price alerts can't follow it. Open it on the TCGplayer tab and set the alert there.</p>`}
       <div class="al-lbl">Tell me when</div>
@@ -135,7 +135,7 @@
       ${box("under", `<div class="al-row"><label for="na-under"><b>Listed under market</b></label>${num("under", "pct", NA.under.pct, 30, "", "%")}${at ? `<span class="al-eq">= <b>${at}</b></span>` : ""}</div><div class="al-d">A new eBay listing at or below this % of TCGplayer market. eBay is checked once a day.</div>`)}
       ${box("sold", `<label for="na-sold"><b>A new sale comes in</b></label><div class="al-d">Every new TCGplayer sale at this condition. Best for rare cards with few sales.</div>`)}
       ${box("supply", `<div class="al-row"><label for="na-supply"><b>Supply dries up</b></label>${num("supply", "pct", NA.supply.pct, 30, "", "%")}</div><div class="al-d">TCGplayer listings at this condition drop by this much or more in a week</div>`)}
-      ${box("grade", `<div class="al-row"><label for="na-grade"><b>Worth grading</b></label>${num("grade", "x", NA.grade.x, 30, "", "×")}</div><div class="al-d">PSA 10 copies sell for this many times raw NM or more</div>`)}
+      ${c.cond === "Sealed" ? "" : box("grade", `<div class="al-row"><label for="na-grade"><b>Worth grading</b></label>${num("grade", "x", NA.grade.x, 30, "", "×")}</div><div class="al-d">PSA 10 copies sell for this many times raw NM or more</div>`)}
       <button type="button" class="al-save" data-save="1" ${!n || !c.tcg ? "disabled" : ""}>${NA.wid ? (n ? "Save changes" : "Pick at least one") : n ? `Save ${n} alert${n === 1 ? "" : "s"}` : "Pick at least one"}</button>
       ${NA.wid ? `<button type="button" class="al-del" data-unwatch="${NA.wid}">Stop watching this card</button>` : `<p class="al-foot" style="text-align:center">Set alerts from any card: the TCGplayer tab or a portfolio card.</p>`}`;
   }
@@ -248,7 +248,7 @@
     if (N.under.on && !(+N.under.pct > 0)) return toastA("Type the % of market for listings");
     const w = { id: N.wid || undefined, name: c.name, set: c.set, num: c.num, tcg: c.tcg, cond: c.cond, print: c.print, jp: !!c.jp, img: c.img,
       cross: { on: N.cross.on, px: +N.cross.px }, move: { on: N.move.on, up: N.move.up, down: N.move.down, pct: +N.move.pct, base: N.mkt || undefined },
-      under: { on: N.under.on, pct: +N.under.pct }, sold: { on: N.sold.on }, supply: { on: N.supply.on, pct: +N.supply.pct }, grade: { on: N.grade.on, x: +N.grade.x } };
+      under: { on: N.under.on, pct: +N.under.pct }, sold: { on: N.sold.on }, supply: { on: N.supply.on, pct: +N.supply.pct }, grade: { on: N.grade.on && c.cond !== "Sealed", x: +N.grade.x } };
     const b = $id("alov") && $id("alov").querySelector("[data-save]"); if (b) { b.disabled = true; b.textContent = "Saving…"; }
     try {
       await put({ watch: w });
@@ -263,10 +263,10 @@
   // a card not matched to TCGplayer yet (often graded or imported ones) is looked up first, like the trade analyzer does
   async function fromPortfolio(id) {
     if (!window.ppPf) return null; const x = window.ppPf.items().find((y) => y.id === id); if (!x) return null;
-    const graded = !!x.grade && !/^ungraded$/i.test(x.grade);
+    const graded = !!x.grade && !/^ungraded$/i.test(x.grade), sealed = window.ppPf.isSealed(x);
     let tcg = x.tcgId ? String(x.tcgId) : "", img = x.img || "";
     if (!tcg) { try { const r = await fetch("/api/cardimg?" + new URLSearchParams({ name: x.name, set: x.set || "", num: x.num || "", cat: x.cat || "Pokemon" })), j = await r.json(); if (j && j.tcgId) { tcg = String(j.tcgId); img = img || j.img || ""; } } catch {} }
-    return { name: x.name, set: x.set || "", num: x.num || "", tcg, cond: graded ? "Near Mint" : CONDS.some(([v]) => v === x.cond) ? x.cond : "Near Mint", print: x.var || "", jp: /japan/i.test(x.set || ""), img, graded };
+    return { name: x.name, set: x.set || "", num: x.num || "", tcg, cond: sealed ? "Sealed" : graded ? "Near Mint" : CONDS.some(([v]) => v === x.cond) ? x.cond : "Near Mint", sealed, print: x.var || "", jp: /japan/i.test(x.set || ""), img, graded };
   }
   window.ppAlertNew = async (card) => {
     if (ME && !D) { try { D = await api("GET", ""); } catch {} }
