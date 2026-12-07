@@ -1264,7 +1264,8 @@ function isSealed(x) {
 }
 function store() { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { status("Couldn't save on this device: storage is full."); } }
 function hist() { try { const h = JSON.parse(localStorage.getItem(HKEY) || "{}"); return h && typeof h === "object" ? h : {}; } catch { return {}; } }
-function snap(date) { const h = hist(); h[date || today()] = Math.round(totals(owned(P.items)).value * 100) / 100; try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch {} }
+// each day: the total, what you'd paid in (cards with a cost) and the raw / graded / sealed split, for the value chart
+function snap(date) { const h = hist(), o = owned(P.items), T = totals(o), sp = pcSplit(o), r2 = (v) => Math.round(v * 100) / 100; h[date || today()] = { v: r2(T.value), c: r2(T.cost), r: r2(sp.r), g: r2(sp.g), s: r2(sp.s) }; try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch {} }
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const num = (v) => { if (v == null || v === "") return null; if (typeof v === "number") return isFinite(v) ? v : null; const n = parseFloat(String(v).replace(/[$,\s]/g, "")); return isFinite(n) ? n : null; };
@@ -1538,17 +1539,122 @@ function filtered() {
     addedold: (a, b) => String(a.added || "9999").localeCompare(String(b.added || "9999")) };
   return a.slice().sort(S[sortBy] || S.value);
 }
-function chart() {
-  const h = Object.entries(hist()).sort((a, b) => a[0].localeCompare(b[0]));
-  if (h.length < 2) return `<div class="sm">Value history starts now. Each time you import fresh prices (or edit a card), today's total is added here as a point.</div>`;
-  const W = 640, H = 150, m = { l: 8, r: 8, t: 12, b: 22 }, xs = h.map(([d]) => Date.parse(d)), ys = h.map(([, v]) => v);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * 0.15 || hi * 0.05 || 1;
-  const X = (t) => m.l + ((t - x0) / (x1 - x0 || 1)) * (W - m.l - m.r), Y = (v) => m.t + (1 - (v - (lo - pad)) / (hi - lo + 2 * pad)) * (H - m.t - m.b);
-  const pts = h.map(([d, v]) => [X(Date.parse(d)), Y(v)]), up = ys[ys.length - 1] >= ys[0];
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Portfolio value over time"><path d="M${pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join("L")}" fill="none" stroke="var(${up ? "--up" : "--dn"})" stroke-width="2.5" stroke-linejoin="round"/>
-  ${pts.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5" fill="var(${up ? "--up" : "--dn"})"><title>${h[i][0]}: ${money(h[i][1])}</title></circle>`).join("")}
-  <text x="${m.l}" y="${H - 6}" font-size="11" fill="var(--mut)">${h[0][0]}</text><text x="${W - m.r}" y="${H - 6}" font-size="11" fill="var(--mut)" text-anchor="end">${h[h.length - 1][0]}</text></svg>`;
+/* The portfolio value chart. Three looks, picked with the buttons above it and remembered on this phone:
+   Value (the default: a stock-style line you can drag across), vs Paid (market value against what you paid in,
+   with trades and imports marked) and Breakdown (raw cards, graded cards and sealed products stacked).
+   Each day keeps its total, what you'd paid and the raw/graded/sealed split (days saved before the split
+   existed have the total only; what you'd paid then is rebuilt from each card's cost and the day it was added). */
+const PC_KEY = "pp_pfchart";
+let PC = (() => { try { return { mode: "line", range: "all", only: "", ...JSON.parse(localStorage.getItem(PC_KEY) || "{}") }; } catch { return { mode: "line", range: "all", only: "" }; } })();
+const pcSave = () => { try { localStorage.setItem(PC_KEY, JSON.stringify({ mode: PC.mode, range: PC.range })); } catch {} };
+const PC_R = [["1w", "1W", 7], ["1m", "1M", 30], ["3m", "3M", 91], ["6m", "6M", 182], ["1y", "1Y", 365], ["all", "All", 0]];
+const PC_COL = { r: "#F59E0B", g: "#5aa9e6", s: "#9b8afb" }, PC_NAME = { r: "Raw", g: "Graded", s: "Sealed" };
+let pcNow = null; // what the drag readout needs: the points on screen and how to place them
+function pcSplit(items) { const o = { r: 0, g: 0, s: 0 }; for (const x of items) { const v = unit(x) * x.qty; if (isSealed(x)) o.s += v; else if (isGraded(x)) o.g += v; else o.r += v; } return o; }
+function pcRows() {
+  return Object.entries(hist()).sort((a, b) => a[0].localeCompare(b[0])).map(([d, x]) => (typeof x === "number" ? { d, v: x } : { d, ...x }))
+    .map((r) => ({ ...r, t: Date.parse(r.d + "T12:00:00") })).filter((r) => r.v >= 0 && !isNaN(r.t));
 }
+// what you'd paid in on a day, for days saved before that was kept: cards you still own, by the day they were added
+function pcPaidThen(d) { let c = 0; for (const x of owned(P.items)) if (x.cost > 0 && (!x.added || x.added <= d)) c += x.cost * x.qty; return Math.round(c * 100) / 100; }
+const pcD = (t, y) => new Date(t).toLocaleDateString(undefined, y ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" });
+const pcK = (v) => (Math.abs(v) >= 1e4 ? "$" + (v / 1e3).toFixed(0) + "k" : Math.abs(v) >= 1e3 ? "$" + (v / 1e3).toFixed(1).replace(/\.0$/, "") + "k" : "$" + Math.round(v));
+function pcStep(span) { const raw = span / 4, p = Math.pow(10, Math.floor(Math.log10(raw || 1))), n = raw / p; return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * p; }
+function chart() {
+  const all = pcRows();
+  if (all.length < 2) return `<div class="sm">Value history starts now. Each time you import fresh prices (or edit a card), today's total is added here as a point.</div>`;
+  const R = PC_R.find((r) => r[0] === PC.range) || PC_R[5], from = R[2] ? Date.now() - R[2] * 864e5 : 0;
+  let rows = all.filter((r) => r.t >= from); const before = all.filter((r) => r.t < from).pop();
+  if (before) rows = [{ ...before, t: from, d: new Date(from).toISOString().slice(0, 10), carried: true }, ...rows];
+  if (rows.length < 2) rows = all.slice(-2);
+  const W = 360, H = 200, m = { l: 4, r: 42, t: 12, b: 22 }, t0 = rows[0].t, t1 = rows[rows.length - 1].t;
+  const X = (t) => m.l + ((t - t0) / (t1 - t0 || 1)) * (W - m.l - m.r);
+  const mode = PC.mode, first = rows[0].v, last = rows[rows.length - 1].v, ch = last - first, up = ch >= 0, col = `var(${up ? "--up" : "--dn"})`;
+  const since = R[2] ? { "1w": "past week", "1m": "past month", "3m": "past 3 months", "6m": "past 6 months", "1y": "past year" }[R[0]] : "since " + pcD(t0, true);
+  const paid = rows.map((r) => (r.c != null ? r.c : pcPaidThen(r.d)));
+  let ys = rows.map((r) => r.v); if (mode === "paid") ys = ys.concat(paid);
+  let lo = Math.min(...ys), hi = Math.max(...ys); if (mode === "split") lo = 0;
+  const pad = (hi - lo) * 0.12 || hi * 0.05 || 1; if (mode !== "split") lo = Math.max(0, lo - pad); hi += pad;
+  const Y = (v) => m.t + (1 - (v - lo) / (hi - lo || 1)) * (H - m.t - m.b);
+  const line = (vals) => "M" + rows.map((r, i) => `${X(r.t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("L");
+  const back = (vals) => rows.map((r, i) => [r, i]).reverse().map(([r, i]) => `L${X(r.t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("");
+  const step = pcStep(hi - lo); let grid = "";
+  for (let g = Math.ceil(lo / step) * step; g <= hi; g += step) { const y = Y(g); grid += `<line x1="${m.l}" x2="${W - m.r + 4}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="pc-g"/><text x="${W - m.r + 8}" y="${(y + 4).toFixed(1)}" class="pc-t">${pcK(g)}</text>`; }
+  const xl = [[t0, "start"], [(t0 + t1) / 2, "middle"], [t1, "end"]].map(([t, a]) => `<text x="${X(t).toFixed(1)}" y="${H - 6}" text-anchor="${a}" class="pc-t">${pcD(t)}</text>`).join("");
+  const seg = `<div class="seg pc-mode" role="group" aria-label="Chart type">${[["line", "Value"], ["paid", "vs Paid"], ["split", "Breakdown"]].map(([k, l]) => `<button type="button" data-pcm="${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>`;
+  const pills = `<div class="seg pc-rng" role="group" aria-label="Time range">${PC_R.map(([k, l]) => `<button type="button" data-pcr="${k}" aria-pressed="${R[0] === k}">${l}</button>`).join("")}</div>`;
+  const chg = (a, b) => `${a >= 0 ? "▲ +" : "▼ −"}${money(Math.abs(a))}${b ? ` (${a >= 0 ? "+" : "−"}${Math.abs((a / b) * 100).toFixed(1)}%)` : ""}`;
+  let top = "", body = "", below = "";
+  pcNow = { rows, X, Y, W, H, m, mode, paid };
+  if (mode === "line") {
+    top = `<div class="pc-ch" style="color:${col}">${chg(ch, first)} <span class="mu">${since}</span></div>`;
+    body = `<defs><linearGradient id="pcga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:${col};stop-opacity:.32"/><stop offset="1" style="stop-color:${col};stop-opacity:0"/></linearGradient></defs>${grid}
+      <line x1="${m.l}" x2="${W - m.r}" y1="${Y(first).toFixed(1)}" y2="${Y(first).toFixed(1)}" class="pc-base"/>
+      <path d="${line(ys)}L${X(t1).toFixed(1)},${H - m.b}L${X(t0).toFixed(1)},${H - m.b}Z" fill="url(#pcga)"/>
+      <path d="${line(ys)}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${X(t1).toFixed(1)}" cy="${Y(last).toFixed(1)}" r="4" fill="${col}"/>`;
+    const vs = rows.map((r) => r.v); let rise = null; for (let i = 1; i < rows.length; i++) { const d = rows[i].v - rows[i - 1].v; if (rise == null || d > rise.d) rise = { d, t: rows[i].t }; }
+    below = `<div class="pc-stats"><div><span>High</span><b>${money(Math.max(...vs))}</b></div><div><span>Low</span><b>${money(Math.min(...vs))}</b></div><div><span>Biggest rise</span><b style="color:var(--up)">${rise && rise.d > 0 ? "+" + money(rise.d) : "—"}</b>${rise && rise.d > 0 ? `<small class="mu">${pcD(rise.t)}</small>` : ""}</div></div>
+      <p class="pc-n mu">Drag across the chart to see any day. The dotted line is where the range started.</p>`;
+  } else if (mode === "paid") {
+    const lp = paid[paid.length - 1], g = last - lp, gc = `var(${g >= 0 ? "--up" : "--dn"})`;
+    const evs = [];
+    for (const r of TH) if (r.st !== "rev" && r.at >= t0 - 864e5 && r.at <= t1 + 864e5) { const nin = (r.get || []).reduce((a, c) => a + trQ(c), 0), nout = (r.give || []).reduce((a, c) => a + trQ(c), 0), cash = (+r.cashOut || 0) - (+r.cashIn || 0);
+      evs.push({ t: Math.min(t1, Math.max(t0, r.at)), at: r.at, k: "Trade", what: [nin ? nin + " card" + (nin === 1 ? "" : "s") + " in" : "", nout ? nout + " out" : "", cash ? (cash > 0 ? money(cash) + " paid" : money(-cash) + " received") : ""].filter(Boolean).join(" · ") }); }
+    if (P.asOf) { const t = Date.parse(P.asOf + "T12:00:00"); if (t >= t0 && t <= t1) evs.push({ t, at: t, k: "Import", what: P.source ? "From " + P.source : "Collectr import" }); }
+    evs.sort((a, b) => b.at - a.at); pcNow.evs = evs;
+    top = `<div class="pc-ch" style="color:${gc}">${g >= 0 ? "▲ +" : "▼ −"}${money(Math.abs(g))} ${g >= 0 ? "gain" : "loss"} <span class="mu">on ${money(lp)} paid${lp > 0 ? ` (${g >= 0 ? "+" : "−"}${Math.abs((g / lp) * 100).toFixed(1)}%)` : ""}</span></div>
+      <div class="pc-lg"><span><i style="background:var(--up)"></i>Market value</span><span><i class="dash"></i>Paid</span><span><i style="background:var(--up);opacity:.3;height:10px;width:10px"></i>Gain</span></div>`;
+    body = `${grid}<path d="${line(rows.map((r) => r.v))}${back(paid)}Z" fill="${gc}" fill-opacity=".16"/>
+      <path d="${line(paid)}" fill="none" stroke="#F7B84B" stroke-width="2" stroke-dasharray="5 4"/>
+      <path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--up)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      ${evs.map((e, i) => `<path d="M${(X(e.t) - 6).toFixed(1)},${H - m.b + 3}L${(X(e.t) + 6).toFixed(1)},${H - m.b + 3}L${X(e.t).toFixed(1)},${H - m.b - 7}Z" fill="#F59E0B" class="pc-ev" data-pce="${i}"><title>${e.k} · ${pcD(e.at)}</title></path>`).join("")}`;
+    below = evs.length ? `<div class="pc-evs">${evs.slice(0, 4).map((e, i) => `<button type="button" data-pce="${i}"><span><b style="color:#F59E0B">▲</b> ${e.k} · ${pcD(e.at)}</span><span class="mu">${esc(e.what)}</span></button>`).join("")}</div><p class="pc-n mu">Tap a marker to find the trade or import that moved your total.</p>`
+      : `<p class="pc-n mu">Trades and imports show up as markers on the timeline.</p>`;
+  } else {
+    const now = pcSplit(owned(P.items)), sp = rows.filter((r) => r.r != null), on = (k) => !PC.only || PC.only === k;
+    // the shaded layers cover only the days that have the split saved
+    const pl = (list, vals) => "M" + list.map((r, i) => `${X(r.t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("L");
+    const pb = (list, vals) => list.map((r, i) => [r, i]).reverse().map(([r, i]) => `L${X(r.t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("");
+    const st = { r: sp.map((r) => r.r), g: sp.map((r) => r.r + r.g), s: sp.map((r) => r.r + r.g + r.s) };
+    const z = (list) => `L${X(list[list.length - 1].t).toFixed(1)},${Y(0).toFixed(1)}L${X(list[0].t).toFixed(1)},${Y(0).toFixed(1)}Z`;
+    const fromS = sp[0];
+    top = `<div class="pc-ch" style="color:${col}">${chg(ch, first)} <span class="mu">${since}</span></div>`;
+    let bands = "";
+    if (sp.length >= 2) {
+      if (PC.only) bands = `<path d="${pl(sp, sp.map((r) => r[PC.only]))}${z(sp)}" fill="${PC_COL[PC.only]}" fill-opacity=".85"/>`;
+      else bands = `<path d="${pl(sp, st.r)}${z(sp)}" fill="${PC_COL.r}" fill-opacity=".85"/><path d="${pl(sp, st.g)}${pb(sp, st.r)}Z" fill="${PC_COL.g}" fill-opacity=".85"/><path d="${pl(sp, st.s)}${pb(sp, st.g)}Z" fill="${PC_COL.s}" fill-opacity=".85"/>`;
+    }
+    body = `${grid}${bands}${PC.only && sp.length >= 2 ? "" : `<path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--fg)" stroke-width="1.6" stroke-linejoin="round"/>`}`;
+    below = `<div class="pc-chips">${["r", "g", "s"].map((k) => { const a = fromS && fromS[k] > 0 ? ((now[k] - fromS[k]) / fromS[k]) * 100 : null;
+      return `<button type="button" data-pcs="${k}" aria-pressed="${PC.only === k}" class="${on(k) ? "" : "off"}"><span><i style="background:${PC_COL[k]}"></i>${PC_NAME[k]}</span><b>${money(now[k])}</b>${a != null ? `<small style="color:var(${a >= 0 ? "--up" : "--dn"})">${a >= 0 ? "+" : "−"}${Math.abs(a).toFixed(1)}%</small>` : ""}</button>`; }).join("")}</div>
+      <p class="pc-n mu">${sp.length >= 2 ? "Tap Raw, Graded or Sealed to show just that part. " : ""}${sp.length < rows.length ? "The split starts from " + (sp.length ? pcD(sp[0].t) : "today") + "; earlier days show the total only." : ""}</p>`;
+  }
+  return `${seg}${top}<div class="pc-w"><svg class="pc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Portfolio value ${since}: ${money(first)} to ${money(last)}">${body}${xl}
+    <g class="pc-hov" style="display:none"><line class="pc-x" y1="${m.t}" y2="${H - m.b}"/><circle class="pc-dot" r="5"/></g></svg><div class="pc-tip" hidden></div></div>${pills}${below}`;
+}
+// dragging across the chart: the day under your finger
+function pcHover(svg, cx) {
+  const N = pcNow; if (!N) return; const box = svg.getBoundingClientRect(), x = ((cx - box.left) / box.width) * N.W;
+  let best = 0; for (let i = 1; i < N.rows.length; i++) if (Math.abs(N.X(N.rows[i].t) - x) < Math.abs(N.X(N.rows[best].t) - x)) best = i;
+  const r = N.rows[best], px = N.X(r.t), py = N.Y(r.v), g = svg.querySelector(".pc-hov"), tip = svg.parentNode.querySelector(".pc-tip");
+  g.style.display = ""; const ln = g.querySelector(".pc-x"); ln.setAttribute("x1", px); ln.setAttribute("x2", px); const d = g.querySelector(".pc-dot"); d.setAttribute("cx", px); d.setAttribute("cy", py);
+  const extra = N.mode === "paid" ? ` · paid ${money(N.paid[best])}` : N.mode === "split" && r.r != null ? ` · raw ${pcK(r.r)} · graded ${pcK(r.g)} · sealed ${pcK(r.s)}` : "";
+  tip.hidden = false; tip.innerHTML = `<b>${money(r.v)}</b> <span class="mu">${pcD(r.t, true)}${r.carried ? " (last saved before)" : ""}${extra}</span>`;
+  const left = Math.max(0, Math.min(box.width - tip.offsetWidth, (px / N.W) * box.width - tip.offsetWidth / 2)); tip.style.left = left + "px";
+}
+function pcHide(w) { const g = w && w.querySelector(".pc-hov"), tip = w && w.querySelector(".pc-tip"); if (g) g.style.display = "none"; if (tip) tip.hidden = true; }
+document.addEventListener("pointermove", (e) => { const s = e.target.closest && e.target.closest(".pc-svg"); if (s) pcHover(s, e.clientX); });
+document.addEventListener("pointerdown", (e) => { const s = e.target.closest && e.target.closest(".pc-svg"); if (s && !e.target.closest(".pc-ev")) pcHover(s, e.clientX); });
+document.addEventListener("pointerout", (e) => { const s = e.target.closest && e.target.closest(".pc-w"); if (s && !s.contains(e.relatedTarget)) pcHide(s); });
+document.addEventListener("click", (e) => {
+  const t = e.target.closest && e.target.closest("[data-pcm],[data-pcr],[data-pcs],[data-pce]"); if (!t) return;
+  if (t.dataset.pcm) { PC.mode = t.dataset.pcm; PC.only = ""; pcSave(); }
+  else if (t.dataset.pcr) { PC.range = t.dataset.pcr; pcSave(); }
+  else if (t.dataset.pcs) PC.only = PC.only === t.dataset.pcs ? "" : t.dataset.pcs;
+  else if (t.dataset.pce != null && pcNow && pcNow.evs) { const ev = pcNow.evs[+t.dataset.pce]; if (ev) toast(`${ev.k} · ${pcD(ev.at, true)}${ev.what ? ": " + ev.what : ""}`); return; }
+  const box = document.querySelector(".pch"); if (box) box.innerHTML = chart();
+});
 function rowHTML(x) {
   const g = isGraded(x), line = view === "watch" ? unit(x) : unit(x) * x.qty, gain = x.cost > 0 && x.qty ? (unit(x) - x.cost) * x.qty : null;
   const meta = [x.set, x.num, x.var && x.var !== "Normal" ? x.var : "", x.cat && x.cat !== "Pokemon" ? x.cat : ""].filter(Boolean).map(esc).join(" · ");
