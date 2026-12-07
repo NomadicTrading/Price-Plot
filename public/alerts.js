@@ -132,7 +132,7 @@
       <div class="al-lbl">Tell me when</div>
       ${box("cross", `<div class="al-row"><label for="na-cross"><b>Price crosses</b></label>${num("cross", "px", NA.cross.px, 70, "$")}</div>`)}
       ${box("move", `<div class="al-row"><label for="na-move"><b>Price moves</b></label>${tg("up", "Up")}${tg("down", "Down")}${num("move", "pct", NA.move.pct, 30, "", "%")}</div>`)}
-      ${box("under", `<div class="al-row"><label for="na-under"><b>Listed under market</b></label>${num("under", "pct", NA.under.pct, 30, "", "%")}${at ? `<span class="al-eq">= <b>${at}</b></span>` : ""}</div><div class="al-d">A new eBay listing at or below this % of TCGplayer market</div>`)}
+      ${box("under", `<div class="al-row"><label for="na-under"><b>Listed under market</b></label>${num("under", "pct", NA.under.pct, 30, "", "%")}${at ? `<span class="al-eq">= <b>${at}</b></span>` : ""}</div><div class="al-d">A new eBay listing at or below this % of TCGplayer market. eBay is checked once a day.</div>`)}
       ${box("sold", `<label for="na-sold"><b>A new sale comes in</b></label><div class="al-d">Every new TCGplayer sale at this condition. Best for rare cards with few sales.</div>`)}
       ${box("supply", `<div class="al-row"><label for="na-supply"><b>Supply dries up</b></label>${num("supply", "pct", NA.supply.pct, 30, "", "%")}</div><div class="al-d">TCGplayer listings at this condition drop by this much or more in a week</div>`)}
       ${box("grade", `<div class="al-row"><label for="na-grade"><b>Worth grading</b></label>${num("grade", "x", NA.grade.x, 30, "", "×")}</div><div class="al-d">PSA 10 copies sell for this many times raw NM or more</div>`)}
@@ -141,10 +141,10 @@
   }
   const tagsOf = (w) => [w.cross && `Crosses ${money(w.cross.px)}`, w.move && `Moves ${w.move.up && w.move.down ? "±" : w.move.up ? "up " : "down "}${w.move.pct}%`, w.under && `Listed ≤${w.under.pct}%`, w.sold && "New sales", w.supply && `Supply drops ${w.supply.pct}%`, w.grade && `Worth grading ${w.grade.x}×`].filter(Boolean);
   function watchingHTML() {
-    const W = D ? D.watches : [], S = D ? D.searches : [], ev = D ? (D.every === 60 ? "every hour" : `every ${D.every} minutes`) : "";
+    const W = D ? D.watches : [], S = D ? D.searches : [], ev = D ? `TCGplayer ${D.every === 60 ? "every hour" : `every ${D.every} minutes`}, eBay once a day` : "";
     const hitL = { cross: "Hit target", move: "Moved", sold: "New sale", supply: "Supply dropped", grade: "Worth grading" };
     return `<div class="al-hd">${backBtn("inbox", "Back to alerts")}<h2 style="flex:1">Watching</h2>${closeBtn}</div>
-      ${D ? `<div class="al-info">${W.length} card${W.length === 1 ? "" : "s"} and ${S.length} saved search${S.length === 1 ? "" : "es"} · checked ${ev} · <b>${D.ebayToday} of ${D.ebayDay.toLocaleString()}</b> eBay checks used today</div>` : ""}
+      ${D ? `<div class="al-info">${W.length} card${W.length === 1 ? "" : "s"} and ${S.length} saved search${S.length === 1 ? "" : "es"} · checked: ${ev} · <b>${D.ebayToday} of ${D.ebayDay.toLocaleString()}</b> eBay checks used today</div>` : ""}
       <div class="al-day">Cards</div>
       ${W.map((w) => `<div class="al-w">${w.img ? `<img src="${e(w.img)}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="al-ph sm" aria-hidden="true"></span>`}<div style="min-width:0"><div class="al-cn">${e(w.name)}</div><div class="al-cs">${e(AB[w.cond] || w.cond)}${w.print ? " · " + e(w.print) : ""}${w.now ? " · " + money(w.now) : ""}</div>
         <div class="al-tags">${w.hit ? `<i class="hit">${e(hitL[w.hit] || "Alerted")}</i>` : ""}${tagsOf(w).map((t) => `<i>${e(t)}</i>`).join("")}</div></div><button type="button" class="pill" data-edit="${w.id}">Edit</button></div>`).join("") || `<p class="al-empty" style="padding:12px 0">No cards yet. Tap Set alert on a card in the TCGplayer tab or your portfolio.</p>`}
@@ -166,7 +166,7 @@
       <h3 class="al-day">How you get them</h3>${pushRow}
       ${D.emailOn ? `<div class="al-sw"><span><b>Email</b><span><input id="al-email" type="email" value="${e(D.email)}" placeholder="you@email.com" autocomplete="email"></span></span><select data-emode="1" aria-label="Which alerts to email">${[["off", "Off"], ["digest", "Digest only"], ["all", "Every alert"]].map(([v, l]) => `<option value="${v}"${D.emailMode === v ? " selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
       <div class="al-sw"><span><span>Every alert is also kept in the Alerts inbox for 30 days.</span></span></div>
-      <h3 class="al-day">Buying</h3>${sw("under", "Underpriced listings", "New eBay listings under the % you set per card")}${sw("search", "Saved searches", "New eBay listings that match")}${sw("sold", "New sold comps", "A new sale on a card you watch")}
+      <h3 class="al-day">Buying</h3>${sw("under", "Underpriced listings", "New eBay listings under the % you set per card, checked once a day")}${sw("search", "Saved searches", "New eBay listings that match, checked once a day")}${sw("sold", "New sold comps", "A new sale on a card you watch")}
       <h3 class="al-day">Market</h3>${sw("move", "Price targets and % moves", "Up, down or both, from the price when you set it")}${sw("supply", "Supply drying up", "TCGplayer listings drop by the % you set, in a week")}${sw("grade", "Grading spread", "PSA 10 at the multiple you set over raw NM")}
       <h3 class="al-day">Your portfolio</h3>
       <div class="al-sw col"><b>Value digest</b><div class="seg al-seg" role="group" aria-label="Digest">${[["daily", "Daily"], ["weekly", "Weekly"], ["off", "Off"]].map(([v, l]) => `<button type="button" data-dig="${v}" aria-pressed="${S.digest === v}">${l}</button>`).join("")}</div>

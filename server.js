@@ -1697,12 +1697,14 @@ async function shareNotify(x, to, m) {
    settings and inbox are kept under al:<id>, and every phone's id is listed in "aldevs" so the checker can find it.
    The checker runs every 5 minutes while the server is awake, and /api/alerts/tick runs it from outside (a free
    scheduler such as cron-job.org, every 15 minutes, keeps Render awake so alerts are checked overnight too).
-   Each phone's cards are checked once an hour (ALERTS_EVERY_MINUTES), the same for everyone.
+   TCGplayer checks run once an hour (ALERTS_EVERY_MINUTES), the same for everyone. eBay searches are the scarcest
+   thing the app has, so everything that uses one (underpriced listings, saved searches, PSA 10 prices) runs once a
+   day per card or search, plus once right when the alert is saved.
    Checks: price crosses a target (either way), price moves up/down by a % from the price when the alert was set,
    a new eBay listing under a % of TCGplayer market, a new TCGplayer sale, active TCGplayer listings dropping (once a
    day), PSA 10 vs raw NM (once a day, from eBay PSA 10 listings), saved eBay searches, a portfolio value digest and a
    weekly reminder about cards whose price you set yourself. */
-const AL_EBAY_DAY = Number(process.env.ALERTS_EBAY_DAILY) || 2000; // eBay calls alerts may use a day (eBay allows 5,000 in all)
+const AL_EBAY_DAY = Number(process.env.ALERTS_EBAY_DAILY) || 500; const AL_EBAY_EVERY = 23 * 3600e3; // eBay calls alerts may use a day (eBay allows 5,000 in all)
 const AL_EVERY = Math.max(15, Number(process.env.ALERTS_EVERY_MINUTES) || 60); // how often watched cards are checked
 const AL_KEEP = 30 * 864e5, AL_INBOX = 200, AL_WATCH = 100, AL_SEARCH = 25;
 const alMem = new Map(); let alDevsMem = [];
@@ -1748,7 +1750,7 @@ function alWatch(w, old) {
   return o.name && (o.cross || o.move || o.under || o.sold || o.supply || o.grade) ? o : null;
 }
 function alSearchIn(s, old) { s = s && typeof s === "object" ? s : {}; old = old || {}; const q = str(s.q, 120); if (!q) return null;
-  return { id: old.id || crypto.randomBytes(5).toString("hex"), q, max: alNum(s.max, 0.01, 1e7) || 0, seen: old.q === q ? old.seen || null : null, made: old.made || Date.now() }; }
+  return { id: old.id || crypto.randomBytes(5).toString("hex"), q, max: alNum(s.max, 0.01, 1e7) || 0, seen: old.q === q ? old.seen || null : null, at: old.q === q ? old.at || 0 : 0, made: old.made || Date.now() }; }
 // the phone's portfolio for the digest and the reprice reminder: value, and when you last set the price of each card
 function alPf(p) {
   const cards = (Array.isArray(p && p.cards) ? p.cards : []).slice(0, 3000).map((c) => ({ k: str(c.k, 40), name: str(c.name, 80), tcg: /^\d{1,9}$/.test(String(c.tcg || "")) ? String(c.tcg) : "",
@@ -1756,7 +1758,7 @@ function alPf(p) {
   return { cards, at: Date.now() };
 }
 const alPublic = (x) => ({ id: x.id, set: x.set, tz: x.tz, email: x.email || "", emailMode: x.emailMode || "off", emailOn: MAIL_ON, push: (x.subs || []).length > 0, vapid: VAPID.pub,
-  watches: x.watches.map(({ st, ...w }) => ({ ...w, hit: st.hit || null, now: st.px ?? null })), searches: x.searches.map(({ seen, ...s }) => s), pfAt: x.pf ? x.pf.at : 0,
+  watches: x.watches.map(({ st, ...w }) => ({ ...w, hit: st.hit || null, now: st.px ?? null })), searches: x.searches.map(({ seen, at, ...s }) => s), pfAt: x.pf ? x.pf.at : 0,
   unread: x.inbox.filter((m) => !m.read).length, every: AL_EVERY, ebayToday: alEbay.day === new Date().toISOString().slice(0, 10) ? alEbay.n : 0, ebayDay: AL_EBAY_DAY, lastRun: x.lastRun || 0 });
 async function alMine(req, res) {
   seeHost(req);
@@ -1855,7 +1857,8 @@ async function alCheckWatch(x, w, first) {
   if (w.move && px && S.move) { if (!(w.move.base > 0)) w.move.base = px; else { const ch = (px - w.move.base) / w.move.base * 100;
     if ((w.move.up && ch >= w.move.pct) || (w.move.down && ch <= -w.move.pct)) { await alSend(x, { kind: "move", group: "market", title: `${w.name} ${ch > 0 ? "up" : "down"} ${Math.abs(ch).toFixed(1)}%`, body: `${alCardName(w)} went from ${money2(w.move.base)} to ${money2(px)} on TCGplayer.` }, w); w.move.base = px; st.hit = "move"; } } }
   // a new eBay listing at or under a % of TCGplayer market (raw, same condition or none given)
-  if (w.under && px && S.under && alEbayOk()) {
+  if (w.under && px && S.under && alEbayOk() && (first || now - (st.uAt || 0) > AL_EBAY_EVERY)) {
+    st.uAt = now;
     const lim = Math.round(px * w.under.pct) / 100, q = alQ(w), pq = parseQuery(q), seen = new Set(st.useen || []);
     const items = await alSearch(q, lim).catch((e) => (console.error("alerts eBay:", e.message), null));
     if (items) { const ab = COND_AB[w.cond];
@@ -1889,8 +1892,9 @@ async function alCheckWatch(x, w, first) {
           if (r >= w.grade.x && now - (st.grAt || 0) > 7 * 864e5) { st.grAt = now; await alSend(x, { kind: "grade", group: "market", title: `Worth grading: ${w.name}`, body: `PSA 10 copies are listed around ${money2(mid)} on eBay, ${r.toFixed(1)}× raw NM (${money2(nm)}).` }, w); st.hit = "grade"; } } } }
   }
 }
-async function alCheckSearch(x, s) {
-  if (!x.set.search || !alEbayOk()) return;
+async function alCheckSearch(x, s, first) {
+  if (!x.set.search || !alEbayOk() || (!first && Date.now() - (s.at || 0) < AL_EBAY_EVERY)) return;
+  s.at = Date.now();
   const items = await alSearch(s.q, s.max).catch(() => null); if (!items) return;
   const seen = new Set(s.seen || []), fresh = s.seen ? items.filter((i) => !seen.has(i.id)) : [];
   if (fresh.length) { const lo = Math.min(...fresh.map((i) => i.price));
@@ -1925,7 +1929,7 @@ async function alRun(id, force, only) {
     const x = await alGet(id); if (!x) return;
     if (only) {
       for (const w of x.watches.filter((y) => y.id === only)) { try { await alCheckWatch(x, w, true); } catch (e) { console.error("alert check:", w.name, e.message); } }
-      for (const s of x.searches.filter((y) => y.id === only)) { try { await alCheckSearch(x, s); } catch (e) { console.error("alert search:", s.q, e.message); } }
+      for (const s of x.searches.filter((y) => y.id === only)) { try { await alCheckSearch(x, s, true); } catch (e) { console.error("alert search:", s.q, e.message); } }
       return await alSave(x);
     }
     if (!force && Date.now() - (x.lastRun || 0) < AL_EVERY * 60e3 - 60e3) { await alPortfolio(x).then(() => alSave(x)); return; }
@@ -1941,7 +1945,7 @@ async function alSave(x) {
   const y = await alGet(x.id); if (!y) return;
   const byId = new Map(x.watches.map((w) => [w.id, w])), sById = new Map(x.searches.map((s) => [s.id, s]));
   for (const w of y.watches) { const n = byId.get(w.id); if (n && n.tcg === w.tcg && n.cond === w.cond && n.print === w.print) { w.st = n.st; if (w.cross && n.cross && w.cross.px === n.cross.px) w.cross.side = n.cross.side; if (w.move && n.move && w.move.pct === n.move.pct) w.move.base = n.move.base; } }
-  for (const s of y.searches) { const n = sById.get(s.id); if (n && n.q === s.q) s.seen = n.seen; }
+  for (const s of y.searches) { const n = sById.get(s.id); if (n && n.q === s.q) { s.seen = n.seen; s.at = n.at; } }
   const ids = new Set(y.inbox.map((m) => m.id)); y.inbox = [...x.inbox.filter((m) => !ids.has(m.id)), ...y.inbox].sort((a, b) => b.at - a.at).slice(0, AL_INBOX);
   y.subs = (y.subs || []).filter((s) => !(x._gone || []).includes(s.endpoint)); // drop phones the push service says are gone
   y.lastRun = Math.max(y.lastRun || 0, x.lastRun || 0); y.dg = x.dg || y.dg;
