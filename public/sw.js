@@ -1,5 +1,5 @@
-/* Price Plot's service worker: only shows notifications for shared-trade messages and opens the right page when
-   one is tapped. It doesn't cache anything, so the app and trade pages always load fresh. */
+/* Price Plot's service worker: only shows notifications (shared-trade messages and price alerts) and opens the right
+   page when one is tapped. It doesn't cache anything, so the app and trade pages always load fresh. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 // the red number on the Home Screen icon: one more for each message that arrives; the app sets the real count when it's opened
@@ -16,7 +16,7 @@ self.addEventListener("push", (e) => {
     // always shown: phones (iPhone especially) turn notifications off for sites that receive pushes and show nothing
     const url = new URL(d.url || "/", self.location.origin);
     if (d.tag !== "pp-test") await badgeAdd();
-    await self.registration.showNotification(d.title || "Price Plot", { body: d.body || "New message", tag: d.tag, renotify: true, icon: "/brand/icon-192.png", badge: "/brand/icon-192.png", data: { url: url.href } });
+    await self.registration.showNotification(d.title || "Price Plot", { body: d.body || "", tag: d.tag, renotify: true, icon: "/brand/icon-192.png", badge: "/brand/icon-192.png", data: { url: url.href } });
   })());
 });
 self.addEventListener("notificationclick", (e) => {

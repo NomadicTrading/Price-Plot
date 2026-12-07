@@ -1693,4 +1693,260 @@ async function shareNotify(x, to, m) {
   } catch (e) { console.error("notify failed:", e.message); }
 }
 
+/* Alerts. Each phone that sets alerts gets its own private key (like a shared trade link: no account). Its alerts,
+   settings and inbox are kept under al:<id>, and every phone's id is listed in "aldevs" so the checker can find it.
+   The checker runs every 5 minutes while the server is awake, and /api/alerts/tick runs it from outside (a free
+   scheduler such as cron-job.org, every 15 minutes, keeps Render awake so alerts are checked overnight too).
+   Each phone's cards are checked as often as its settings say (15 minutes, 1 hour or 4 hours).
+   Checks: price crosses a target (either way), price moves up/down by a % from the price when the alert was set,
+   a new eBay listing under a % of TCGplayer market, a new TCGplayer sale, active TCGplayer listings dropping (once a
+   day), PSA 10 vs raw NM (once a day, from eBay PSA 10 listings), saved eBay searches, a portfolio value digest and a
+   weekly reminder about cards whose price you set yourself. */
+const AL_EBAY_DAY = Number(process.env.ALERTS_EBAY_DAILY) || 2000; // eBay calls alerts may use a day (eBay allows 5,000 in all)
+const AL_KEEP = 30 * 864e5, AL_INBOX = 200, AL_WATCH = 100, AL_SEARCH = 25;
+const alMem = new Map(); let alDevsMem = [];
+const alGet = async (id) => (kv.on ? kv.get("al:" + id) : alMem.get(id) || null);
+const alPut = async (x) => { if (kv.on) await kv.set("al:" + x.id, x, 400 * 864e2); else alMem.set(x.id, x); };
+const alDevs = async () => (kv.on ? (await kv.get("aldevs")) || [] : alDevsMem);
+const alDevsPut = async (a) => { if (kv.on) await kv.set("aldevs", a); else alDevsMem = a; };
+const alEbay = { day: "", n: 0 };
+const alEbayOk = () => { const d = new Date().toISOString().slice(0, 10); if (alEbay.day !== d) { alEbay.day = d; alEbay.n = 0; } return alEbay.n < AL_EBAY_DAY; };
+async function alSearch(q, max) {
+  if (!alEbayOk()) throw new Error("today's eBay checks for alerts are used up");
+  alEbay.n++;
+  const filter = ["buyingOptions:{FIXED_PRICE}", ...(max > 0 ? [`price:[..${max}]`, "priceCurrency:USD"] : [])].join(",");
+  const j = await ebay("/buy/browse/v1/item_summary/search", { q, ...catParam, limit: 50, sort: "newlyListed", filter }, SCOPE_BROWSE);
+  return (j.itemSummaries || []).filter((i) => i.price?.currency === "USD").map((i) => ({ id: String(i.itemId || i.itemWebUrl), title: i.title || "", price: Number(i.price.value), url: i.itemWebUrl, bc: i.condition || "" }));
+}
+const AL_SET = { under: true, search: true, sold: true, move: true, supply: true, grade: true, digest: "daily", dHour: 6, stale: true, every: 60, quiet: true, qFrom: 22, qTo: 8, qDeals: false, perCard: 1 };
+function alSettings(s, old = AL_SET) {
+  s = s && typeof s === "object" ? s : {}; const o = { ...AL_SET, ...old };
+  for (const k of ["under", "search", "sold", "move", "supply", "grade", "stale", "quiet", "qDeals"]) if (k in s) o[k] = !!s[k];
+  if (["daily", "weekly", "off"].includes(s.digest)) o.digest = s.digest;
+  for (const [k, lo, hi] of [["dHour", 0, 23], ["qFrom", 0, 23], ["qTo", 0, 23]]) if (k in s && Number.isInteger(+s[k])) o[k] = Math.min(hi, Math.max(lo, +s[k]));
+  if ([15, 60, 240].includes(+s.every)) o.every = +s.every;
+  if ([1, 3, 0].includes(+s.perCard)) o.perCard = +s.perCard;
+  return o;
+}
+const alNum = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n * 100) / 100 : null; };
+// one watched card from the app: only the fields the checks need
+function alWatch(w, old) {
+  w = w && typeof w === "object" ? w : {}; old = old || {};
+  const tcg = /^\d{1,9}$/.test(String(w.tcg || "")) ? String(w.tcg) : "";
+  const o = { id: old.id || crypto.randomBytes(5).toString("hex"), made: old.made || Date.now(), name: str(w.name, 80), set: str(w.set, 80), num: str(w.num, 24), tcg,
+    cond: tpCond(w.cond) || "Near Mint", print: str(w.print, 40), jp: !!w.jp, img: /^https:\/\/[^\s"'<>]{4,400}$/.test(String(w.img || "")) ? String(w.img) : "",
+    cross: null, move: null, under: null, sold: null, supply: null, grade: null, st: old.st || {} };
+  const same = old.tcg === o.tcg && old.cond === o.cond && old.print === o.print;
+  const px = alNum(w.cross && w.cross.px, 0.01, 1e7); if (w.cross && w.cross.on && px) o.cross = { px, side: same && old.cross && old.cross.px === px ? old.cross.side : null };
+  const mp = alNum(w.move && w.move.pct, 0.1, 1000), base = alNum(w.move && w.move.base, 0.01, 1e7);
+  if (w.move && w.move.on && mp && (w.move.up || w.move.down)) o.move = { pct: mp, up: !!w.move.up, down: !!w.move.down, base: same && old.move && old.move.pct === mp ? old.move.base : base };
+  const up = alNum(w.under && w.under.pct, 1, 150); if (w.under && w.under.on && up) o.under = { pct: up };
+  if (w.sold && w.sold.on) o.sold = { on: true };
+  const sp = alNum(w.supply && w.supply.pct, 1, 100); if (w.supply && w.supply.on && sp) o.supply = { pct: sp };
+  const gx = alNum(w.grade && w.grade.x, 1.1, 100); if (w.grade && w.grade.on && gx) o.grade = { x: gx };
+  if (!same) o.st = {};
+  return o.name && (o.cross || o.move || o.under || o.sold || o.supply || o.grade) ? o : null;
+}
+function alSearchIn(s, old) { s = s && typeof s === "object" ? s : {}; old = old || {}; const q = str(s.q, 120); if (!q) return null;
+  return { id: old.id || crypto.randomBytes(5).toString("hex"), q, max: alNum(s.max, 0.01, 1e7) || 0, seen: old.q === q ? old.seen || null : null, made: old.made || Date.now() }; }
+// the phone's portfolio for the digest and the reprice reminder: value, and when you last set the price of each card
+function alPf(p) {
+  const cards = (Array.isArray(p && p.cards) ? p.cards : []).slice(0, 3000).map((c) => ({ k: str(c.k, 40), name: str(c.name, 80), tcg: /^\d{1,9}$/.test(String(c.tcg || "")) ? String(c.tcg) : "",
+    cond: tpCond(c.cond) || "", print: str(c.print, 40), jp: !!c.jp, qty: Math.max(1, Math.min(9999, Math.round(+c.qty || 1))), v: alNum(c.v, 0, 1e7) || 0, live: !!c.live, mine: !!c.mine, at: Number(c.at) || 0 }));
+  return { cards, at: Date.now() };
+}
+const alPublic = (x) => ({ id: x.id, set: x.set, tz: x.tz, email: x.email || "", emailMode: x.emailMode || "off", emailOn: MAIL_ON, push: (x.subs || []).length > 0, vapid: VAPID.pub,
+  watches: x.watches.map(({ st, ...w }) => ({ ...w, hit: st.hit || null, now: st.px ?? null })), searches: x.searches.map(({ seen, ...s }) => s), pfAt: x.pf ? x.pf.at : 0,
+  unread: x.inbox.filter((m) => !m.read).length, ebayToday: alEbay.day === new Date().toISOString().slice(0, 10) ? alEbay.n : 0, ebayDay: AL_EBAY_DAY, lastRun: x.lastRun || 0 });
+async function alMine(req, res) {
+  seeHost(req);
+  const id = String(req.get("x-alert-id") || "").replace(/[^a-f0-9]/g, "").slice(0, 24), x = id && (await alGet(id));
+  if (!x || x.key !== shareHash(req.get("x-alert-key"))) { res.status(404).json({ error: "This phone's alerts weren't found. Set an alert to start again.", gone: true }); return null; }
+  return x;
+}
+app.post("/api/alerts/register", express.json({ limit: "16kb" }), async (req, res) => {
+  seeHost(req);
+  const id = crypto.randomBytes(8).toString("hex"), key = crypto.randomBytes(18).toString("base64url"), b = req.body || {};
+  const x = { id, key: shareHash(key), made: Date.now(), tz: str(b.tz, 60) || "America/Chicago", set: alSettings(b.set), subs: [], email: "", emailMode: "off", watches: [], searches: [], inbox: [], pf: null, dg: null, lastRun: 0 };
+  const sub = pushSub(b.sub); if (sub) x.subs = [sub];
+  await alPut(x); const all = await alDevs(); all.push(id); await alDevsPut(all.slice(-5000));
+  res.json({ ...alPublic(x), key, saved: kv.on });
+});
+app.get("/api/alerts", async (req, res) => { const x = await alMine(req, res); if (x) res.set("Cache-Control", "no-store").json(alPublic(x)); });
+app.put("/api/alerts", express.json({ limit: "2mb" }), async (req, res) => {
+  const x = await alMine(req, res); if (!x) return; const b = req.body || {};
+  if (b.set) x.set = alSettings(b.set, x.set);
+  if (b.tz) x.tz = str(b.tz, 60);
+  const sub = pushSub(b.sub); if (sub) x.subs = addSub(x.subs, sub); if (b.sub === null) x.subs = [];
+  if (b.email != null) { const e = str(b.email, 254); if (e && !/^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[^\s@<>"]{2,}$/.test(e)) return res.status(400).json({ error: "That email doesn't look right." }); x.email = MAIL_ON ? e : ""; }
+  if (["off", "digest", "all"].includes(b.emailMode)) x.emailMode = b.emailMode;
+  if (b.watch) { const old = x.watches.find((w) => w.id === b.watch.id), w = alWatch(b.watch, old);
+    if (old) { if (w) x.watches[x.watches.indexOf(old)] = w; else x.watches = x.watches.filter((y) => y !== old); }
+    else if (w) { if (x.watches.length >= AL_WATCH) return res.status(400).json({ error: `You can watch up to ${AL_WATCH} cards.` }); x.watches.unshift(w); } }
+  if (b.unwatch) x.watches = x.watches.filter((w) => w.id !== b.unwatch);
+  if (b.search) { const old = x.searches.find((s) => s.id === b.search.id), s = alSearchIn(b.search, old);
+    if (old) { if (s) x.searches[x.searches.indexOf(old)] = s; } else if (s) { if (x.searches.length >= AL_SEARCH) return res.status(400).json({ error: `You can save up to ${AL_SEARCH} searches.` }); x.searches.unshift(s); } }
+  if (b.unsearch) x.searches = x.searches.filter((s) => s.id !== b.unsearch);
+  if (b.pf) x.pf = alPf(b.pf);
+  await alPut(x); res.json(alPublic(x));
+  // a new or changed alert is checked right away (its starting price, the listings already up)
+  const only = b.watch ? (x.watches.find((w) => w.id === b.watch.id) || x.watches[0] || {}).id : b.search ? (x.searches.find((y) => y.id === b.search.id) || x.searches[0] || {}).id : null;
+  if (only) alRun(x.id, false, only).catch((e) => console.error("alerts:", e.message));
+});
+app.delete("/api/alerts", async (req, res) => { const x = await alMine(req, res); if (!x) return; if (kv.on) await kv.del("al:" + x.id); else alMem.delete(x.id); await alDevsPut((await alDevs()).filter((i) => i !== x.id)); res.json({ ok: true }); });
+app.get("/api/alerts/inbox", async (req, res) => {
+  const x = await alMine(req, res); if (!x) return;
+  res.set("Cache-Control", "no-store").json({ inbox: x.inbox, unread: x.inbox.filter((m) => !m.read).length });
+});
+app.post("/api/alerts/read", express.json({ limit: "16kb" }), async (req, res) => {
+  const x = await alMine(req, res); if (!x) return; const ids = Array.isArray(req.body && req.body.ids) ? new Set(req.body.ids.map(String)) : null;
+  for (const m of x.inbox) if (!ids || ids.has(m.id)) m.read = true;
+  await alPut(x); res.json({ ok: true, unread: x.inbox.filter((m) => !m.read).length });
+});
+app.post("/api/alerts/clear", async (req, res) => { const x = await alMine(req, res); if (!x) return; x.inbox = []; await alPut(x); res.json({ ok: true }); });
+app.post("/api/alerts/test", express.json({ limit: "8kb" }), async (req, res) => {
+  const x = await alMine(req, res); if (!x) return;
+  const sub = pushSub(req.body && req.body.sub); if (sub) { x.subs = addSub(x.subs, sub); await alPut(x); }
+  if (!(x.subs || []).length) return res.status(400).json({ error: "Notifications aren't on for this phone yet." });
+  const results = []; for (const s of x.subs) results.push({ host: new URL(s.endpoint).host, ...(await pushSend(s, { title: "Price Plot", body: "Test alert: notifications are working.", url: "/?alerts=1", tag: "pp-test" })) });
+  res.json({ results });
+});
+// run the checker from outside (a free scheduler), at most once every 4 minutes
+let alTickAt = 0;
+app.get("/api/alerts/tick", (req, res) => { res.set("Cache-Control", "no-store"); seeHost(req); if (Date.now() - alTickAt > 4 * 60e3) { alTickAt = Date.now(); alRunAll().catch((e) => console.error("alerts:", e.message)); } res.json({ ok: true }); });
+setInterval(() => { if (Date.now() - alTickAt > 4 * 60e3) { alTickAt = Date.now(); alRunAll().catch((e) => console.error("alerts:", e.message)); } }, 5 * 60e3);
+
+// local hour and day in the phone's time zone
+function alLocal(tz, t = Date.now()) {
+  try { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz || "America/Chicago", hour: "numeric", hourCycle: "h23", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(t)).map((y) => [y.type, y.value]));
+    return { hour: +p.hour % 24, wd: p.weekday, day: `${p.year}-${p.month}-${p.day}` }; } catch { return alLocal("America/Chicago", t); }
+}
+const alQuiet = (x) => { if (!x.set.quiet) return false; const h = alLocal(x.tz).hour, a = x.set.qFrom, b = x.set.qTo; return a === b ? false : a < b ? h >= a && h < b : h >= a || h < b; };
+const money2 = (v) => "$" + Number(v).toLocaleString("en-US", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const COND_AB = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", Damaged: "DMG" };
+const alCardName = (w) => `${w.name}${w.print && !/^normal$/i.test(w.print) ? " · " + w.print : ""} · ${COND_AB[w.cond] || w.cond}`;
+// an alert: into the inbox, then a notification (unless it's quiet hours) and an email (if asked for)
+async function alSend(x, m, w) {
+  const now = Date.now(), lim = x.set.perCard;
+  if (w && lim) { const k = "n_" + m.kind, day = alLocal(x.tz).day, c = w.st[k] && w.st[k].day === day ? w.st[k] : { day, n: 0 }; if (c.n >= lim) return; c.n++; w.st[k] = c; }
+  const msg = { id: crypto.randomBytes(5).toString("hex"), at: now, read: false, ...m, ...(w ? { wid: w.id, card: { name: w.name, set: w.set, num: w.num, tcg: w.tcg, cond: w.cond, print: w.print, img: w.img } } : {}) };
+  x.inbox.unshift(msg); x.inbox = x.inbox.filter((y) => now - y.at < AL_KEEP).slice(0, AL_INBOX);
+  const deal = m.kind === "under" || m.kind === "search", quiet = alQuiet(x) && !(deal && x.set.qDeals);
+  if (!quiet && (x.subs || []).length) {
+    const keep = []; for (const s of x.subs) { if (!(await pushSend(s, { title: m.title, body: m.body.slice(0, 180), url: "/?alerts=1", tag: "pp-al-" + (w ? w.id + m.kind : msg.id) })).gone) keep.push(s); else (x._gone = x._gone || []).push(s.endpoint); }
+    x.subs = keep;
+  }
+  if (x.email && (x.emailMode === "all" || (x.emailMode === "digest" && m.kind === "digest"))) {
+    const link = (pushSubject || "") + "/?alerts=1";
+    mailSend(x.email, m.title, `${m.title}\n${m.body}\n\nOpen Price Plot: ${link}`, `<p style="font:15px/1.5 Helvetica,Arial,sans-serif;color:#191919"><b>${escH(m.title)}</b><br>${escH(m.body).replace(/\n/g, "<br>")}</p>${m.url ? `<p><a href="${escH(m.url)}" style="color:#B45309;font:700 15px Helvetica,Arial,sans-serif">${escH(m.act || "Open")}</a></p>` : ""}<p><a href="${escH(link)}" style="display:inline-block;background:#F59E0B;color:#14213D;font:700 15px Helvetica,Arial,sans-serif;text-decoration:none;padding:10px 18px;border-radius:999px">Open Price Plot</a></p>`);
+  }
+}
+const alPx = async (w) => { const m = await tcgMarket(w.tcg, w.cond, w.print, w.jp, true).catch(() => null); return m && m.market > 0 ? m.market : null; };
+const alQ = (w) => `${w.name.replace(/\s*\([^)]*\)/g, "")} ${w.num || ""}`.trim();
+async function alCheckWatch(x, w, first) {
+  const S = x.set, st = w.st, now = Date.now(), daily = now - (st.dayAt || 0) > 20 * 3600e3;
+  const px = w.tcg ? await alPx(w) : null;
+  if (px) st.px = px;
+  // price crosses a target, either way
+  if (w.cross && px && S.move) { const side = px >= w.cross.px ? "above" : "below";
+    if (w.cross.side && side !== w.cross.side) { await alSend(x, { kind: "cross", group: "market", title: `${w.name} crossed ${money2(w.cross.px)}`, body: `${alCardName(w)} is now ${money2(px)} on TCGplayer, ${side} your ${money2(w.cross.px)} target.` }, w); st.hit = "cross"; }
+    w.cross.side = side; }
+  // price moves up/down by a %, from the price when the alert was set (then from the price it alerted at)
+  if (w.move && px && S.move) { if (!(w.move.base > 0)) w.move.base = px; else { const ch = (px - w.move.base) / w.move.base * 100;
+    if ((w.move.up && ch >= w.move.pct) || (w.move.down && ch <= -w.move.pct)) { await alSend(x, { kind: "move", group: "market", title: `${w.name} ${ch > 0 ? "up" : "down"} ${Math.abs(ch).toFixed(1)}%`, body: `${alCardName(w)} went from ${money2(w.move.base)} to ${money2(px)} on TCGplayer.` }, w); w.move.base = px; st.hit = "move"; } } }
+  // a new eBay listing at or under a % of TCGplayer market (raw, same condition or none given)
+  if (w.under && px && S.under && alEbayOk()) {
+    const lim = Math.round(px * w.under.pct) / 100, q = alQ(w), pq = parseQuery(q), seen = new Set(st.useen || []);
+    const items = await alSearch(q, lim).catch((e) => (console.error("alerts eBay:", e.message), null));
+    if (items) { const ab = COND_AB[w.cond];
+      const fits = items.filter((i) => i.price <= lim && relevant(i.title, pq, q) && !parseGrade(i.title).grader && (() => { const c = parseCond(i.title, i.bc); return !c || c === ab; })());
+      if (st.useen) for (const i of fits.filter((y) => !seen.has(y.id)).slice(0, 3))
+        await alSend(x, { kind: "under", group: "buy", title: `Underpriced: ${w.name}`, body: `Listed on eBay for ${money2(i.price)}, ${Math.round(i.price / px * 100)}% of TCGplayer market (${money2(px)}). ${i.title}`, url: i.url, act: "View listing" }, w);
+      st.useen = [...new Set([...items.map((i) => i.id), ...(st.useen || [])])].slice(0, 300); } }
+  // a new TCGplayer sale at this condition and printing
+  if (w.sold && w.tcg && S.sold && (first || now - (st.soldAt || 0) > 55 * 60e3)) {
+    st.soldAt = now;
+    const sales = await tpSales(w.tcg).catch(() => null);
+    if (sales) { const pr = (w.print || "").toLowerCase(), mine = sales.filter((s) => tpCond(s.cond) === w.cond && (!pr || s.print.toLowerCase() === pr) && (w.jp ? /japan/i.test(s.lang) : !/japan/i.test(s.lang || "")))
+        .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+      const last = st.lastSale || 0, fresh = mine.filter((s) => Date.parse(s.date) > last);
+      if (last && fresh.length) { const s = fresh[0], prev = mine.find((y) => Date.parse(y.date) <= last), gap = prev ? Math.round((Date.parse(s.date) - Date.parse(prev.date)) / 864e5) : null;
+        await alSend(x, { kind: "sold", group: "buy", title: `New sale: ${w.name}`, body: `${alCardName(w)} sold on TCGplayer for ${money2(s.price)}${fresh.length > 1 ? ` (${fresh.length} new sales)` : ""}.${gap >= 14 ? ` First sale at this condition in ${gap} days.` : ""}`, url: `https://www.tcgplayer.com/product/${w.tcg}`, act: "Open on TCGplayer" }, w); st.hit = "sold"; }
+      if (mine.length) st.lastSale = Math.max(last, Date.parse(mine[0].date)); else if (!last) st.lastSale = 1; } }
+  if (daily) {
+    st.dayAt = now;
+    // supply: active TCGplayer listings at this condition and printing, once a day, against a week ago
+    if (w.supply && w.tcg && S.supply) { const ls = await tpListings(w.tcg).catch(() => null);
+      if (ls) { const pr = (w.print || "").toLowerCase(), n = ls.filter((l) => tpCond(l.cond) === w.cond && (!pr || l.print.toLowerCase() === pr) && (w.jp ? /japan/i.test(l.lang) : !/japan/i.test(l.lang || ""))).length;
+        const h = (st.sup || []).filter((y) => now - y[0] < 9 * 864e5); const old = h.find((y) => now - y[0] >= 6 * 864e5);
+        if (old && old[1] >= 4 && n <= old[1] * (1 - w.supply.pct / 100) && now - (st.supAt || 0) > 6 * 864e5) { st.supAt = now; await alSend(x, { kind: "supply", group: "market", title: `Supply drying up: ${w.name}`, body: `${alCardName(w)}: TCGplayer listings down ${Math.round((1 - n / old[1]) * 100)}% this week (${old[1]} to ${n}).` }, w); st.hit = "supply"; }
+        h.push([now, n]); st.sup = h; } }
+    // worth grading: PSA 10 (middle eBay PSA 10 listing) against raw NM on TCGplayer
+    if (w.grade && w.tcg && S.grade && alEbayOk()) { const nm = w.cond === "Near Mint" ? px : (await tcgMarket(w.tcg, "Near Mint", w.print, w.jp, true).catch(() => null))?.market;
+      if (nm > 0) { const q = alQ(w) + " psa 10", pq = parseQuery(alQ(w)), items = await alSearch(q, 0).catch(() => null);
+        const p10 = (items || []).filter((i) => relevant(i.title, pq, alQ(w)) && (() => { const g = parseGrade(i.title); return g.grader === "PSA" && g.grade === 10; })()).map((i) => i.price).sort((a, b) => a - b);
+        if (p10.length >= 3) { const mid = p10[Math.floor(p10.length / 2)], r = mid / nm; st.gr = Math.round(r * 10) / 10;
+          if (r >= w.grade.x && now - (st.grAt || 0) > 7 * 864e5) { st.grAt = now; await alSend(x, { kind: "grade", group: "market", title: `Worth grading: ${w.name}`, body: `PSA 10 copies are listed around ${money2(mid)} on eBay, ${r.toFixed(1)}× raw NM (${money2(nm)}).` }, w); st.hit = "grade"; } } } }
+  }
+}
+async function alCheckSearch(x, s) {
+  if (!x.set.search || !alEbayOk()) return;
+  const items = await alSearch(s.q, s.max).catch(() => null); if (!items) return;
+  const seen = new Set(s.seen || []), fresh = s.seen ? items.filter((i) => !seen.has(i.id)) : [];
+  if (fresh.length) { const lo = Math.min(...fresh.map((i) => i.price));
+    await alSend(x, { kind: "search", group: "buy", title: `“${s.q}”: ${fresh.length} new listing${fresh.length === 1 ? "" : "s"}`, body: `${fresh.length === 1 ? fresh[0].title + " · " : ""}lowest ${money2(lo)} on eBay`, url: fresh.length === 1 ? fresh[0].url : `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(s.q)}&_sop=10`, act: fresh.length === 1 ? "View listing" : "See them on eBay", sq: s.q }); }
+  s.seen = [...new Set([...items.map((i) => i.id), ...(s.seen || [])])].slice(0, 300);
+}
+// the value digest (daily or weekly, Mondays, at the hour picked) and the weekly reprice reminder
+async function alPortfolio(x) {
+  const S = x.set, L = alLocal(x.tz), pf = x.pf; if (!pf || !pf.cards.length) return;
+  x.dg = x.dg || {};
+  if (S.digest !== "off" && L.hour >= S.dHour && x.dg.day !== L.day && (S.digest === "daily" || L.wd === "Mon")) {
+    x.dg.day = L.day; const vals = {}; let total = 0;
+    for (const c of pf.cards) { let v = c.v; if (c.live && c.tcg) { const m = await tcgMarket(c.tcg, c.cond, c.print, c.jp, false).catch(() => null); if (m && m.market > 0) v = m.market; } vals[c.k] = v; total += v * c.qty; }
+    const prev = x.dg.total, pv = x.dg.vals || {};
+    if (prev > 0 && Math.abs(total - prev) / prev >= 0.01) {
+      const mv = pf.cards.filter((c) => pv[c.k] != null).map((c) => ({ name: c.name, d: (vals[c.k] - pv[c.k]) * c.qty })).filter((y) => Math.abs(y.d) >= 1).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 3);
+      const d = total - prev;
+      await alSend(x, { kind: "digest", group: "pf", title: `Portfolio ${d >= 0 ? "+" : "−"}${money2(Math.abs(Math.round(d)))} (${d >= 0 ? "+" : "−"}${Math.abs(d / prev * 100).toFixed(1)}%)`, body: `Now ${money2(Math.round(total))}${S.digest === "weekly" ? " this week" : " since yesterday"}.${mv.length ? " Biggest movers: " + mv.map((y) => `${y.name} ${y.d >= 0 ? "+" : "−"}${money2(Math.abs(Math.round(y.d)))}`).join(", ") : ""}` });
+    }
+    x.dg.total = total; x.dg.vals = vals;
+  }
+  if (S.stale && L.hour >= 8 && L.wd === "Mon" && x.dg.staleDay !== L.day) {
+    x.dg.staleDay = L.day; const old = pf.cards.filter((c) => c.mine && c.at && Date.now() - c.at > 30 * 864e5);
+    if (old.length) await alSend(x, { kind: "stale", group: "pf", title: `${old.length} card${old.length === 1 ? "" : "s"} not repriced in 30+ days`, body: `Prices you set yourself (graded and your own prices): ${old.slice(0, 4).map((c) => c.name).join(", ")}${old.length > 4 ? ` and ${old.length - 4} more` : ""}. Worth a look before your next show.` });
+  }
+}
+const alBusy = new Set();
+// only: just one new or changed alert or search, checked right away (its starting price, the listings already up)
+async function alRun(id, force, only) {
+  if (alBusy.has(id)) { if (only) setTimeout(() => alRun(id, force, only).catch(() => {}), 20e3); return; } alBusy.add(id);
+  try {
+    const x = await alGet(id); if (!x) return;
+    if (only) {
+      for (const w of x.watches.filter((y) => y.id === only)) { try { await alCheckWatch(x, w, true); } catch (e) { console.error("alert check:", w.name, e.message); } }
+      for (const s of x.searches.filter((y) => y.id === only)) { try { await alCheckSearch(x, s); } catch (e) { console.error("alert search:", s.q, e.message); } }
+      return await alSave(x);
+    }
+    if (!force && Date.now() - (x.lastRun || 0) < x.set.every * 60e3 - 60e3) { await alPortfolio(x).then(() => alSave(x)); return; }
+    x.lastRun = Date.now();
+    for (const w of x.watches) { try { await alCheckWatch(x, w, false); } catch (e) { console.error("alert check:", w.name, e.message); } }
+    for (const s of x.searches) { try { await alCheckSearch(x, s); } catch (e) { console.error("alert search:", s.q, e.message); } }
+    await alPortfolio(x).catch((e) => console.error("alert digest:", e.message));
+    await alSave(x);
+  } finally { alBusy.delete(id); }
+}
+// save the checks' results onto the newest copy, so settings or alerts changed in the app meanwhile aren't lost
+async function alSave(x) {
+  const y = await alGet(x.id); if (!y) return;
+  const byId = new Map(x.watches.map((w) => [w.id, w])), sById = new Map(x.searches.map((s) => [s.id, s]));
+  for (const w of y.watches) { const n = byId.get(w.id); if (n && n.tcg === w.tcg && n.cond === w.cond && n.print === w.print) { w.st = n.st; if (w.cross && n.cross && w.cross.px === n.cross.px) w.cross.side = n.cross.side; if (w.move && n.move && w.move.pct === n.move.pct) w.move.base = n.move.base; } }
+  for (const s of y.searches) { const n = sById.get(s.id); if (n && n.q === s.q) s.seen = n.seen; }
+  const ids = new Set(y.inbox.map((m) => m.id)); y.inbox = [...x.inbox.filter((m) => !ids.has(m.id)), ...y.inbox].sort((a, b) => b.at - a.at).slice(0, AL_INBOX);
+  y.subs = (y.subs || []).filter((s) => !(x._gone || []).includes(s.endpoint)); // drop phones the push service says are gone
+  y.lastRun = Math.max(y.lastRun || 0, x.lastRun || 0); y.dg = x.dg || y.dg;
+  await alPut(y);
+}
+async function alRunAll() { for (const id of await alDevs()) await alRun(id).catch((e) => console.error("alerts:", e.message)); }
+
 app.listen(PORT, () => console.log(`Running at http://localhost:${PORT}`));

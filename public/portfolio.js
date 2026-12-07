@@ -1961,7 +1961,7 @@ function siteCard(name, cls, head, main, S, extra) {
 function renderDetail(box, x) {
   const gi = gradeOf(x), sld = isSealed(x), meta = [x.set, x.num, x.var].filter(Boolean).map(esc).join(" · ") + (sld ? "" : " · " + esc(gi ? shortGrade(x.grade) : condLabel(x)));
   const pic = x.img ? `<a class="cdx-pic" href="${esc(x.tcgId ? "https://www.tcgplayer.com/product/" + encodeURIComponent(x.tcgId) : x.big || x.img)}" target="_blank" rel="noopener" aria-label="${esc(x.name)} on TCGplayer"><img src="${esc(x.big || x.img)}" alt="${esc(x.name)}"></a>` : `<span class="cdx-pic none" aria-hidden="true"></span>`;
-  const head = (fair) => `<div class="cdx-top"><button class="pill" type="button" data-dx="back">‹ ${x === preview ? "Scan list" : "Portfolio"}</button>${x === preview ? `<span class="mu">Scanned, not in your portfolio yet</span>` : `<button class="pill sm2" type="button" data-ed="${x.id}">Edit</button>`}</div>
+  const head = (fair) => `<div class="cdx-top"><button class="pill" type="button" data-dx="back">‹ ${x === preview ? "Scan list" : "Portfolio"}</button>${x === preview ? `<span class="mu">Scanned, not in your portfolio yet</span>` : `<span>${x.tcgId && !isSealed(x) ? `<button class="pill sm2" type="button" data-alx="${x.id}">Set alert</button>` : ""}<button class="pill sm2" type="button" data-ed="${x.id}">Edit</button></span>`}</div>
   <div class="cdx-hd">${pic}<div class="cdx-hm"><div class="cdx-name"><span class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</span></div><div class="mu">${meta}</div>
     <div class="cdx-frow">${fair}<div class="cdx-hb"><button class="btn" type="button" data-dx="ebay" aria-label="eBay chart">eBay</button><button class="btn o" type="button" data-dx="tcg" aria-label="TCGplayer chart">TCGplayer</button></div></div></div></div>
   <div class="seg cdx-rg" role="group" aria-label="Time range">${DRNG.map(([k, l]) => `<button type="button" data-dr="${k}" aria-pressed="${k === drng}">${l}</button>`).join("")}</div>
@@ -3412,6 +3412,8 @@ document.addEventListener("keydown", (e) => { const k = e.target.dataset && e.ta
 document.addEventListener("submit", (e) => { if (e.target.classList?.contains("pe") && e.target.id !== "be-f") { e.preventDefault(); saveForm(e.target); } });
 render();
 setTimeout(fillPrices, 1500);
+// for alerts.js: the portfolio cards, each card's value, graded or not, and the toast
+window.ppPf = { items: () => P.items, unit, isGraded, toast };
 })();
 
 // Portfolio picker for the add/edit forms: a list of existing portfolios plus "New portfolio…", which shows a name box
