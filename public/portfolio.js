@@ -1540,8 +1540,8 @@ function filtered() {
   return a.slice().sort(S[sortBy] || S.value);
 }
 /* The portfolio value chart. Three looks, picked with the buttons above it and remembered on this phone:
-   Value (the default: a stock-style line you can drag across), vs Paid (market value against what you paid in,
-   with trades and imports marked) and Breakdown (raw cards, graded cards and sealed products stacked).
+   Value (the default: a stock-style line you can drag across), Breakdown and Trade History (market value against what
+   you paid in, with buys, sells and trades marked). Breakdown (raw cards, graded cards and sealed products stacked).
    Each day keeps its total, what you'd paid and the raw/graded/sealed split (days saved before the split
    existed have the total only; what you'd paid then is rebuilt from each card's cost and the day it was added). */
 const PC_KEY = "pp_pfchart";
@@ -1603,7 +1603,7 @@ function chart() {
   const step = pcStep(hi - lo); let grid = "";
   for (let g = Math.ceil(lo / step) * step; g <= hi; g += step) { const y = Y(g); grid += `<line x1="${m.l}" x2="${W - m.r + 4}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="pc-g"/><text x="${W - m.r + 8}" y="${(y + 4).toFixed(1)}" class="pc-t">${pcK(g)}</text>`; }
   const xl = [[t0, "start"], [(t0 + t1) / 2, "middle"], [t1, "end"]].map(([t, a]) => `<text x="${X(t).toFixed(1)}" y="${H - 6}" text-anchor="${a}" class="pc-t">${pcD(t)}</text>`).join("");
-  const seg = `<div class="seg pc-mode" role="group" aria-label="Chart type">${[["line", "Value"], ["paid", "vs Paid"], ["split", "Breakdown"]].map(([k, l]) => `<button type="button" data-pcm="${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>`;
+  const seg = `<div class="seg pc-mode" role="group" aria-label="Chart type">${[["line", "Value"], ["split", "Breakdown"], ["paid", "Trade History"]].map(([k, l]) => `<button type="button" data-pcm="${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>`;
   const pills = `<div class="seg pc-rng" role="group" aria-label="Time range">${PC_R.map(([k, l]) => `<button type="button" data-pcr="${k}" aria-pressed="${R[0] === k}">${l}</button>`).join("")}</div>`;
   const chg = (a, b) => `${a >= 0 ? "▲ +" : "▼ −"}${money(Math.abs(a))}${b ? ` (${a >= 0 ? "+" : "−"}${Math.abs((a / b) * 100).toFixed(1)}%)` : ""}`;
   let top = "", body = "", below = "";
