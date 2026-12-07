@@ -1591,7 +1591,7 @@ const pcSave = () => { try { localStorage.setItem(PC_KEY, JSON.stringify({ range
 // Breakdown colors (tap a box to pick one) and order (press, hold and drag a box), kept on this phone
 const PC_SW = ["#F59E0B", "#5aa9e6", "#9b8afb", "#4ccf74", "#ff6b5e", "#f472b6", "#2dd4bf", "#9aa0a6"];
 const pcC = (k) => (/^#[0-9a-f]{6}$/i.test(PC.cols[k] || "") ? PC.cols[k] : PC_COL[k]);
-const PC_R = [["1d", "1D", 1], ["1w", "1W", 7], ["1m", "1M", 30], ["3m", "3M", 91], ["6m", "6M", 182], ["1y", "1Y", 365], ["all", "All", 0]];
+const PC_R = [["1d", "1D", 1], ["2d", "2D", 2], ["1w", "1W", 7], ["1m", "1M", 30], ["3m", "3M", 91], ["6m", "6M", 182], ["1y", "1Y", 365], ["all", "All", 0]];
 const PC_COL = { r: "#F59E0B", g: "#5aa9e6", s: "#9b8afb" }, PC_NAME = { r: "Raw", g: "Graded", s: "Sealed" };
 let pcNow = null; // what the drag readout needs: the points on screen and how to place them
 function pcSplit(items) { const o = { r: 0, g: 0, s: 0 }; for (const x of items) { const v = unit(x) * x.qty; if (isSealed(x)) o.s += v; else if (isGraded(x)) o.g += v; else o.r += v; } return o; }
@@ -1631,7 +1631,7 @@ function chart() {
   const W = 360, H = 200, m = { l: 4, r: 42, t: 12, b: 22 }, t0 = rows[0].t, t1 = rows[rows.length - 1].t;
   const X = (t) => m.l + ((t - t0) / (t1 - t0 || 1)) * (W - m.l - m.r);
   const mode = PC.mode, first = rows[0].v, last = rows[rows.length - 1].v, ch = last - first, up = ch >= 0, col = `var(${up ? "--up" : "--dn"})`;
-  const since = R[2] ? { "1d": "past day", "1w": "past week", "1m": "past month", "3m": "past 3 months", "6m": "past 6 months", "1y": "past year" }[R[0]] : "since " + pcD(t0, true);
+  const since = R[2] ? { "1d": "past day", "2d": "past 2 days", "1w": "past week", "1m": "past month", "3m": "past 3 months", "6m": "past 6 months", "1y": "past year" }[R[0]] : "since " + pcD(t0, true);
   const pcPaid = mode === "paid" ? pcPaidFn() : null;
   const paid = rows.map((r) => (pcPaid ? pcPaid(r.carried ? pcDay(r.t) : r.d) : 0));
   let ys = rows.map((r) => r.v); if (mode === "paid") ys = ys.concat(paid);
