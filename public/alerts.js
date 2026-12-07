@@ -260,20 +260,24 @@
 
   /* ---------- "Set alert" buttons on cards ---------- */
   // from a portfolio card (portfolio.js keeps the cards in P)
-  function fromPortfolio(id) {
+  // a card not matched to TCGplayer yet (often graded or imported ones) is looked up first, like the trade analyzer does
+  async function fromPortfolio(id) {
     if (!window.ppPf) return null; const x = window.ppPf.items().find((y) => y.id === id); if (!x) return null;
     const graded = !!x.grade && !/^ungraded$/i.test(x.grade);
-    return { name: x.name, set: x.set || "", num: x.num || "", tcg: x.tcgId ? String(x.tcgId) : "", cond: graded ? "Near Mint" : CONDS.some(([v]) => v === x.cond) ? x.cond : "Near Mint", print: x.var || "", jp: /japan/i.test(x.set || ""), img: x.img || "", graded };
+    let tcg = x.tcgId ? String(x.tcgId) : "", img = x.img || "";
+    if (!tcg) { try { const r = await fetch("/api/cardimg?" + new URLSearchParams({ name: x.name, set: x.set || "", num: x.num || "", cat: x.cat || "Pokemon" })), j = await r.json(); if (j && j.tcgId) { tcg = String(j.tcgId); img = img || j.img || ""; } } catch {} }
+    return { name: x.name, set: x.set || "", num: x.num || "", tcg, cond: graded ? "Near Mint" : CONDS.some(([v]) => v === x.cond) ? x.cond : "Near Mint", print: x.var || "", jp: /japan/i.test(x.set || ""), img, graded };
   }
   window.ppAlertNew = async (card) => {
     if (ME && !D) { try { D = await api("GET", ""); } catch {} }
     const w = D && D.watches.find((y) => y.tcg && y.tcg === card.tcg && y.cond === card.cond && (y.print || "") === (card.print || ""));
     open("new", { card, w, from: "close" });
   };
-  document.addEventListener("click", (ev) => {
+  document.addEventListener("click", async (ev) => {
     const a = ev.target.closest && ev.target.closest("[data-alx],[data-altcg]"); if (!a) return;
     ev.preventDefault(); ev.stopPropagation();
-    const card = a.dataset.alx ? fromPortfolio(a.dataset.alx) : window._alCard; if (card) window.ppAlertNew({ ...card });
+    if (a.dataset.alx) { const was = a.textContent; a.disabled = true; a.textContent = "Opening…"; const card = await fromPortfolio(a.dataset.alx); a.disabled = false; a.textContent = was; if (card) window.ppAlertNew(card); return; }
+    if (window._alCard) window.ppAlertNew({ ...window._alCard });
   }, true);
 
   /* ---------- the portfolio, for the digest and the reprice reminder ---------- */
