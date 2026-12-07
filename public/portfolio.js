@@ -1579,14 +1579,15 @@ function filtered() {
   return a.slice().sort(S[sortBy] || S.value);
 }
 /* The portfolio value chart. Three looks, picked with the buttons above it and remembered on this phone:
-   Value (the default: a stock-style line you can drag across), Breakdown and Trade History (market value against what
+   Value (what the app always opens on: a stock-style line you can drag across), Breakdown and Trade History (market value against what
    you paid in, with buys, sells and trades marked). Breakdown (raw cards, graded cards and sealed products stacked).
    Each day keeps its total, what you'd paid and the raw/graded/sealed split (days saved before the split
    existed have the total only; what you'd paid then is rebuilt from each card's cost and the day it was added). */
 const PC_KEY = "pp_pfchart";
 let PC = (() => { try { return { mode: "line", range: "all", hl: "", pick: "", cols: {}, order: ["r", "g", "s"], ...JSON.parse(localStorage.getItem(PC_KEY) || "{}") }; } catch { return { mode: "line", range: "all", hl: "", pick: "", cols: {}, order: ["r", "g", "s"] }; } })();
+PC.mode = "line"; // the app always opens on the Value chart
 if (!Array.isArray(PC.order) || PC.order.slice().sort().join() !== "g,r,s") PC.order = ["r", "g", "s"]; if (!PC.cols || typeof PC.cols !== "object") PC.cols = {};
-const pcSave = () => { try { localStorage.setItem(PC_KEY, JSON.stringify({ mode: PC.mode, range: PC.range, cols: PC.cols, order: PC.order })); } catch {} };
+const pcSave = () => { try { localStorage.setItem(PC_KEY, JSON.stringify({ range: PC.range, cols: PC.cols, order: PC.order })); } catch {} };
 // Breakdown colors (tap a box to pick one) and order (press, hold and drag a box), kept on this phone
 const PC_SW = ["#F59E0B", "#5aa9e6", "#9b8afb", "#4ccf74", "#ff6b5e", "#f472b6", "#2dd4bf", "#9aa0a6"];
 const pcC = (k) => (/^#[0-9a-f]{6}$/i.test(PC.cols[k] || "") ? PC.cols[k] : PC_COL[k]);
