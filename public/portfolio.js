@@ -1630,9 +1630,9 @@ function chart() {
     const pl = (idx, vals) => "M" + idx.map((i) => `${X(rows[i].t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("L");
     const pb = (idx, vals) => idx.slice().reverse().map((i) => `L${X(rows[i].t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("");
     const z = (idx) => `L${X(rows[idx[idx.length - 1]].t).toFixed(1)},${Y(0).toFixed(1)}L${X(rows[idx[0]].t).toFixed(1)},${Y(0).toFixed(1)}Z`;
-    // the layers stack in the boxes' order, first box at the bottom. A part held down on the chart (hl) moves to
-    // the bottom at full strength, with the other two faded above it, until it's tapped again.
-    const O = hl ? [hl, ...PC.order.filter((k) => k !== hl)] : PC.order, c0 = split.map((x) => x[O[0]]), c1 = split.map((x, i) => c0[i] + x[O[1]]), c2 = split.map((x, i) => c1[i] + x[O[2]]);
+    // the layers stack in the boxes' order read from the right: the last box is the bottom layer, the first is on top.
+    // A part held down on the chart (hl) moves to the bottom at full strength, with the other two faded above it.
+    const up = PC.order.slice().reverse(), O = hl ? [hl, ...up.filter((k) => k !== hl)] : up, c0 = split.map((x) => x[O[0]]), c1 = split.map((x, i) => c0[i] + x[O[1]]), c2 = split.map((x, i) => c1[i] + x[O[2]]);
     const fo = (k, op) => (hl && k !== hl ? ".12" : op);
     const layers = (idx, op) => `<path data-pcb="${O[0]}" d="${pl(idx, c0)}${z(idx)}" fill="${pcC(O[0])}" fill-opacity="${fo(O[0], op)}"/><path data-pcb="${O[1]}" d="${pl(idx, c1)}${pb(idx, c0)}Z" fill="${pcC(O[1])}" fill-opacity="${fo(O[1], op)}"/><path data-pcb="${O[2]}" d="${pl(idx, c2)}${pb(idx, c1)}Z" fill="${pcC(O[2])}" fill-opacity="${fo(O[2], op)}"/>`;
     // all days lightly, then the stretches of saved days at full strength on top
@@ -1657,7 +1657,7 @@ function chart() {
 // any color, from the color wheel
 document.addEventListener("input", (e) => { if (!e.target.dataset || !e.target.dataset.pccu || !PC.pick) return; PC.cols[PC.pick] = e.target.value; pcSave();
   const box = document.querySelector(".pch"); if (box) { box.innerHTML = chart(); } });
-// press, hold and drag a Breakdown box to move it; the chart's layers follow the boxes' order
+// press, hold and drag a Breakdown box to move it; the chart's layers follow the boxes' order (rightmost at the bottom)
 let pcLP = null, pcDrag = null, pcNoClick = 0;
 document.addEventListener("pointerdown", (e) => {
   const b = e.target.closest && e.target.closest(".pc-chips [data-pcs]"); if (!b) return;
