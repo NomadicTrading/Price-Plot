@@ -1688,7 +1688,7 @@ function chart() {
     const bands = layers(rows.map((_, i) => i), anyEst ? ".38" : ".85") + runs.map((r) => layers(r, ".85")).join("");
     const fromS = split[0];
     top = `<div class="pc-ch" style="color:${col}">${chg(ch, first)} <span class="mu">${since}</span></div>`;
-    body = `${grid}${bands}${hl ? `<path d="${line(c0)}" fill="none" stroke="${pcC(hl)}" stroke-width="2" stroke-linejoin="round"/>` : `<path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--fg)" stroke-width="1.6" stroke-linejoin="round"/>`}`;
+    body = `${grid}${bands}${hl ? `<path d="${line(c0)}" fill="none" stroke="${pcC(hl)}" stroke-width="2" stroke-linejoin="round"/>` : `<path d="${line(rows.map((r) => r.v))}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`}`;
     const pk = PC.pick && PC_NAME[PC.pick] ? PC.pick : "";
     below = `<div class="pc-chips">${PC.order.map((k) => { const a = fromS && fromS[k] > 0 ? ((now[k] - fromS[k]) / fromS[k]) * 100 : null;
       return `<button type="button" data-pcs="${k}" aria-expanded="${pk === k}" aria-label="${PC_NAME[k]}: change its color, or press and hold to move it" class="${on(k) ? "" : "off"}${pk === k ? " pk" : ""}"><span><i style="background:${pcC(k)}"></i>${PC_NAME[k]}</span><b>${money(now[k])}</b>${a != null ? `<small style="color:var(${a >= 0 ? "--up" : "--dn"})">${a >= 0 ? "+" : "−"}${Math.abs(a).toFixed(1)}%</small>` : ""}</button>`; }).join("")}</div>
