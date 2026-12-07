@@ -141,7 +141,7 @@
   }
   const tagsOf = (w) => [w.cross && `Crosses ${money(w.cross.px)}`, w.move && `Moves ${w.move.up && w.move.down ? "±" : w.move.up ? "up " : "down "}${w.move.pct}%`, w.under && `Listed ≤${w.under.pct}%`, w.sold && "New sales", w.supply && `Supply drops ${w.supply.pct}%`, w.grade && `Worth grading ${w.grade.x}×`].filter(Boolean);
   function watchingHTML() {
-    const W = D ? D.watches : [], S = D ? D.searches : [], ev = D ? { 15: "every 15 minutes", 60: "every hour", 240: "every 4 hours" }[D.set.every] : "";
+    const W = D ? D.watches : [], S = D ? D.searches : [], ev = D ? (D.every === 60 ? "every hour" : `every ${D.every} minutes`) : "";
     const hitL = { cross: "Hit target", move: "Moved", sold: "New sale", supply: "Supply dropped", grade: "Worth grading" };
     return `<div class="al-hd">${backBtn("inbox", "Back to alerts")}<h2 style="flex:1">Watching</h2>${closeBtn}</div>
       ${D ? `<div class="al-info">${W.length} card${W.length === 1 ? "" : "s"} and ${S.length} saved search${S.length === 1 ? "" : "es"} · checked ${ev} · <b>${D.ebayToday} of ${D.ebayDay.toLocaleString()}</b> eBay checks used today</div>` : ""}
@@ -172,8 +172,7 @@
       <div class="al-sw col"><b>Value digest</b><div class="seg al-seg" role="group" aria-label="Digest">${[["daily", "Daily"], ["weekly", "Weekly"], ["off", "Off"]].map(([v, l]) => `<button type="button" data-dig="${v}" aria-pressed="${S.digest === v}">${l}</button>`).join("")}</div>
         ${S.digest !== "off" ? `<span class="al-subl">Sent at ${hours("dHour")}${S.digest === "weekly" ? " on Mondays" : ""}. Only when your total moved 1% or more.</span>` : ""}</div>
       ${sw("stale", "Reprice reminder", "Graded cards and your own prices not updated in 30 days, Mondays")}
-      <h3 class="al-day">Checking and limits</h3>
-      <div class="al-sw col"><b>Check watched cards</b><div class="al-chips">${[[15, "Every 15 min"], [60, "Every hour"], [240, "Every 4 hours"]].map(([v, l]) => `<button type="button" class="pill${S.every === v ? " sel" : ""}" data-every="${v}" aria-pressed="${S.every === v}">${l}</button>`).join("")}</div><span class="al-subl">Faster checks catch deals sooner but use more of eBay's daily lookups.</span></div>
+      <h3 class="al-day">Quiet hours and limits</h3>
       ${sw("quiet", "Quiet hours", "Alerts wait in the inbox")}
       ${S.quiet ? `<div class="al-sw"><span><span>From ${hours("qFrom")} to ${hours("qTo")}</span></span></div>${sw("qDeals", "Let deals through quiet hours", "Underpriced listings and saved searches can sell fast")}` : ""}
       <div class="al-sw"><span><b>Most per card</b><span>Same card, same kind of alert</span></span><select data-per="1" aria-label="Most alerts per card">${[[1, "1 a day"], [3, "3 a day"], [0, "No limit"]].map(([v, l]) => `<option value="${v}"${S.perCard === v ? " selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -215,7 +214,6 @@
       if (t.closest("[data-tg]")) { const f = t.closest("[data-tg]").dataset.tg; NA.move[f] = !NA.move[f]; if (NA.move.up || NA.move.down) NA.move.on = true; return paint(); }
       if (t.closest("[data-save]")) return naSave();
       if (t.closest("[data-dig]")) return set({ digest: t.closest("[data-dig]").dataset.dig });
-      if (t.closest("[data-every]")) return set({ every: +t.closest("[data-every]").dataset.every });
       if (t.closest("[data-test]")) { ev.preventDefault(); try { const j = await api("POST", "/test", { sub: await pushNow() }), bad = (j.results || []).find((y) => !y.ok); toastA(bad ? `The test didn't go through (${bad.status || "no answer"}${bad.why ? ": " + bad.why : ""}).` : "Test sent. It should show up in a few seconds."); } catch (er) { toastA(er.message); } return; }
       if (t === ov) close();
     });
@@ -345,7 +343,6 @@
 .al-sw input[type=email]{font:inherit;font-size:16px;border:1px solid var(--bd);border-radius:8px;padding:5px 8px;margin-top:4px;background:var(--bg);color:var(--fg);max-width:220px}
 .al-sw select{font-size:13px;padding:5px 10px;border-radius:10px}
 .al-subl{font-size:12.5px;color:var(--mut)}.al-subl select{font-size:13px;padding:2px 6px}
-.al-chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}.al-chips .pill.sel{background:#24365C;border-color:#24365C;color:#F7F7F5;font-weight:700}
 h3.al-day{margin-top:18px}`;
   document.head.appendChild(css);
   bell();

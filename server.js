@@ -1697,12 +1697,13 @@ async function shareNotify(x, to, m) {
    settings and inbox are kept under al:<id>, and every phone's id is listed in "aldevs" so the checker can find it.
    The checker runs every 5 minutes while the server is awake, and /api/alerts/tick runs it from outside (a free
    scheduler such as cron-job.org, every 15 minutes, keeps Render awake so alerts are checked overnight too).
-   Each phone's cards are checked as often as its settings say (15 minutes, 1 hour or 4 hours).
+   Each phone's cards are checked once an hour (ALERTS_EVERY_MINUTES), the same for everyone.
    Checks: price crosses a target (either way), price moves up/down by a % from the price when the alert was set,
    a new eBay listing under a % of TCGplayer market, a new TCGplayer sale, active TCGplayer listings dropping (once a
    day), PSA 10 vs raw NM (once a day, from eBay PSA 10 listings), saved eBay searches, a portfolio value digest and a
    weekly reminder about cards whose price you set yourself. */
 const AL_EBAY_DAY = Number(process.env.ALERTS_EBAY_DAILY) || 2000; // eBay calls alerts may use a day (eBay allows 5,000 in all)
+const AL_EVERY = Math.max(15, Number(process.env.ALERTS_EVERY_MINUTES) || 60); // how often watched cards are checked
 const AL_KEEP = 30 * 864e5, AL_INBOX = 200, AL_WATCH = 100, AL_SEARCH = 25;
 const alMem = new Map(); let alDevsMem = [];
 const alGet = async (id) => (kv.on ? kv.get("al:" + id) : alMem.get(id) || null);
@@ -1718,13 +1719,12 @@ async function alSearch(q, max) {
   const j = await ebay("/buy/browse/v1/item_summary/search", { q, ...catParam, limit: 50, sort: "newlyListed", filter }, SCOPE_BROWSE);
   return (j.itemSummaries || []).filter((i) => i.price?.currency === "USD").map((i) => ({ id: String(i.itemId || i.itemWebUrl), title: i.title || "", price: Number(i.price.value), url: i.itemWebUrl, bc: i.condition || "" }));
 }
-const AL_SET = { under: true, search: true, sold: true, move: true, supply: true, grade: true, digest: "daily", dHour: 6, stale: true, every: 60, quiet: true, qFrom: 22, qTo: 8, qDeals: false, perCard: 1 };
+const AL_SET = { under: true, search: true, sold: true, move: true, supply: true, grade: true, digest: "daily", dHour: 6, stale: true, quiet: true, qFrom: 22, qTo: 8, qDeals: false, perCard: 1 };
 function alSettings(s, old = AL_SET) {
-  s = s && typeof s === "object" ? s : {}; const o = { ...AL_SET, ...old };
+  s = s && typeof s === "object" ? s : {}; const o = { ...AL_SET, ...old }; delete o.every;
   for (const k of ["under", "search", "sold", "move", "supply", "grade", "stale", "quiet", "qDeals"]) if (k in s) o[k] = !!s[k];
   if (["daily", "weekly", "off"].includes(s.digest)) o.digest = s.digest;
   for (const [k, lo, hi] of [["dHour", 0, 23], ["qFrom", 0, 23], ["qTo", 0, 23]]) if (k in s && Number.isInteger(+s[k])) o[k] = Math.min(hi, Math.max(lo, +s[k]));
-  if ([15, 60, 240].includes(+s.every)) o.every = +s.every;
   if ([1, 3, 0].includes(+s.perCard)) o.perCard = +s.perCard;
   return o;
 }
@@ -1757,7 +1757,7 @@ function alPf(p) {
 }
 const alPublic = (x) => ({ id: x.id, set: x.set, tz: x.tz, email: x.email || "", emailMode: x.emailMode || "off", emailOn: MAIL_ON, push: (x.subs || []).length > 0, vapid: VAPID.pub,
   watches: x.watches.map(({ st, ...w }) => ({ ...w, hit: st.hit || null, now: st.px ?? null })), searches: x.searches.map(({ seen, ...s }) => s), pfAt: x.pf ? x.pf.at : 0,
-  unread: x.inbox.filter((m) => !m.read).length, ebayToday: alEbay.day === new Date().toISOString().slice(0, 10) ? alEbay.n : 0, ebayDay: AL_EBAY_DAY, lastRun: x.lastRun || 0 });
+  unread: x.inbox.filter((m) => !m.read).length, every: AL_EVERY, ebayToday: alEbay.day === new Date().toISOString().slice(0, 10) ? alEbay.n : 0, ebayDay: AL_EBAY_DAY, lastRun: x.lastRun || 0 });
 async function alMine(req, res) {
   seeHost(req);
   const id = String(req.get("x-alert-id") || "").replace(/[^a-f0-9]/g, "").slice(0, 24), x = id && (await alGet(id));
@@ -1928,7 +1928,7 @@ async function alRun(id, force, only) {
       for (const s of x.searches.filter((y) => y.id === only)) { try { await alCheckSearch(x, s); } catch (e) { console.error("alert search:", s.q, e.message); } }
       return await alSave(x);
     }
-    if (!force && Date.now() - (x.lastRun || 0) < x.set.every * 60e3 - 60e3) { await alPortfolio(x).then(() => alSave(x)); return; }
+    if (!force && Date.now() - (x.lastRun || 0) < AL_EVERY * 60e3 - 60e3) { await alPortfolio(x).then(() => alSave(x)); return; }
     x.lastRun = Date.now();
     for (const w of x.watches) { try { await alCheckWatch(x, w, false); } catch (e) { console.error("alert check:", w.name, e.message); } }
     for (const s of x.searches) { try { await alCheckSearch(x, s); } catch (e) { console.error("alert search:", s.q, e.message); } }

@@ -10,7 +10,7 @@ Shared trades (/t/CODE) have a chat between you and the other trader, a Pause op
 
 ## Alerts
 
-The bell at the top opens Alerts. Tap **Set alert** on a card (TCGplayer tab or a portfolio card) to watch it: price crosses a number, price moves up/down by a %, a new eBay listing under a % of TCGplayer market, a new TCGplayer sale, TCGplayer listings drying up, and PSA 10 vs raw (worth grading). Watching also holds saved eBay searches. Settings has the portfolio value digest (daily or weekly), a reprice reminder, how often cards are checked, quiet hours and a per-card limit. Each phone's alerts are kept under a private key (no account), in the Upstash database.
+The bell at the top opens Alerts. Tap **Set alert** on a card (TCGplayer tab or a portfolio card) to watch it: price crosses a number, price moves up/down by a %, a new eBay listing under a % of TCGplayer market, a new TCGplayer sale, TCGplayer listings drying up, and PSA 10 vs raw (worth grading). Watching also holds saved eBay searches. Settings has the portfolio value digest (daily or weekly), a reprice reminder, quiet hours and a per-card limit. Watched cards and searches are checked once an hour for everyone (`ALERTS_EVERY_MINUTES` changes that). Each phone's alerts are kept under a private key (no account), in the Upstash database.
 
 - **Checking with the app closed:** Render's free tier sleeps after 15 minutes without visits, and nothing is checked while it sleeps. Set up a free scheduler (for example cron-job.org) to open `https://price-plot.onrender.com/api/alerts/tick` every 15 minutes. That keeps the server awake and runs the checks.
 - **eBay limit:** alerts use at most `ALERTS_EBAY_DAILY` eBay calls a day (default 2000), so searches in the app keep the rest of eBay's 5,000.
