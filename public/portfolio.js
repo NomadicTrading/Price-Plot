@@ -1658,9 +1658,7 @@ function chart() {
     // the newest deal shows; the arrow opens the rest (four at a time, scrolling for older ones). Tap a deal for its summary.
     const row = (e, i) => `<button type="button" data-pce="${i}"><span><b style="color:${EV[e.k][0]}">${EV[e.k][1]}</b> ${e.k} · ${pcD(e.at)}</span><span class="mu">${esc(e.what)}</span></button>`;
     below = evs.length ? `<div class="pc-evw"><div class="pc-evs${PC.evOpen ? " open" : ""}">${(PC.evOpen ? evs : evs.slice(0, 1)).map(row).join("")}</div>
-      ${evs.length > 1 ? `<button type="button" class="pc-evt" data-pcx="1" aria-expanded="${!!PC.evOpen}" aria-label="${PC.evOpen ? "Show only the latest" : `Show all ${evs.length}`}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span>${PC.evOpen ? "Less" : `${evs.length - 1} more`}</span></button>` : ""}</div>
-      <p class="pc-n mu">Paid counts what you paid for cards you added, plus cash paid for buys and trades, less cash received for sells and trades. Card-for-card swaps don't change it.</p>`
-      : `<p class="pc-n mu">Buys, sells and trades show up as markers on the timeline.</p>`;
+      ${evs.length > 1 ? `<button type="button" class="pc-evt" data-pcx="1" aria-expanded="${!!PC.evOpen}" aria-label="${PC.evOpen ? "Show only the latest" : `Show all ${evs.length}`}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>` : ""}</div>` : "";
   } else {
     const now = pcSplit(owned(P.items)), hl = PC_NAME[PC.hl] ? PC.hl : "", on = (k) => !hl || hl === k, saved = all.filter((r) => r.r != null);
     // every day gets a split: its own when saved, otherwise its total split by the mix of the nearest saved day
