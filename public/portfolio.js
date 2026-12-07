@@ -1630,9 +1630,11 @@ function chart() {
     for (const a of pcPaid.adds) { const t = Date.parse(a.d + "T12:00:00"); if (t >= t0 - 864e5 && t <= t1 + 864e5) evs.push({ t: Math.min(t1, Math.max(t0, t)), at: t, k: "Buy", what: `${a.n} card${a.n === 1 ? "" : "s"} added${a.c > 0 ? " for " + money(a.c) : ", no price paid"}` }); }
     // buys push money in (red, up), sells take it out (green, down), mixed trades amber
     const EV = { Buy: ["var(--dn)", "▲"], Sell: ["var(--up)", "▼"], Trade: ["#F59E0B", "◆"] };
-    const mark = (e, i) => { const x = X(e.t), b = H - m.b, c = EV[e.k][0];
-      const d = e.k === "Buy" ? `M${x - 6},${b + 3}L${x + 6},${b + 3}L${x},${b - 7}Z` : e.k === "Sell" ? `M${x - 6},${b - 7}L${x + 6},${b - 7}L${x},${b + 3}Z` : e.k === "Trade" ? `M${x},${b - 8}L${x + 5},${b - 2}L${x},${b + 4}L${x - 5},${b - 2}Z` : `M${x - 4},${b - 2}a4,4 0 1,0 8,0a4,4 0 1,0 -8,0`;
-      return `<path d="${d}" fill="${c}" class="pc-ev" data-pce="${i}"><title>${e.k} · ${pcD(e.at)}</title></path>`; };
+    // each marker sits on the dotted Paid line, where the line is at that day
+    const onPaid = (t) => { let i = rows.findIndex((r) => r.t >= t); if (i <= 0) return Y(paid[Math.max(0, i)]); const a = rows[i - 1], b = rows[i], f = (t - a.t) / (b.t - a.t || 1); return Y(paid[i - 1] + (paid[i] - paid[i - 1]) * f); };
+    const mark = (e, i) => { const x = +X(e.t).toFixed(1), y = +onPaid(e.t).toFixed(1), c = EV[e.k][0];
+      const d = e.k === "Buy" ? `M${x - 6},${y + 5}L${x + 6},${y + 5}L${x},${y - 6}Z` : e.k === "Sell" ? `M${x - 6},${y - 5}L${x + 6},${y - 5}L${x},${y + 6}Z` : `M${x},${y - 7}L${x + 6},${y}L${x},${y + 7}L${x - 6},${y}Z`;
+      return `<path d="${d}" fill="${c}" stroke="var(--bg)" stroke-width="1.5" stroke-linejoin="round" class="pc-ev" data-pce="${i}"><title>${e.k} · ${pcD(e.at)}</title></path>`; };
     evs.sort((a, b) => b.at - a.at); pcNow.evs = evs;
     top = `<div class="pc-ch" style="color:${gc}">${g >= 0 ? "▲ +" : "▼ −"}${money(Math.abs(g))} ${g >= 0 ? "gain" : "loss"} <span class="mu">on ${money(lp)} paid${lp > 0 ? ` (${g >= 0 ? "+" : "−"}${Math.abs((g / lp) * 100).toFixed(1)}%)` : ""}</span></div>
       <div class="pc-lg"><span><i style="background:var(--up)"></i>Market value</span><span><i class="dash"></i>Paid</span><span><i style="background:var(--up);opacity:.3;height:10px;width:10px"></i>Gain</span></div>`;
