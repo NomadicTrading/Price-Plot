@@ -977,11 +977,18 @@ function svAskName(title, def, extra) {
     addEventListener("keydown", key); document.body.appendChild(ov); inp.focus(); inp.select();
   });
 }
+// a new saved trade's suggested name, like a shared trade's label: its most valuable card and how many more cards are in it
+function svAutoName() {
+  const cs = TRD.give.concat(TRD.get), val = (c) => (trEach(c) ?? 0) * trQ(c);
+  if (!cs.length) return `Trade ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const top = cs.reduce((a, c) => (val(c) > val(a) ? c : a), cs[0]), rest = cs.reduce((a, c) => a + trQ(c), 0) - 1;
+  return `${top.name || "Trade"}${rest > 0 ? ` + ${rest} more` : ""}`.slice(0, 60);
+}
 // asNew: keep the saved trade as it was and save what's in the analyzer as a separate trade
 async function svSave(asNew) {
   if (TRD.editOf || (!TRD.give.length && !TRD.get.length)) return false;
   const have = TRD.savedId && SV.find((r) => r.id === TRD.savedId);
-  const def = have ? (asNew ? `${have.name} (copy)`.slice(0, 60) : have.name) : `Trade ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const def = have ? (asNew ? `${have.name} (copy)`.slice(0, 60) : have.name) : svAutoName();
   const a = have && asNew ? await svAskName("Save as a new trade", def).then((x) => x && { ...x, asNew: true })
     : await svAskName(have ? "Update saved trade" : "Save trade for later", def); if (!a) return false;
   const now = Date.now(), trd = svSnap();
