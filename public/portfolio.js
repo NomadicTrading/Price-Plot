@@ -1649,9 +1649,21 @@ function chart() {
       const d = e.k === "Buy" ? `M${x - 6},${y + 5}L${x + 6},${y + 5}L${x},${y - 6}Z` : e.k === "Sell" ? `M${x - 6},${y - 5}L${x + 6},${y - 5}L${x},${y + 6}Z` : `M${x},${y - 7}L${x + 6},${y}L${x},${y + 7}L${x - 6},${y}Z`;
       return `<path d="${d}" fill="${c}" stroke="var(--bg)" stroke-width="1.5" stroke-linejoin="round" class="pc-ev" data-pce="${i}"><title>${e.k} · ${pcD(e.at)}</title></path>`; };
     evs.sort((a, b) => b.at - a.at); pcNow.evs = evs;
+    /* The shading between the lines comes in columns, one from each deal to the next: green after money went in
+       (a buy, or a trade where you paid cash), red after money came out (a sell, or a trade where you got cash).
+       A trade with no cash keeps the color before it; before the first deal it's gray. */
+    const flows = [...TH.filter((r) => r.st === "done").map((r) => { const k = pcKind(r), c = (+r.cashOut || 0) - (+r.cashIn || 0); return { at: r.at, v: k === "Buy" ? 1 : k === "Sell" ? -1 : Math.sign(c) }; }),
+      ...pcPaid.adds.map((a) => ({ at: Date.parse(a.d + "T12:00:00"), v: 1 }))].sort((a, b) => a.at - b.at);
+    const fcol = (v) => (v > 0 ? "var(--up)" : v < 0 ? "var(--dn)" : "var(--mut)");
+    let cur = 0; const cuts = [];
+    for (const f of flows) { if (f.at <= t0) { if (f.v) cur = f.v; continue; } if (f.at > t1) break; if (f.v && f.v !== cur) { cuts.push([X(f.at), f.v]); cur = f.v; } }
+    let lastV = 0; for (const f of flows) { if (f.at > t0) break; if (f.v) lastV = f.v; }
+    const cols = []; let x0 = m.l, v0 = lastV; for (const [x, v] of cuts) { if (x > x0) cols.push([x0, x, v0]); x0 = x; v0 = v; } cols.push([x0, W - m.r, v0]);
+    const gap = `${line(rows.map((r) => r.v))}${back(paid)}Z`, cid = "pcc" + Math.random().toString(36).slice(2, 7);
+    const shade = cols.map(([a, b, v], i) => `<clipPath id="${cid}${i}"><rect x="${a.toFixed(1)}" y="0" width="${Math.max(0, b - a).toFixed(1)}" height="${H}"/></clipPath><path d="${gap}" clip-path="url(#${cid}${i})" fill="${fcol(v)}" fill-opacity=".2"/>`).join("");
     top = `<div class="pc-ch" style="color:${gc}">${g >= 0 ? "▲ +" : "▼ −"}${money(Math.abs(g))} ${g >= 0 ? "gain" : "loss"} <span class="mu">on ${money(lp)} paid${lp > 0 ? ` (${g >= 0 ? "+" : "−"}${Math.abs((g / lp) * 100).toFixed(1)}%)` : ""}</span></div>
-      <div class="pc-lg"><span><i style="background:var(--up)"></i>Market value</span><span><i class="dash"></i>Paid</span><span><i style="background:var(--up);opacity:.3;height:10px;width:10px"></i>Gain</span></div>`;
-    body = `${grid}<path d="${line(rows.map((r) => r.v))}${back(paid)}Z" fill="${gc}" fill-opacity=".16"/>
+      <div class="pc-lg"><span><i style="background:var(--up)"></i>Market value</span><span><i class="dash"></i>Paid</span><span><i style="background:var(--up);opacity:.35;height:10px;width:10px"></i>Buying</span><span><i style="background:var(--dn);opacity:.35;height:10px;width:10px"></i>Selling</span></div>`;
+    body = `${grid}${shade}
       <path d="${line(paid)}" fill="none" stroke="#F7B84B" stroke-width="2" stroke-dasharray="5 4"/>
       <path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--up)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
       ${evs.map(mark).join("")}`;
