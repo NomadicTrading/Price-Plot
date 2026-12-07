@@ -1142,17 +1142,22 @@ app.get("/api/psacert", async (req, res) => {
 app.get("/api/tcgprice", async (req, res) => {
   const id = String(req.query.id || "").replace(/\D/g, "").slice(0, 12);
   if (!id) return res.status(400).json({ error: "Missing TCGplayer product id" });
-  const cond = tpCond(req.query.cond) || "Near Mint", print = String(req.query.print || "").toLowerCase().trim(), jp = req.query.jp === "1";
-  if (req.query.live === "1" && JT_KEY && jtLeft !== 0) {
+  try { res.json(await tcgMarket(id, req.query.cond, req.query.print, req.query.jp === "1", req.query.live === "1")); }
+  catch (e) { res.status(502).json({ error: e.message }); }
+});
+// one card's TCGplayer market price for a condition and printing (live: JustTCG first, like the trade analyzer)
+async function tcgMarket(id, condIn, printIn, jp, live) {
+  const cond = tpCond(condIn) || "Near Mint", print = String(printIn || "").toLowerCase().trim();
+  if (live && JT_KEY && jtLeft !== 0) {
     try {
       const all = await jtById(id), lang = all.filter((r) => (jp ? /japan/i.test(r.lang) : /english/i.test(r.lang)));
       const pool = lang.length ? lang : all, prints = [...new Set(pool.map((r) => r.print.toLowerCase()))];
       const use = print && prints.includes(print) ? print : (pool.find((r) => r.cond === "Near Mint") || pool[0] || {}).print?.toLowerCase();
       const exact = pool.find((r) => r.print.toLowerCase() === use && r.cond === cond);
-      if (exact) return res.json({ market: exact.m, cond, print: exact.print, est: false, live: true });
+      if (exact) return { market: exact.m, cond, print: exact.print, est: false, live: true };
     } catch (e) { console.error("tcgprice live:", e.message); }
   }
-  try {
+  {
     const rows = { list: await tpLatest(id) };
     const langOk = (r) => !r.lang || (jp ? /japan/i.test(r.lang) : /english/i.test(r.lang));
     let pool = rows.list.filter(langOk); if (!pool.length) pool = rows.list;
@@ -1162,21 +1167,19 @@ app.get("/api/tcgprice", async (req, res) => {
     if (!use) use = (pool.find((r) => r.cond === "Near Mint") || pool[0] || {}).print?.toLowerCase() ?? null;
     const same = pool.filter((r) => r.print.toLowerCase() === use);
     const exact = same.find((r) => r.cond === cond);
-    if (exact) return res.json({ market: exact.m, cond, print: exact.print, est: false });
+    if (exact) return { market: exact.m, cond, print: exact.print, est: false };
     // no sales in this condition: estimate from Near Mint with the usual condition discount
     const nm = same.find((r) => r.cond === "Near Mint");
-    if (nm) return res.json({ market: +(nm.m * COND_STEP[cond]).toFixed(2), cond, print: nm.print, est: true });
+    if (nm) return { market: +(nm.m * COND_STEP[cond]).toFixed(2), cond, print: nm.print, est: true };
     // sealed products are listed as "Unopened" rather than a card condition
     const sealed = same.find((r) => !r.cond) || pool.find((r) => !r.cond);
-    if (sealed) return res.json({ market: sealed.m, cond: "Unopened", print: sealed.print, est: false });
+    if (sealed) return { market: sealed.m, cond: "Unopened", print: sealed.print, est: false };
     // no Near Mint sales either: estimate from the nearest condition that sold, in the same printing
     const near = same.filter((r) => COND_STEP[r.cond]).sort((a, b) => Math.abs(COND_STEP[a.cond] - COND_STEP[cond]) - Math.abs(COND_STEP[b.cond] - COND_STEP[cond]))[0];
-    if (near) return res.json({ market: +(near.m * COND_STEP[cond] / COND_STEP[near.cond]).toFixed(2), cond, print: near.print, est: true, from: near.cond });
-    res.json({ market: null, cond, print: null, est: false, why: pool.length ? "no TCGplayer sales for this printing" : "no TCGplayer sales in the past year" });
-  } catch (e) {
-    res.status(502).json({ error: e.message });
+    if (near) return { market: +(near.m * COND_STEP[cond] / COND_STEP[near.cond]).toFixed(2), cond, print: near.print, est: true, from: near.cond };
+    return { market: null, cond, print: null, est: false, why: pool.length ? "no TCGplayer sales for this printing" : "no TCGplayer sales in the past year" };
   }
-});
+}
 const tpCache = new Map();
 app.get("/api/tcgplayer", async (req, res) => {
   const id = String(req.query.id || "").replace(/\D/g, "").slice(0, 12);
@@ -1368,8 +1371,8 @@ app.get("/ebay/deletion", (req, res) => {
 });
 app.post("/ebay/deletion", (req, res) => res.sendStatus(200));
 
-/* Shared trades. "Share with trader" in the trade summary saves a frozen copy of the trade (cards, conditions,
-   prices at that moment, the proposed %s) under a 5-letter code. /t/CODE is a plain page for the other trader:
+/* Shared trades. "Share with trader" in the trade summary saves a copy of the trade (cards, conditions,
+   prices, the proposed %s) under a 5-letter code. Prices follow the market unless you lock them (see sharePrices). /t/CODE is a plain page for the other trader:
    no app, no account. They can move the %s you allow, send their numbers back as a counter-offer and message you;
    you see all of it in your share's Messages and Activity. The copy deletes itself when the link expires (24 hours,
    7 or 30 days), or right away with Stop sharing. Pause hides the trade but keeps the link, the chat and the history.
@@ -1399,6 +1402,8 @@ function shareTrade(t) {
     qty: Math.max(1, Math.min(999, Math.round(+c.qty || 1))), px: numIn(c.px, 0, 1e7), img: /^https:\/\/[^\s"'<>]{4,400}$/.test(String(c.img || "")) ? String(c.img) : "",
     ...(/^\d{1,9}$/.test(String(c.tcg || "")) ? { tcg: String(c.tcg) } : {}),
     ...(side === "get" && c.pct != null ? { pct: numIn(c.pct, 0, 200) } : {}),
+    // lv: the card's price follows TCGplayer's market (raw cards priced from TCGplayer, not typed in or graded)
+    ...(c.lv && /^\d{1,9}$/.test(String(c.tcg || "")) ? { lv: { cond: str(c.lv.cond, 24) || "Near Mint", print: str(c.lv.print, 40), jp: !!c.lv.jp } } : {}),
   });
   const give = (Array.isArray(t && t.give) ? t.give : []).slice(0, 150).map((c) => card(c, "give")), get = (Array.isArray(t && t.get) ? t.get : []).slice(0, 150).map((c) => card(c, "get"));
   return { give, get, pct: numIn(t && t.pct, 0, 200) ?? 80, cashPct: numIn(t && t.cashPct, 0, 200) ?? 70, cashIn: numIn(t && t.cashIn, 0, 1e7) || 0, cashOut: numIn(t && t.cashOut, 0, 1e7) || 0 };
@@ -1413,8 +1418,48 @@ function shareOpts(o, old = {}) {
   const a = (o && o.allow) || {}, oa = old.allow || { pct: true, cash: true, money: true, send: true };
   return { name: o && "name" in o ? str(o.name, 40) : old.name || "", days: SHARE_DAYS.includes(+(o && o.days)) ? +o.days : old.days || 7,
     allow: Object.fromEntries(["pct", "cash", "money", "send"].map((k) => [k, k in a ? !!a[k] : oa[k] !== false])),
-    contact: o && "contact" in o ? shareContact(o.contact) : old.contact || shareContact({}), paused: o && "paused" in o ? !!o.paused : !!old.paused };
+    contact: o && "contact" in o ? shareContact(o.contact) : old.contact || shareContact({}), paused: o && "paused" in o ? !!o.paused : !!old.paused,
+    lock: o && "lock" in o ? !!o.lock : !!old.lock, lockAt: o && "lock" in o ? (o.lock ? (old.lock ? old.lockAt : Date.now()) : 0) : old.lockAt || 0 };
 }
+/* Live prices. A shared trade follows the market by default, like a deal at a table: it's settled at the market value
+   when it's done, not when it was proposed. Each card that follows TCGplayer (lv) remembers TCGplayer's price when it
+   was shared (base) and its price on the trade then (px0, which keeps in-between conditions and the like); its price
+   now is px0 moved by as much as TCGplayer's price has moved. Checked at most every 30 minutes (lookups are remembered
+   for hours, so this costs little). Lock prices (vendor only) stops the updates and keeps the prices as they are. */
+const SHARE_PX_MS = 30 * 60e3;
+const sharePxBusy = new Set(); // shares whose prices are being looked up right now (one lookup at a time)
+async function sharePrices(x, force) {
+  if (!x.trade || (x.opts.lock && !force) || (!force && (Date.now() - (x.pAt || 0) < SHARE_PX_MS || sharePxBusy.has(x.code)))) return false;
+  sharePxBusy.add(x.code);
+  try { await sharePricesRun(x); } finally { sharePxBusy.delete(x.code); }
+  return true; // ran (save the share so the 30-minute wait holds)
+}
+async function sharePricesRun(x) {
+  const seen = new Map();
+  for (const c of [...x.trade.give, ...x.trade.get]) {
+    if (!c.lv || !c.tcg) continue;
+    if (c.px0 == null) c.px0 = c.px;
+    const k = [c.tcg, c.lv.cond, c.lv.print, c.lv.jp].join("|");
+    let m = seen.get(k); if (m === undefined) { m = await tcgMarket(c.tcg, c.lv.cond, c.lv.print, c.lv.jp, true).catch(() => null); seen.set(k, m); }
+    if (!m || !(m.market > 0)) continue;
+    const src = m.live ? "jt" : "tp";
+    if (!(c.base > 0) || c.src !== src) { c.base = m.market; c.src = src; c.px0 = c.px; continue; } // a new starting point (or the source changed)
+    if (!(c.px0 > 0)) continue;
+    const now = Math.round(c.px0 * m.market / c.base * 100) / 100;
+    c.px = now;
+  }
+  x.pAt = Date.now();
+}
+// updates a share's prices and saves only those onto the newest copy, so a message sent meanwhile isn't lost
+async function sharePricesSave(x) {
+  if (x.opts.paused || !(await sharePrices(x))) return x;
+  const y = await shareGet(x.code); if (!y || !y.trade) return x;
+  const now = new Map([...x.trade.give, ...x.trade.get].map((c) => [c.id, c]));
+  for (const c of [...y.trade.give, ...y.trade.get]) { const n = now.get(c.id); if (n && c.lv && n.lv && !y.opts.lock) { c.px = n.px; c.px0 = n.px0; c.base = n.base; c.src = n.src; } }
+  y.pAt = x.pAt; await sharePut(y.code, y); return y;
+}
+// the trade as the other trader sees it: no starting prices kept for the live updates
+const sharePublic = (t) => t && { ...t, give: t.give.map(({ px0, base, src, ...c }) => c), get: t.get.map(({ px0, base, src, ...c }) => c) };
 // a push subscription from a browser: only the parts a push service needs, and only https endpoints
 function pushSub(s) {
   if (!s || typeof s !== "object" || !s.keys) return null;
@@ -1428,8 +1473,9 @@ const seeHost = (req) => { if (!pushSubject && req.hostname && !/^(localhost|127
 const msgsOf = (x) => (x.msgs || (x.msgs = []));
 const themOf = (x) => (x.them || (x.them = { name: "", email: "", subs: [], mailAt: 0 }));
 const themPublic = (x) => { const t = themOf(x); return { name: t.name, push: (t.subs || []).length > 0, email: !!t.email }; };
-const shareOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, label: x.label || "", events: x.events, counters: x.counters, trade: x.trade, msgs: msgsOf(x), them: themPublic(x), push: (x.subs || []).length > 0, emailOn: MAIL_ON, vapid: VAPID.pub });
-const shareView = (x) => ({ code: x.code, made: x.made, exp: x.exp, name: x.opts.name, allow: x.opts.allow, contact: x.opts.contact || {}, paused: !!x.opts.paused, trade: x.opts.paused ? null : x.trade,
+const shareOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, label: x.label || "", events: x.events, counters: x.counters, trade: sharePublic(x.trade), pAt: x.pAt || x.made, msgs: msgsOf(x), them: themPublic(x), push: (x.subs || []).length > 0, emailOn: MAIL_ON, vapid: VAPID.pub });
+const shareView = (x) => ({ code: x.code, made: x.made, exp: x.exp, name: x.opts.name, allow: x.opts.allow, contact: x.opts.contact || {}, paused: !!x.opts.paused, trade: x.opts.paused ? null : sharePublic(x.trade),
+  lock: !!x.opts.lock, lockAt: x.opts.lockAt || 0, pAt: x.pAt || x.made,
   msgs: msgsOf(x), them: themPublic(x), vapid: VAPID.pub, emailOn: MAIL_ON });
 async function shareMine(req, res) {
   seeHost(req);
@@ -1454,18 +1500,27 @@ app.post("/api/share", express.json({ limit: "1mb" }), async (req, res) => {
   const key = crypto.randomBytes(18).toString("base64url"), made = Date.now(), sub = pushSub(req.body && req.body.ownerSub);
   // label: your own name for the deal (saved trade name, or its top card), only ever shown to you
   const x = { code, key: shareHash(key), made, exp: made + opts.days * 864e5, opts, trade, label: str(req.body && req.body.label, 60), events: [{ t: "made", at: made }], counters: [], msgs: [], subs: sub ? [sub] : [] };
+  await sharePrices(x, true); // each live card's starting TCGplayer price
   await sharePut(code, x); await gonePut(x);
   res.json({ ...shareOwner(x), key, saved: kv.on });
 });
 // your view of a link: settings, who opened it, counter-offers, messages
-app.get("/api/share/:code", async (req, res) => { const x = await shareMine(req, res); if (x) res.json(shareOwner(x)); });
+app.get("/api/share/:code", async (req, res) => { const x = await shareMine(req, res); if (!x) return; res.json(shareOwner(await sharePricesSave(x))); });
 // change settings (name, how long it works, what they can change, contact info, pause) or put an updated trade on the same link
 app.put("/api/share/:code", express.json({ limit: "1mb" }), async (req, res) => {
   const x = await shareMine(req, res); if (!x) return;
-  const b = req.body || {}, wasPaused = !!x.opts.paused;
+  const b = req.body || {}, wasPaused = !!x.opts.paused, wasLock = !!x.opts.lock;
+  // locking keeps today's market prices: bring them up to date first
+  if (b.opts && b.opts.lock && !wasLock) await sharePrices(x, true);
   if (b.opts) { x.opts = shareOpts(b.opts, x.opts); x.exp = x.made + x.opts.days * 864e5; }
   if (x.opts.paused !== wasPaused) { x.events.push({ t: x.opts.paused ? "paused" : "resumed", at: Date.now() }); x.events = x.events.slice(-60); }
-  if (b.trade) { const t = shareTrade(b.trade); if (t.give.length || t.get.length) { x.trade = t; const at = Date.now(); x.events.push({ t: "updated", at }); x.events = x.events.slice(-60); msgsOf(x).push({ id: crypto.randomBytes(4).toString("hex"), by: "me", at, up: true }); x.msgs = x.msgs.slice(-MSG_MAX); } }
+  if (!!x.opts.lock !== wasLock) { x.events.push({ t: x.opts.lock ? "locked" : "unlocked", at: Date.now() }); x.events = x.events.slice(-60); if (!x.opts.lock) await sharePrices(x, true); }
+  if (b.trade) { const t = shareTrade(b.trade); if (t.give.length || t.get.length) {
+    // with prices locked, cards already on the trade keep their locked price (and their live-price starting point);
+    // otherwise every card starts again from your app's price now and TCGplayer's price now
+    if (x.opts.lock) { const was = new Map([...x.trade.give, ...x.trade.get].map((c) => [c.id, c]));
+      for (const c of [...t.give, ...t.get]) { const o = was.get(c.id); if (o && o.cond === c.cond && o.var === c.var && o.tcg === c.tcg && JSON.stringify(o.lv || null) === JSON.stringify(c.lv || null)) { c.px = o.px; if (o.base > 0) { c.base = o.base; c.src = o.src; c.px0 = o.px0; } } } }
+    x.trade = t; if (!x.opts.lock) await sharePrices(x, true); const at = Date.now(); x.events.push({ t: "updated", at }); x.events = x.events.slice(-60); msgsOf(x).push({ id: crypto.randomBytes(4).toString("hex"), by: "me", at, up: true }); x.msgs = x.msgs.slice(-MSG_MAX); } }
   const sub = pushSub(b.ownerSub); if (sub) x.subs = addSub(x.subs, sub); if (b.ownerSub === null) x.subs = [];
   if (b.label != null) x.label = str(b.label, 60);
   if (x.exp <= Date.now()) { await shareDel(x.code); return res.status(410).json({ error: "That makes the link already expired, so it was stopped." }); }
@@ -1476,15 +1531,19 @@ app.put("/api/share/:code", express.json({ limit: "1mb" }), async (req, res) => 
 app.delete("/api/share/:code", async (req, res) => { const x = await shareMine(req, res); if (!x) return; await gonePut(x); await shareDel(x.code); res.json({ ok: true }); });
 // the other trader's page asks for the trade; opening it shows in your Activity (at most once every 15 minutes)
 app.get("/api/share/:code/view", async (req, res) => {
-  const x = await shareOpen(req, res); if (!x) return;
+  let x = await shareOpen(req, res); if (!x) return;
+  x = await sharePricesSave(x);
   if (req.query.me !== "1" && !x.opts.paused) { const last = [...x.events].reverse().find((e) => e.t === "open"); if (!last || Date.now() - last.at > 15 * 60e3) { x.events.push({ t: "open", at: Date.now() }); x.events = x.events.slice(-60); await sharePut(x.code, x); } }
   res.set("Cache-Control", "no-store").json(shareView(x));
 });
 // the trade page checks for new messages every few seconds while it's open
 app.get("/api/share/:code/msgs", async (req, res) => {
-  const x = await shareOpen(req, res); if (!x) return;
+  let x = await shareOpen(req, res); if (!x) return;
   const after = Number(req.query.after) || 0; if (req.query.me !== "1") shareSeen.set(x.code, Date.now());
-  res.set("Cache-Control", "no-store").json({ msgs: msgsOf(x).filter((m) => m.at > after), paused: !!x.opts.paused, exp: x.exp, name: x.opts.name, contact: x.opts.contact || {}, them: themPublic(x) });
+  x = await sharePricesSave(x);
+  // prices as they stand now (live trades move with the market), so an open page stays current
+  const px = x.opts.paused || !x.trade ? null : Object.fromEntries([...x.trade.give, ...x.trade.get].map((c) => [c.id, c.px]));
+  res.set("Cache-Control", "no-store").json({ msgs: msgsOf(x).filter((m) => m.at > after), paused: !!x.opts.paused, exp: x.exp, name: x.opts.name, contact: x.opts.contact || {}, them: themPublic(x), px, lock: !!x.opts.lock, lockAt: x.opts.lockAt || 0, pAt: x.pAt || x.made });
 });
 // a message from either side: yours carry the link's key, theirs don't
 app.post("/api/share/:code/msg", express.json({ limit: "16kb" }), async (req, res) => {

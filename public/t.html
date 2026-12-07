@@ -40,6 +40,7 @@ h3{margin:0;font-size:15px}
 .hero{padding:16px 16px 6px}
 .from{font-size:13px;color:var(--mut);margin-top:2px}
 .frz{font-size:12px;color:var(--mut);margin-top:6px}
+.lvd{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--up);margin-right:6px;vertical-align:1px}
 .side{border-top:3px solid #9aa0a6;padding-top:6px;margin-top:6px}
 .side.them{border-top-color:var(--blue)}
 .sh{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;margin-bottom:2px}
@@ -165,6 +166,8 @@ function fresh() {
   const t = D.trade, cardPct = {}, base = t.give.length ? t.pct : t.cashPct; t.get.forEach((c) => { if (c.pct != null && c.pct !== base) cardPct[c.id] = c.pct; });
   return { pct: t.pct, cashPct: t.cashPct, cashIn: t.cashIn || 0, cashOut: t.cashOut || 0, per: Object.keys(cardPct).length > 0, cardPct, note: "", sent: 0 };
 }
+// the trade without its prices (live prices move, but the deal is the same)
+const tshape = (t) => JSON.stringify(t && { ...t, give: (t.give || []).map(({ px, ...c }) => c), get: (t.get || []).map(({ px, ...c }) => c) });
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ made: D.made, upd: D.trade, C })); } catch {} };
 function pic(c, small) { const u = c.img || ""; return `<span class="pic">${u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>`; }
 function row(c, extra) {
@@ -185,10 +188,12 @@ function crow(c, extra) {
   return `<div class="crow">${pic(c)}<div class="nm"><b>${tname(c)}</b>${c.set || c.num ? `<span class="mu sn">${c.set ? `<span class="sn-s">${esc(c.set)}</span>` : ""}${c.num ? `<span class="sn-n">${c.set ? "\u00a0·\u00a0" : ""}${esc(c.num)}</span>` : ""}</span>` : ""}<span class="tg">${tags.map((x) => `<i>${esc(x)}</i>`).join("")}</span>
     <div class="cpx">${c.px > 0 ? `<b>${money(val(c))}</b>${q(c) > 1 ? ` <span class="mu">(${money(c.px)} each)</span>` : ""}` : `<span class="mu">no price</span>`}${extra || ""}</div></div></div>`;
 }
+// live (market prices, kept current) or locked by the vendor
+const frz = () => (D.lock ? `🔒 Prices locked by ${who()} on ${when(D.lockAt || D.made, true)}` : `<span class="lvd"></span>Live market prices · updated ${when(D.pAt || D.made, true)}`);
 function draw() {
   const t = D.trade, A = D.allow;
   app.innerHTML = `<div class="hero"><h2>${title()}</h2>
-    <div class="frz">🔒 Cards and prices are locked: TCGplayer market price on ${when(D.made, true)}</div>${contactHTML(D.contact)}
+    <div class="frz" id="frz">${frz()}</div>${contactHTML(D.contact)}
     <div class="hero-b"><a class="pl" href="#chat" id="tochat">Message ${who()}<span class="dot" id="hdot" hidden></span></a></div></div>
   <div class="pad" style="padding-top:6px" id="cards"></div>
   <div class="ctl"><h3 style="margin:4px 0 2px">Try your own numbers</h3><p class="mu" style="margin:0 0 4px;font-size:12.5px">Only changes this page.${A.send ? " Send them to " + who() + " when you're happy." : ""}</p>
@@ -200,7 +205,7 @@ function draw() {
   <div class="res" id="res"></div>
   <div id="sendbox"></div>
   <div id="chatbox"></div>
-  <div class="foot">Prices are TCGplayer market prices for each card's condition when ${who()} shared this trade. This page shows only this trade. Made with Price·Plot.</div>`;
+  <div class="foot">${D.lock ? `Prices are locked at ${who()}'s prices from ${when(D.lockAt || D.made, true)}.` : `Prices are TCGplayer market prices for each card's condition and follow the market, so the deal goes by market value when it's done.`} This page shows only this trade. Made with Price·Plot.</div>`;
   wire(); upd(); drawPer(); drawSend(); chatDraw();
 }
 function slider(k, label, on, lo, hi) {
@@ -483,10 +488,18 @@ async function chatPoll() {
       if (r.ok) {
         const fresh = (j.msgs || []).filter((m) => !MS.some((y) => y.id === m.id)), theirs = fresh.filter((m) => m.by === "me");
         if (j.them) D.them = j.them; D.contact = j.contact || D.contact; D.name = j.name || D.name;
-        if (!!j.paused !== !!D.paused) { await load(); }
-        else if (fresh.length) {
-          chatAdd(fresh);
-          if (theirs.length && !me) { ding(); if (!chatInView() && !$("newp")) { const p = document.createElement("button"); p.type = "button"; p.className = "newp"; p.id = "newp"; p.textContent = theirs.length === 1 ? "1 new message ↓" : theirs.length + " new messages ↓"; document.body.appendChild(p); } }
+        if (!!j.paused !== !!D.paused || !!j.lock !== !!D.lock) { await load(); }
+        else {
+          if (j.px && D.trade && C) {
+            // live prices: move the numbers without touching the sliders
+            let moved = false; for (const c of [...D.trade.give, ...D.trade.get]) if (c.id in j.px && j.px[c.id] !== c.px) { c.px = j.px[c.id]; moved = true; }
+            D.pAt = j.pAt || D.pAt; const f = $("frz"); if (f) f.innerHTML = frz();
+            if (moved) { upd(); keep(); }
+          }
+          if (fresh.length) {
+            chatAdd(fresh);
+            if (theirs.length && !me) { ding(); if (!chatInView() && !$("newp")) { const p = document.createElement("button"); p.type = "button"; p.className = "newp"; p.id = "newp"; p.textContent = theirs.length === 1 ? "1 new message ↓" : theirs.length + " new messages ↓"; document.body.appendChild(p); } }
+          }
         }
       }
     } catch {}
@@ -508,7 +521,7 @@ async function load() {
   } catch (e) { if (D) return; app.innerHTML = `<div class="empty"><h2>Trade not available</h2><p class="mu">${esc(e.message)} Check your connection and try again.</p></div>`; return; }
   chatLoad(D.msgs || []);
   if (D.paused || !D.trade) { C = null; return drawPaused(); }
-  C = null; try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.made === D.made && JSON.stringify(s.upd) === JSON.stringify(D.trade)) C = s.C; } catch {}
+  C = null; try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.made === D.made && tshape(s.upd) === tshape(D.trade)) C = s.C; } catch {}
   if (!C) C = fresh();
   // what they can't change always follows the trade as shared
   if (!D.allow.pct) { const f = fresh(); C.pct = f.pct; C.per = f.per; C.cardPct = f.cardPct; } if (!D.allow.cash) C.cashPct = D.trade.cashPct; if (!D.allow.money) { C.cashIn = D.trade.cashIn || 0; C.cashOut = D.trade.cashOut || 0; }

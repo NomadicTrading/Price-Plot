@@ -543,8 +543,8 @@ function trSummary() {
 
 // who the other person is in this trade: cards on both sides → trader, only yours → buyer, only theirs → seller
 function trRole() { const m = trMode(); return m === "sell" ? "buyer" : m === "buy" ? "seller" : "trader"; }
-/* Share with trader: a short link (and QR code) to a page where the other trader sees this trade, with prices frozen
-   now, tries their own %s and sends them back. The link's code and key are kept on this phone (pp_shares); the key is
+/* Share with trader: a short link (and QR code) to a page where the other trader sees this trade at today's market
+   prices (they follow the market until the deal is done, unless you lock them), tries their own %s and sends them back. The link's code and key are kept on this phone (pp_shares); the key is
    needed to see activity, change settings or stop it. New counter-offers are checked for in the background. */
 const SH_KEY = "pp_shares";
 let SH = (() => { try { const a = JSON.parse(localStorage.getItem(SH_KEY) || "[]"); return Array.isArray(a) ? a.filter((x) => x && x.code && x.key && x.exp > Date.now()) : []; } catch { return []; } })();
@@ -553,14 +553,17 @@ const shUrl = (code) => location.origin + "/t/" + code;
 const shLive = (code) => SH.find((x) => x.code === code && x.exp > Date.now());
 const shFor = () => (TRD.shareCode ? shLive(TRD.shareCode) : null);
 let shName = (() => { try { return localStorage.getItem("pp_share_name") || ""; } catch { return ""; } })();
+// a card whose price follows TCGplayer's market (so the shared trade keeps it current): raw, priced from TCGplayer,
+// not a price you typed in or set on the portfolio card
+const shLv = (c) => { const src = trSrc(c); return c.tcgId && !(c.own > 0) && !trGraded(c) && !(src && src.ovr > 0) ? { cond: c.cond || "Near Mint", print: c.var || "", jp: /japan/i.test(c.set || "") } : null; };
 // what the other trader sees: cards, conditions, prices right now and the %s. Nothing else from the portfolio.
 function shPayload() {
-  const card = (c, get) => ({ id: c.id, name: c.name, set: c.set || "", num: c.num || "", cond: condLabel(c), var: c.var || "", qty: trQ(c), px: trEach(c),
-    img: c.img || (c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : ""), ...(c.tcgId ? { tcg: String(c.tcgId) } : {}), ...(get && c.pct != null ? { pct: c.pct } : {}) });
+  const card = (c, get) => { const lv = shLv(c); return { id: c.id, name: c.name, set: c.set || "", num: c.num || "", cond: condLabel(c), var: c.var || "", qty: trQ(c), px: trEach(c),
+    img: c.img || (c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : ""), ...(c.tcgId ? { tcg: String(c.tcgId) } : {}), ...(get && c.pct != null ? { pct: c.pct } : {}), ...(lv ? { lv } : {}) }; };
   return { give: TRD.give.map((c) => card(c)), get: TRD.get.map((c) => card(c, true)), pct: TRD.pct, cashPct: TRD.cashPct, cashIn: +TRD.cashIn || 0, cashOut: +TRD.cashOut || 0 };
 }
-// same trade? (cards, conditions, quantities, %s and cash; prices that refresh on their own don't count)
-const shShape = (t) => JSON.stringify({ ...t, give: t.give.map(({ px, img, ...c }) => c), get: t.get.map(({ px, img, ...c }) => c) });
+// same trade? (cards, conditions, quantities, %s and cash; prices that move with the market don't count)
+const shShape = (t) => JSON.stringify({ ...t, give: t.give.map(({ px, img, lv, ...c }) => c), get: t.get.map(({ px, img, lv, ...c }) => c) });
 const shSame = (a, b) => shShape(a) === shShape(b);
 async function shApi(code, method, body) {
   const x = SH.find((y) => y.code === code);
@@ -701,7 +704,7 @@ function shPanel(code, repaint, tab) {
     const pm = ov.querySelector(".ppm"), ta = ov.querySelector("#sh-msg"), draft = ta ? ta.value : x.draft || "", hadFocus = ta && document.activeElement === ta, sel = ta ? [ta.selectionStart, ta.selectionEnd] : null;
     const atEnd = pm ? pm.scrollTop + pm.clientHeight >= pm.scrollHeight - 40 : tab === "msg", top = pm ? pm.scrollTop : 0;
     const fOn = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.shct;
-    const evName = (e) => ({ made: "Link made", open: "They opened the link", updated: "You updated the trade", paused: "You paused the link", resumed: "You turned the link back on" }[e.t] || e.t);
+    const evName = (e) => ({ made: "Link made", open: "They opened the link", updated: "You updated the trade", paused: "You paused the link", resumed: "You turned the link back on", locked: "You locked the prices", unlocked: "Prices back on live market values" }[e.t] || e.t);
     const evs = (L.events || []).slice().reverse().map((e) => `<div class="sh-ev"><i></i><div><b>${evName(e)}</b><div class="mu">${shWhen(e.at)}</div></div></div>`).join("");
     const tog = (k, label) => `<label class="sh-opt"><span>${label}</span><span class="sh-sw"><input type="checkbox" data-sha="${k}" ${A[k] ? "checked" : ""}><span></span></span></label>`;
     const cf = (k, label, ph, type) => `<label class="sh-opt"><span>${label}</span><input data-shct="${k}" type="${type || "text"}" value="${esc(ct[k] || "")}" placeholder="${ph}" maxlength="${k === "other" ? 120 : 60}" autocomplete="off"></label>`;
@@ -716,6 +719,7 @@ function shPanel(code, repaint, tab) {
         <div class="cc-r"><label for="sh-msg" style="position:absolute;left:-9999px">Message</label><textarea id="sh-msg" rows="1" maxlength="800" placeholder="Message ${esc(shThemL(x))}…"></textarea>
         <button type="button" class="snd" data-shsendmsg="1" aria-label="Send"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#14213D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></button></div>
         <div class="sh-err" role="alert">${esc(err)}</div></div>`;
+    const lockOn = !!o.lock;
     const linkTab = `<div class="mu" style="font-size:12.5px">Link works until ${shWhen(x.exp)}</div>
       ${paused ? `<div class="sh-pz">Paused. The link shows “paused” instead of the trade. <button type="button" class="lnk" data-shpause="0">Turn it back on</button></div>` : ""}
       ${changed ? `<div class="sh-chg">You've changed this trade since sharing it. <button type="button" class="pill" data-shup="1">Update the link</button></div>` : ""}
@@ -726,12 +730,13 @@ function shPanel(code, repaint, tab) {
       <div class="sh-set">
         <label class="sh-opt"><span>Show as</span><input data-shname="1" value="${esc(o.name)}" placeholder="Your name or shop" maxlength="40" autocomplete="off"></label>
         <div class="sh-opt sh-optw"><span>Link works for</span><span class="sh-chips">${[[1, "24 hours"], [7, "7 days"], [30, "30 days"]].map(([d, l]) => `<button type="button" class="sh-chip" data-shd="${d}" aria-pressed="${o.days === d}">${l}</button>`).join("")}</span></div>
+        <label class="sh-opt"><span>Lock prices<small class="mu" style="display:block;font-size:11.5px;font-weight:400">${lockOn ? `Locked ${o.lockAt ? shWhen(o.lockAt) : ""}. Prices stay as they are.` : "Off: prices follow the market until the deal is done."}</small></span><span class="sh-sw"><input type="checkbox" data-shlock="1" ${lockOn ? "checked" : ""}><span></span></span></label>
         ${tog("pct", "They can change trade %")}${tog("cash", "They can change cash %")}${tog("money", "They can add cash")}${tog("send", "They can send numbers back")}
       </div>
       <h4 class="sh-h4">Your contact info</h4>
       <p class="mu" style="font-size:12px;margin:0 0 2px">Shows on the trade page, and stays on the link after it expires or you stop it, so they can still find you. Saved on this phone for every link you share.</p>
       <div class="sh-set">${cf("ig", "Instagram", "@yourshop")}${cf("phone", "Phone", "Call or text", "tel")}${cf("email", "Email", "you@email.com", "email")}${cf("other", "Other", "Facebook, website, show table…")}</div>
-      <p class="mu" style="font-size:11.5px;margin:8px 0 0">They see both sides' cards and the market prices from when you shared. They never see your position or anything else in your app.</p>
+      <p class="mu" style="font-size:11.5px;margin:8px 0 0">They see both sides' cards at ${lockOn ? "the prices you locked" : "today's market prices, updated as the market moves"}. They never see your position or anything else in your app.</p>
       <h4 class="sh-h4">Activity</h4>${evs || `<div class="mu" style="font-size:13px">Nothing yet.</div>`}
       <button type="button" class="ppm-x danger" data-shstop="1" style="width:100%;margin-top:14px">Stop sharing</button>
       <button type="button" class="ppm-x" data-shpause="${paused ? 0 : 1}" style="width:100%;margin-top:8px">${paused ? "Resume sharing" : "Pause sharing"}</button>
@@ -808,7 +813,8 @@ function shPanel(code, repaint, tab) {
   ov.addEventListener("keydown", (e) => { if (e.target.id === "sh-msg" && e.key === "Enter" && !e.shiftKey && matchMedia("(hover:hover)").matches) { e.preventDefault(); sendMsg(); } });
   ov.addEventListener("change", (e) => {
     const t = e.target;
-    if (t.dataset.sha) save({ opts: { ...(x.last && x.last.opts), allow: { ...((x.last && x.last.opts && x.last.opts.allow) || {}), [t.dataset.sha]: t.checked } } });
+    if (t.dataset.shlock) { const on = t.checked; save({ opts: { ...(x.last && x.last.opts), lock: on } }).then(() => toast(on ? "Prices locked. They stay as they are now." : "Prices follow the market again.")); }
+    else if (t.dataset.sha) save({ opts: { ...(x.last && x.last.opts), allow: { ...((x.last && x.last.opts && x.last.opts.allow) || {}), [t.dataset.sha]: t.checked } } });
     else if (t.dataset.shname) { shName = t.value.trim(); try { localStorage.setItem("pp_share_name", shName); } catch {} save({ opts: { ...(x.last && x.last.opts), name: shName } }); }
     else if (t.dataset.shct) saveContact();
   });
