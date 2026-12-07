@@ -1568,11 +1568,15 @@ const pcDay = (t) => { const d = new Date(t); return `${d.getFullYear()}-${Strin
 const pcKind = (r) => ((r.give || []).length && (r.get || []).length ? "Trade" : (r.get || []).length ? "Buy" : "Sell");
 function pcPaidFn() {
   const deals = TH.filter((r) => r.st === "done"), fromDeal = new Set(deals.flatMap((r) => (r.get || []).map((c) => c.newId).filter(Boolean)));
-  const base = []; // [day, cost] for cards bought outside the analyzer
-  for (const x of P.items) if (x.qty > 0 && x.cost > 0 && !fromDeal.has(x.id)) base.push([x.added || "", x.cost * x.qty]);
-  for (const r of deals) for (const c of r.give || []) if (c.snap && c.took > 0 && c.snap.cost > 0 && !fromDeal.has(c.pid)) base.push([c.snap.added || "", c.snap.cost * c.took]);
+  const base = []; // [day, cost, how many] for cards added outside the analyzer (search, scan, import, by hand): each counts as a buy
+  for (const x of P.items) if (x.qty > 0 && !x.watch && !fromDeal.has(x.id)) base.push([x.added || "", x.cost > 0 ? x.cost * x.qty : 0, x.qty]);
+  for (const r of deals) for (const c of r.give || []) if (c.snap && c.took > 0 && !fromDeal.has(c.pid)) base.push([c.snap.added || "", c.snap.cost > 0 ? c.snap.cost * c.took : 0, c.took]);
   const cash = deals.map((r) => [pcDay(r.at), (+r.cashOut || 0) - (+r.cashIn || 0)]);
-  return (d) => { let v = 0; for (const [a, c] of base) if (!a || a <= d) v += c; for (const [a, c] of cash) if (a <= d) v += c; return Math.round(v * 100) / 100; };
+  const f = (d) => { let v = 0; for (const [a, c] of base) if (!a || a <= d) v += c; for (const [a, c] of cash) if (a <= d) v += c; return Math.round(v * 100) / 100; };
+  // those cards as buy markers, one per day they were added
+  const byDay = new Map(); for (const [a, c, n] of base) if (a) { const y = byDay.get(a) || { n: 0, c: 0 }; y.n += n; y.c += c; byDay.set(a, y); }
+  f.adds = [...byDay].map(([d, y]) => ({ d, ...y }));
+  return f;
 }
 const pcD = (t, y) => new Date(t).toLocaleDateString(undefined, y ? { month: "short", day: "numeric", year: "numeric" } : { month: "short", day: "numeric" });
 const pcK = (v) => (Math.abs(v) >= 1e4 ? "$" + (v / 1e3).toFixed(0) + "k" : Math.abs(v) >= 1e3 ? "$" + (v / 1e3).toFixed(1).replace(/\.0$/, "") + "k" : "$" + Math.round(v));
@@ -1588,7 +1592,8 @@ function chart() {
   const X = (t) => m.l + ((t - t0) / (t1 - t0 || 1)) * (W - m.l - m.r);
   const mode = PC.mode, first = rows[0].v, last = rows[rows.length - 1].v, ch = last - first, up = ch >= 0, col = `var(${up ? "--up" : "--dn"})`;
   const since = R[2] ? { "1w": "past week", "1m": "past month", "3m": "past 3 months", "6m": "past 6 months", "1y": "past year" }[R[0]] : "since " + pcD(t0, true);
-  const pcPaid = mode === "paid" ? pcPaidFn() : null, paid = rows.map((r) => (pcPaid ? pcPaid(r.carried ? pcDay(r.t) : r.d) : 0));
+  const pcPaid = mode === "paid" ? pcPaidFn() : null;
+  const paid = rows.map((r) => (pcPaid ? pcPaid(r.carried ? pcDay(r.t) : r.d) : 0));
   let ys = rows.map((r) => r.v); if (mode === "paid") ys = ys.concat(paid);
   let lo = Math.min(...ys), hi = Math.max(...ys); if (mode === "split") lo = 0;
   const pad = (hi - lo) * 0.12 || hi * 0.05 || 1; if (mode !== "split") lo = Math.max(0, lo - pad); hi += pad;
@@ -1622,9 +1627,9 @@ function chart() {
       const what = k === "Buy" ? `${cards(nin)} for ${money(Math.max(0, cash))}` : k === "Sell" ? `${cards(nout)} for ${money(Math.max(0, -cash))}`
         : [`${nin} in, ${nout} out`, cash ? (cash > 0 ? money(cash) + " paid" : money(-cash) + " received") : "no cash"].join(" · ");
       evs.push({ t: Math.min(t1, Math.max(t0, r.at)), at: r.at, k, what }); }
-    if (P.asOf) { const t = Date.parse(P.asOf + "T12:00:00"); if (t >= t0 && t <= t1) evs.push({ t, at: t, k: "Import", what: P.source ? "From " + P.source : "Collectr import" }); }
-    // buys push money in (up), sells take it out (down), mixed trades and imports in between
-    const EV = { Buy: ["#F59E0B", "▲"], Sell: ["#5aa9e6", "▼"], Trade: ["#9b8afb", "◆"], Import: ["#9aa0a6", "●"] };
+    for (const a of pcPaid.adds) { const t = Date.parse(a.d + "T12:00:00"); if (t >= t0 - 864e5 && t <= t1 + 864e5) evs.push({ t: Math.min(t1, Math.max(t0, t)), at: t, k: "Buy", what: `${a.n} card${a.n === 1 ? "" : "s"} added${a.c > 0 ? " for " + money(a.c) : ", no price paid"}` }); }
+    // buys push money in (red, up), sells take it out (green, down), mixed trades amber
+    const EV = { Buy: ["var(--dn)", "▲"], Sell: ["var(--up)", "▼"], Trade: ["#F59E0B", "◆"] };
     const mark = (e, i) => { const x = X(e.t), b = H - m.b, c = EV[e.k][0];
       const d = e.k === "Buy" ? `M${x - 6},${b + 3}L${x + 6},${b + 3}L${x},${b - 7}Z` : e.k === "Sell" ? `M${x - 6},${b - 7}L${x + 6},${b - 7}L${x},${b + 3}Z` : e.k === "Trade" ? `M${x},${b - 8}L${x + 5},${b - 2}L${x},${b + 4}L${x - 5},${b - 2}Z` : `M${x - 4},${b - 2}a4,4 0 1,0 8,0a4,4 0 1,0 -8,0`;
       return `<path d="${d}" fill="${c}" class="pc-ev" data-pce="${i}"><title>${e.k} · ${pcD(e.at)}</title></path>`; };
@@ -1635,7 +1640,7 @@ function chart() {
       <path d="${line(paid)}" fill="none" stroke="#F7B84B" stroke-width="2" stroke-dasharray="5 4"/>
       <path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--up)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
       ${evs.map(mark).join("")}`;
-    below = evs.length ? `<div class="pc-evs">${evs.slice(0, 4).map((e, i) => `<button type="button" data-pce="${i}"><span><b style="color:${EV[e.k][0]}">${EV[e.k][1]}</b> ${e.k} · ${pcD(e.at)}</span><span class="mu">${esc(e.what)}</span></button>`).join("")}</div><p class="pc-n mu">Paid counts the cards you bought, plus cash paid for buys and trades, less cash received for sells and trades. Card-for-card swaps don't change it.</p>`
+    below = evs.length ? `<div class="pc-evs">${evs.slice(0, 4).map((e, i) => `<button type="button" data-pce="${i}"><span><b style="color:${EV[e.k][0]}">${EV[e.k][1]}</b> ${e.k} · ${pcD(e.at)}</span><span class="mu">${esc(e.what)}</span></button>`).join("")}</div><p class="pc-n mu">Paid counts what you paid for cards you added, plus cash paid for buys and trades, less cash received for sells and trades. Card-for-card swaps don't change it.</p>`
       : `<p class="pc-n mu">Trades and imports show up as markers on the timeline.</p>`;
   } else {
     const now = pcSplit(owned(P.items)), hl = PC_NAME[PC.hl] ? PC.hl : "", on = (k) => !hl || hl === k, saved = all.filter((r) => r.r != null);
