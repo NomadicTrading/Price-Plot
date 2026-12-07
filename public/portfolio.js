@@ -502,13 +502,13 @@ function trSumRow(c, mine) {
     <span class="ts-m"><b class="ptn" data-ptn="${c.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(c.name)}</b>${snHTML(c.set, c.num)}<span class="ts-tg"><i>${esc(cond)}</i>${c.var ? `<i>${esc(c.var)}</i>` : ""}${q > 1 ? `<i>×${q}</i>` : ""}</span>
     <span class="ts-v"><b>${tot != null ? money(tot) : "—"}</b>${q > 1 && each != null ? `<small>${money(each)} each</small>` : ""}${get && mine && tot != null ? `<small>${trPct2(pc)}% = ${money(tot * pc / 100)}</small>` : ""}</span></span></div>`;
 }
-function trSumHTML() {
+function trSumHTML(past) {
   const m = trMath(), mine = trSumMine, cin = +TRD.cashIn || 0, cout = +TRD.cashOut || 0;
   const giveQ = TRD.give.reduce((a, c) => a + trQ(c), 0), getQ = TRD.get.reduce((a, c) => a + trQ(c), 0);
   const up = m.pos >= -0.005;
   const perCard = TRD.get.some((c) => c.pct != null && c.pct !== trAP());
   const line = (l, v, cls) => `<div class="ts-l${cls ? " " + cls : ""}"><span>${l}</span><b>${v}</b></div>`;
-  const d = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const d = new Date(past ? past.at : Date.now()).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   return `<div class="ts-card" id="ts-card">
     <div class="ts-hd"><h3 class="ts-t">Trade summary</h3><span class="ts-br"><img src="/brand/icon-small.svg" width="22" height="22" alt=""><span>Price<span class="pp-dot">·</span>Plot<small class="mu">${esc(d)}</small></span></span></div>
     <div class="ts-cols">
@@ -524,7 +524,7 @@ function trSumHTML() {
         + (m.need != null ? line(`Their cards needed at ${trPct2(TRD.pct)}%`, money(m.need)) : "")
         + `<div class="ts-pos" style="color:var(${up ? "--up" : "--dn"})"><span>My position</span><b>${up ? "+" : "−"}${money(Math.abs(m.pos))}</b></div>` : ""}
     </div>
-    <div class="ts-ft mu">Raw cards at TCGplayer market price${TRD.give.concat(TRD.get).some(trGraded) ? ", graded cards at Collectr's price or recent eBay sales" : ""}${TRD.give.concat(TRD.get).some((c) => c.own > 0) ? ", typed prices where set" : ""}.${m.missing ? ` ${m.missing} card${m.missing === 1 ? " has" : "s have"} no price and count${m.missing === 1 ? "s" : ""} as $0.` : ""}</div>
+    <div class="ts-ft mu">${past ? `Prices from the day of the ${past.k.toLowerCase()}.${m.missing ? ` ${m.missing} card${m.missing === 1 ? " had" : "s had"} no price and counted as $0.` : ""}` : `Raw cards at TCGplayer market price${TRD.give.concat(TRD.get).some(trGraded) ? ", graded cards at Collectr's price or recent eBay sales" : ""}${TRD.give.concat(TRD.get).some((c) => c.own > 0) ? ", typed prices where set" : ""}.${m.missing ? ` ${m.missing} card${m.missing === 1 ? " has" : "s have"} no price and count${m.missing === 1 ? "s" : ""} as $0.` : ""}`}</div>
   </div>`;
 }
 function trSummary() {
@@ -541,6 +541,19 @@ function trSummary() {
   paint(); addEventListener("keydown", key); document.body.appendChild(ov); ov.querySelector("[data-x]").focus();
 }
 
+// a completed deal's summary (from Trade History on the portfolio chart): the same page, at that day's prices
+function thSummary(rec) {
+  const keep = TRD, fz = (c) => ({ ...c, own: c.each > 0 ? c.each : 0, pid: null });
+  let html = "";
+  TRD = { give: (rec.give || []).map(fz), get: (rec.get || []).map(fz), pct: rec.pct, cashPct: rec.cashPct, cashIn: +rec.cashIn || 0, cashOut: +rec.cashOut || 0, cashAuto: false };
+  try { html = trSumHTML({ at: rec.at, k: pcKind(rec) }); } finally { TRD = keep; }
+  const ov = document.createElement("div"); ov.className = "ppm-ov ts-ov";
+  ov.innerHTML = `<div class="ts-wrap" role="dialog" aria-modal="true" aria-label="Trade summary"><div class="ts-bar"><span class="mu">${pcKind(rec)} · ${esc(new Date(rec.at).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }))}</span><button type="button" class="pill" data-x="1">Close</button></div>${html}</div>`;
+  const close = () => { removeEventListener("keydown", key); ov.remove(); }, key = (e) => { if (e.key === "Escape") close(); };
+  ov.onclick = (e) => { if (e.target === ov || e.target.closest("[data-x]")) close(); };
+  ov.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && e.target.closest(".ts-pic")) e.target.remove(); }, true);
+  addEventListener("keydown", key); document.body.appendChild(ov); ov.querySelector("[data-x]").focus();
+}
 // who the other person is in this trade: cards on both sides → trader, only yours → buyer, only theirs → seller
 function trRole() { const m = trMode(); return m === "sell" ? "buyer" : m === "buy" ? "seller" : "trader"; }
 /* Share with trader: a short link (and QR code) to a page where the other trader sees this trade at today's market
@@ -1626,7 +1639,7 @@ function chart() {
       const cards = (n) => n + " card" + (n === 1 ? "" : "s");
       const what = k === "Buy" ? `${cards(nin)} for ${money(Math.max(0, cash))}` : k === "Sell" ? `${cards(nout)} for ${money(Math.max(0, -cash))}`
         : [`${nin} in, ${nout} out`, cash ? (cash > 0 ? money(cash) + " paid" : money(-cash) + " received") : "no cash"].join(" · ");
-      evs.push({ t: Math.min(t1, Math.max(t0, r.at)), at: r.at, k, what }); }
+      evs.push({ t: Math.min(t1, Math.max(t0, r.at)), at: r.at, k, what, id: r.id }); }
     for (const a of pcPaid.adds) { const t = Date.parse(a.d + "T12:00:00"); if (t >= t0 - 864e5 && t <= t1 + 864e5) evs.push({ t: Math.min(t1, Math.max(t0, t)), at: t, k: "Buy", what: `${a.n} card${a.n === 1 ? "" : "s"} added${a.c > 0 ? " for " + money(a.c) : ", no price paid"}` }); }
     // buys push money in (red, up), sells take it out (green, down), mixed trades amber
     const EV = { Buy: ["var(--dn)", "▲"], Sell: ["var(--up)", "▼"], Trade: ["#F59E0B", "◆"] };
@@ -1642,8 +1655,12 @@ function chart() {
       <path d="${line(paid)}" fill="none" stroke="#F7B84B" stroke-width="2" stroke-dasharray="5 4"/>
       <path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--up)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
       ${evs.map(mark).join("")}`;
-    below = evs.length ? `<div class="pc-evs">${evs.slice(0, 4).map((e, i) => `<button type="button" data-pce="${i}"><span><b style="color:${EV[e.k][0]}">${EV[e.k][1]}</b> ${e.k} · ${pcD(e.at)}</span><span class="mu">${esc(e.what)}</span></button>`).join("")}</div><p class="pc-n mu">Paid counts what you paid for cards you added, plus cash paid for buys and trades, less cash received for sells and trades. Card-for-card swaps don't change it.</p>`
-      : `<p class="pc-n mu">Trades and imports show up as markers on the timeline.</p>`;
+    // the newest deal shows; the arrow opens the rest (four at a time, scrolling for older ones). Tap a deal for its summary.
+    const row = (e, i) => `<button type="button" data-pce="${i}"><span><b style="color:${EV[e.k][0]}">${EV[e.k][1]}</b> ${e.k} · ${pcD(e.at)}</span><span class="mu">${esc(e.what)}</span></button>`;
+    below = evs.length ? `<div class="pc-evw"><div class="pc-evs${PC.evOpen ? " open" : ""}">${(PC.evOpen ? evs : evs.slice(0, 1)).map(row).join("")}</div>
+      ${evs.length > 1 ? `<button type="button" class="pc-evt" data-pcx="1" aria-expanded="${!!PC.evOpen}" aria-label="${PC.evOpen ? "Show only the latest" : `Show all ${evs.length}`}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><span>${PC.evOpen ? "Less" : `${evs.length - 1} more`}</span></button>` : ""}</div>
+      <p class="pc-n mu">Paid counts what you paid for cards you added, plus cash paid for buys and trades, less cash received for sells and trades. Card-for-card swaps don't change it.</p>`
+      : `<p class="pc-n mu">Buys, sells and trades show up as markers on the timeline.</p>`;
   } else {
     const now = pcSplit(owned(P.items)), hl = PC_NAME[PC.hl] ? PC.hl : "", on = (k) => !hl || hl === k, saved = all.filter((r) => r.r != null);
     // every day gets a split: its own when saved, otherwise its total split by the mix of the nearest saved day
@@ -1735,7 +1752,8 @@ document.addEventListener("pointermove", (e) => { const s = e.target.closest && 
 document.addEventListener("pointerdown", (e) => { const s = e.target.closest && e.target.closest(".pc-svg"); if (s && !e.target.closest(".pc-ev")) pcHover(s, e.clientX); });
 document.addEventListener("pointerout", (e) => { const s = e.target.closest && e.target.closest(".pc-w"); if (s && !s.contains(e.relatedTarget)) pcHide(s); });
 document.addEventListener("click", (e) => {
-  const t = e.target.closest && e.target.closest("[data-pcm],[data-pcr],[data-pcs],[data-pce],[data-pcc],[data-pcrs],[data-pcpx]"); if (!t) return;
+  const t = e.target.closest && e.target.closest("[data-pcm],[data-pcr],[data-pcs],[data-pce],[data-pcc],[data-pcrs],[data-pcpx],[data-pcx]"); if (!t) return;
+  if (t.dataset.pcx) { PC.evOpen = !PC.evOpen; const box = document.querySelector(".pch"); if (box) box.innerHTML = chart(); return; }
   if (t.dataset.pcs && Date.now() - pcNoClick < 500) return; // the end of a drag isn't a tap
   if (t.dataset.pcc) { PC.cols[PC.pick] = t.dataset.pcc; pcSave(); }
   else if (t.dataset.pcrs) { delete PC.cols[PC.pick]; pcSave(); }
@@ -1744,7 +1762,8 @@ document.addEventListener("click", (e) => {
   if (t.dataset.pcm) { PC.mode = t.dataset.pcm; PC.hl = ""; PC.pick = ""; pcSave(); }
   else if (t.dataset.pcr) { PC.range = t.dataset.pcr; pcSave(); }
   else if (t.dataset.pcs) PC.pick = PC.pick === t.dataset.pcs ? "" : t.dataset.pcs;
-  else if (t.dataset.pce != null && pcNow && pcNow.evs) { const ev = pcNow.evs[+t.dataset.pce]; if (ev) toast(`${ev.k} · ${pcD(ev.at, true)}${ev.what ? ": " + ev.what : ""}`); return; }
+  else if (t.dataset.pce != null && pcNow && pcNow.evs) { const ev = pcNow.evs[+t.dataset.pce], rec = ev && ev.id && TH.find((r) => r.id === ev.id);
+    if (rec) thSummary(rec); else if (ev) toast(`${ev.k} · ${pcD(ev.at, true)}${ev.what ? ": " + ev.what : ""}`); return; }
   const box = document.querySelector(".pch"); if (box) box.innerHTML = chart();
 });
 function rowHTML(x) {
