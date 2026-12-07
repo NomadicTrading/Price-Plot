@@ -554,6 +554,28 @@ function thSummary(rec) {
   ov.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && e.target.closest(".ts-pic")) e.target.remove(); }, true);
   addEventListener("keydown", key); document.body.appendChild(ov); ov.querySelector("[data-x]").focus();
 }
+// the cards added to the portfolio on one day outside the trade analyzer (search, scan, import, by hand): what was paid
+// and what they're worth now
+function addSummary(a) {
+  const rows = a.items.slice().sort((p, q) => unit(q.x) * q.q - unit(p.x) * p.q), paid = rows.reduce((t, r) => t + (r.x.cost > 0 ? r.x.cost * r.q : 0), 0);
+  const now = rows.filter((r) => !r.gone).reduce((t, r) => t + unit(r.x) * r.q, 0), nPaid = rows.filter((r) => r.x.cost > 0).length;
+  const pic = (x) => x.img || (x.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_in_1000x1000.jpg` : "");
+  const tag = (x) => (isGraded(x) ? shortGrade(x.grade) : isSealed(x) ? "Sealed" : condLabel(x));
+  const day = new Date(a.d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const ov = document.createElement("div"); ov.className = "ppm-ov ts-ov";
+  ov.innerHTML = `<div class="ts-wrap" role="dialog" aria-modal="true" aria-label="Cards added ${esc(day)}"><div class="ts-bar"><span class="mu">Buy · ${esc(day)}</span><button type="button" class="pill" data-x="1">Close</button></div>
+    <div class="ts-card"><div class="ts-hd"><h3 class="ts-t">Cards added</h3><span class="ts-br"><img src="/brand/icon-small.svg" width="22" height="22" alt=""><span>Price<span class="pp-dot">·</span>Plot<small class="mu">${esc(day)}</small></span></span></div>
+      <div class="mu" style="font-size:12.5px;margin:2px 0 6px">${a.n} card${a.n === 1 ? "" : "s"} added outside the trade analyzer (search, scan, import or by hand)</div>
+      ${rows.map(({ x, q, gone }) => `<div class="ts-r" style="grid-template-columns:34px minmax(0,1fr) auto"><span class="ts-pic">${pic(x) ? `<img src="${esc(pic(x))}" alt="">` : ""}</span>
+        <span class="ts-m"><b>${esc(x.name)}</b>${snHTML(x.set, x.num)}<span class="ts-tg"><i>${esc(tag(x))}</i>${x.var && x.var !== "Normal" ? `<i>${esc(x.var)}</i>` : ""}${q > 1 ? `<i>×${q}</i>` : ""}${gone ? `<i>${pcKind(gone) === "Sell" ? "Sold" : "Traded"} ${esc(pcD(gone.at))}</i>` : ""}</span></span>
+        <span class="ts-v" style="text-align:right"><b>${x.cost > 0 ? money(x.cost * q) : "—"}</b><small class="mu">${x.cost > 0 ? "paid" : "no price paid"}</small>${gone ? "" : `<small>now ${money(unit(x) * q)}</small>`}</span></div>`).join("")}
+      <div class="ts-l tot"><span>Paid${nPaid < rows.length ? ` (${nPaid} of ${rows.length} with a price)` : ""}</span><b>${money(paid)}</b></div>
+      <div class="ts-l"><span>Worth now${rows.some((r) => r.gone) ? " (still in your portfolio)" : ""}</span><b>${money(now)}</b></div></div></div>`;
+  const close = () => { removeEventListener("keydown", key); ov.remove(); }, key = (e) => { if (e.key === "Escape") close(); };
+  ov.onclick = (e) => { if (e.target === ov || e.target.closest("[data-x]")) close(); };
+  ov.addEventListener("error", (e) => { if (e.target.tagName === "IMG" && e.target.closest(".ts-pic")) e.target.remove(); }, true);
+  addEventListener("keydown", key); document.body.appendChild(ov); ov.querySelector("[data-x]").focus();
+}
 // who the other person is in this trade: cards on both sides → trader, only yours → buyer, only theirs → seller
 function trRole() { const m = trMode(); return m === "sell" ? "buyer" : m === "buy" ? "seller" : "trader"; }
 /* Share with trader: a short link (and QR code) to a page where the other trader sees this trade at today's market
@@ -1582,12 +1604,12 @@ const pcKind = (r) => ((r.give || []).length && (r.get || []).length ? "Trade" :
 function pcPaidFn() {
   const deals = TH.filter((r) => r.st === "done"), fromDeal = new Set(deals.flatMap((r) => (r.get || []).map((c) => c.newId).filter(Boolean)));
   const base = []; // [day, cost, how many] for cards added outside the analyzer (search, scan, import, by hand): each counts as a buy
-  for (const x of P.items) if (x.qty > 0 && !x.watch && !fromDeal.has(x.id)) base.push([x.added || "", x.cost > 0 ? x.cost * x.qty : 0, x.qty]);
-  for (const r of deals) for (const c of r.give || []) if (c.snap && c.took > 0 && !fromDeal.has(c.pid)) base.push([c.snap.added || "", c.snap.cost > 0 ? c.snap.cost * c.took : 0, c.took]);
+  for (const x of P.items) if (x.qty > 0 && !x.watch && !fromDeal.has(x.id)) base.push([x.added || "", x.cost > 0 ? x.cost * x.qty : 0, x.qty, { x, q: x.qty }]);
+  for (const r of deals) for (const c of r.give || []) if (c.snap && c.took > 0 && !fromDeal.has(c.pid)) base.push([c.snap.added || "", c.snap.cost > 0 ? c.snap.cost * c.took : 0, c.took, { x: c.snap, q: c.took, gone: r }]);
   const cash = deals.map((r) => [pcDay(r.at), (+r.cashOut || 0) - (+r.cashIn || 0)]);
   const f = (d) => { let v = 0; for (const [a, c] of base) if (!a || a <= d) v += c; for (const [a, c] of cash) if (a <= d) v += c; return Math.round(v * 100) / 100; };
   // those cards as buy markers, one per day they were added
-  const byDay = new Map(); for (const [a, c, n] of base) if (a) { const y = byDay.get(a) || { n: 0, c: 0 }; y.n += n; y.c += c; byDay.set(a, y); }
+  const byDay = new Map(); for (const [a, c, n, it] of base) if (a) { const y = byDay.get(a) || { n: 0, c: 0, items: [] }; y.n += n; y.c += c; y.items.push(it); byDay.set(a, y); }
   f.adds = [...byDay].map(([d, y]) => ({ d, ...y }));
   return f;
 }
@@ -1640,7 +1662,7 @@ function chart() {
       const what = k === "Buy" ? `${cards(nin)} for ${money(Math.max(0, cash))}` : k === "Sell" ? `${cards(nout)} for ${money(Math.max(0, -cash))}`
         : [`${nin} in, ${nout} out`, cash ? (cash > 0 ? money(cash) + " paid" : money(-cash) + " received") : "no cash"].join(" · ");
       evs.push({ t: Math.min(t1, Math.max(t0, r.at)), at: r.at, k, what, id: r.id }); }
-    for (const a of pcPaid.adds) { const t = Date.parse(a.d + "T12:00:00"); if (t >= t0 - 864e5 && t <= t1 + 864e5) evs.push({ t: Math.min(t1, Math.max(t0, t)), at: t, k: "Buy", what: `${a.n} card${a.n === 1 ? "" : "s"} added${a.c > 0 ? " for " + money(a.c) : ", no price paid"}` }); }
+    for (const a of pcPaid.adds) { const t = Date.parse(a.d + "T12:00:00"); if (t >= t0 - 864e5 && t <= t1 + 864e5) evs.push({ t: Math.min(t1, Math.max(t0, t)), at: t, k: "Buy", what: `${a.n} card${a.n === 1 ? "" : "s"} added${a.c > 0 ? " for " + money(a.c) : ", no price paid"}`, add: a }); }
     // buys push money in (red, up), sells take it out (green, down), mixed trades amber
     const EV = { Buy: ["var(--dn)", "▲"], Sell: ["var(--up)", "▼"], Trade: ["#F59E0B", "◆"] };
     // each marker sits on the dotted Paid line, where the line is at that day
@@ -1773,7 +1795,7 @@ document.addEventListener("click", (e) => {
   else if (t.dataset.pcr) { PC.range = t.dataset.pcr; pcSave(); }
   else if (t.dataset.pcs) PC.pick = PC.pick === t.dataset.pcs ? "" : t.dataset.pcs;
   else if (t.dataset.pce != null && pcNow && pcNow.evs) { const ev = pcNow.evs[+t.dataset.pce], rec = ev && ev.id && TH.find((r) => r.id === ev.id);
-    if (rec) thSummary(rec); else if (ev) toast(`${ev.k} · ${pcD(ev.at, true)}${ev.what ? ": " + ev.what : ""}`); return; }
+    if (rec) thSummary(rec); else if (ev && ev.add) addSummary(ev.add); else if (ev) toast(`${ev.k} · ${pcD(ev.at, true)}${ev.what ? ": " + ev.what : ""}`); return; }
   const box = document.querySelector(".pch"); if (box) box.innerHTML = chart();
 });
 function rowHTML(x) {
