@@ -1612,23 +1612,34 @@ function chart() {
     below = evs.length ? `<div class="pc-evs">${evs.slice(0, 4).map((e, i) => `<button type="button" data-pce="${i}"><span><b style="color:#F59E0B">▲</b> ${e.k} · ${pcD(e.at)}</span><span class="mu">${esc(e.what)}</span></button>`).join("")}</div><p class="pc-n mu">Tap a marker to find the trade or import that moved your total.</p>`
       : `<p class="pc-n mu">Trades and imports show up as markers on the timeline.</p>`;
   } else {
-    const now = pcSplit(owned(P.items)), sp = rows.filter((r) => r.r != null), on = (k) => !PC.only || PC.only === k;
-    // the shaded layers cover only the days that have the split saved
-    const pl = (list, vals) => "M" + list.map((r, i) => `${X(r.t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("L");
-    const pb = (list, vals) => list.map((r, i) => [r, i]).reverse().map(([r, i]) => `L${X(r.t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("");
-    const st = { r: sp.map((r) => r.r), g: sp.map((r) => r.r + r.g), s: sp.map((r) => r.r + r.g + r.s) };
-    const z = (list) => `L${X(list[list.length - 1].t).toFixed(1)},${Y(0).toFixed(1)}L${X(list[0].t).toFixed(1)},${Y(0).toFixed(1)}Z`;
-    const fromS = sp[0];
+    const now = pcSplit(owned(P.items)), on = (k) => !PC.only || PC.only === k, saved = all.filter((r) => r.r != null);
+    // every day gets a split: its own when saved, otherwise its total split by the mix of the nearest saved day
+    // (today's mix when no day has one yet). Those estimated days are shaded lighter and marked "est."
+    const mixOf = (r) => { const tot = r.r + r.g + r.s; return tot > 0 ? { r: r.r / tot, g: r.g / tot, s: r.s / tot } : null; };
+    const nowMix = mixOf(now) || { r: 1, g: 0, s: 0 };
+    const split = rows.map((r) => {
+      if (r.r != null) return { r: r.r, g: r.g, s: r.s, est: false };
+      let nb = null; for (const y of saved) if (!nb || Math.abs(y.t - r.t) < Math.abs(nb.t - r.t)) nb = y;
+      const mx = (nb && mixOf(nb)) || nowMix; return { r: r.v * mx.r, g: r.v * mx.g, s: r.v * mx.s, est: true };
+    });
+    pcNow.split = split;
+    const pl = (idx, vals) => "M" + idx.map((i) => `${X(rows[i].t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("L");
+    const pb = (idx, vals) => idx.slice().reverse().map((i) => `L${X(rows[i].t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("");
+    const z = (idx) => `L${X(rows[idx[idx.length - 1]].t).toFixed(1)},${Y(0).toFixed(1)}L${X(rows[idx[0]].t).toFixed(1)},${Y(0).toFixed(1)}Z`;
+    const st = { r: split.map((x) => x.r), g: split.map((x) => x.r + x.g), s: split.map((x) => x.r + x.g + x.s) };
+    const layers = (idx, op) => (PC.only ? `<path d="${pl(idx, split.map((x) => x[PC.only]))}${z(idx)}" fill="${PC_COL[PC.only]}" fill-opacity="${op}"/>`
+      : `<path d="${pl(idx, st.r)}${z(idx)}" fill="${PC_COL.r}" fill-opacity="${op}"/><path d="${pl(idx, st.g)}${pb(idx, st.r)}Z" fill="${PC_COL.g}" fill-opacity="${op}"/><path d="${pl(idx, st.s)}${pb(idx, st.g)}Z" fill="${PC_COL.s}" fill-opacity="${op}"/>`);
+    // all days lightly, then the stretches of saved days at full strength on top
+    const runs = []; let run = [];
+    split.forEach((x, i) => { if (!x.est) run.push(i); else { if (run.length >= 2) runs.push(run); run = []; } }); if (run.length >= 2) runs.push(run);
+    const anyEst = split.some((x) => x.est);
+    const bands = layers(rows.map((_, i) => i), anyEst ? ".38" : ".85") + runs.map((r) => layers(r, ".85")).join("");
+    const fromS = split[0];
     top = `<div class="pc-ch" style="color:${col}">${chg(ch, first)} <span class="mu">${since}</span></div>`;
-    let bands = "";
-    if (sp.length >= 2) {
-      if (PC.only) bands = `<path d="${pl(sp, sp.map((r) => r[PC.only]))}${z(sp)}" fill="${PC_COL[PC.only]}" fill-opacity=".85"/>`;
-      else bands = `<path d="${pl(sp, st.r)}${z(sp)}" fill="${PC_COL.r}" fill-opacity=".85"/><path d="${pl(sp, st.g)}${pb(sp, st.r)}Z" fill="${PC_COL.g}" fill-opacity=".85"/><path d="${pl(sp, st.s)}${pb(sp, st.g)}Z" fill="${PC_COL.s}" fill-opacity=".85"/>`;
-    }
-    body = `${grid}${bands}${PC.only && sp.length >= 2 ? "" : `<path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--fg)" stroke-width="1.6" stroke-linejoin="round"/>`}`;
+    body = `${grid}${bands}${PC.only ? "" : `<path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--fg)" stroke-width="1.6" stroke-linejoin="round"/>`}`;
     below = `<div class="pc-chips">${["r", "g", "s"].map((k) => { const a = fromS && fromS[k] > 0 ? ((now[k] - fromS[k]) / fromS[k]) * 100 : null;
       return `<button type="button" data-pcs="${k}" aria-pressed="${PC.only === k}" class="${on(k) ? "" : "off"}"><span><i style="background:${PC_COL[k]}"></i>${PC_NAME[k]}</span><b>${money(now[k])}</b>${a != null ? `<small style="color:var(${a >= 0 ? "--up" : "--dn"})">${a >= 0 ? "+" : "−"}${Math.abs(a).toFixed(1)}%</small>` : ""}</button>`; }).join("")}</div>
-      <p class="pc-n mu">${sp.length >= 2 ? "Tap Raw, Graded or Sealed to show just that part. " : ""}${sp.length < rows.length ? "The split starts from " + (sp.length ? pcD(sp[0].t) : "today") + "; earlier days show the total only." : ""}</p>`;
+      <p class="pc-n mu">Tap Raw, Graded or Sealed to show just that part.${anyEst ? ` Lighter shading is estimated: those days were saved before the split was kept, so their total is split by the mix of ${saved.length ? "the nearest day that has one" : "your portfolio today"}.` : ""}</p>`;
   }
   return `${seg}${top}<div class="pc-w"><svg class="pc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Portfolio value ${since}: ${money(first)} to ${money(last)}">${body}${xl}
     <g class="pc-hov" style="display:none"><line class="pc-x" y1="${m.t}" y2="${H - m.b}"/><circle class="pc-dot" r="5"/></g></svg><div class="pc-tip" hidden></div></div>${pills}${below}`;
@@ -1639,7 +1650,7 @@ function pcHover(svg, cx) {
   let best = 0; for (let i = 1; i < N.rows.length; i++) if (Math.abs(N.X(N.rows[i].t) - x) < Math.abs(N.X(N.rows[best].t) - x)) best = i;
   const r = N.rows[best], px = N.X(r.t), py = N.Y(r.v), g = svg.querySelector(".pc-hov"), tip = svg.parentNode.querySelector(".pc-tip");
   g.style.display = ""; const ln = g.querySelector(".pc-x"); ln.setAttribute("x1", px); ln.setAttribute("x2", px); const d = g.querySelector(".pc-dot"); d.setAttribute("cx", px); d.setAttribute("cy", py);
-  const extra = N.mode === "paid" ? ` · paid ${money(N.paid[best])}` : N.mode === "split" && r.r != null ? ` · raw ${pcK(r.r)} · graded ${pcK(r.g)} · sealed ${pcK(r.s)}` : "";
+  const extra = N.mode === "paid" ? ` · paid ${money(N.paid[best])}` : N.mode === "split" && N.split && N.split[best] ? (({ r: a, g: b, s: c, est }) => ` · raw ${pcK(a)} · graded ${pcK(b)} · sealed ${pcK(c)}${est ? " (est.)" : ""}`)(N.split[best]) : "";
   tip.hidden = false; tip.innerHTML = `<b>${money(r.v)}</b> <span class="mu">${pcD(r.t, true)}${r.carried ? " (last saved before)" : ""}${extra}</span>`;
   const left = Math.max(0, Math.min(box.width - tip.offsetWidth, (px / N.W) * box.width - tip.offsetWidth / 2)); tip.style.left = left + "px";
 }
