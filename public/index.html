@@ -135,7 +135,7 @@ label.pill{display:inline-block}
 .pch{margin-top:12px;max-width:640px}
 .pc-mode{margin-bottom:10px;font-size:13.5px}.pc-mode button{flex:1}.pc-rng{margin-top:8px;font-size:13px}.pc-rng button{flex:1;padding:6px 0}
 .pc-ch{font-weight:700;margin-bottom:4px}.pc-ch .mu{font-weight:400}
-.pc-w{position:relative;padding-top:26px}.pc-svg{display:block;width:100%;height:auto;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.pc-w{position:relative;padding-top:26px}.pc-svg{display:block;width:100%;height:auto;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .pc-g{stroke:var(--line);stroke-width:1}.pc-t{font-size:11px;fill:var(--mut)}.pc-base{stroke:var(--mut);stroke-width:1;stroke-dasharray:3 4}
 .pc-x{stroke:var(--fg);stroke-opacity:.5;stroke-width:1}.pc-dot{fill:var(--bg);stroke:var(--fg);stroke-width:2.5}.pc-ev{cursor:pointer}
 .pc-tip{position:absolute;top:0;max-width:100%;box-sizing:border-box;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:3px 10px;font-size:12px;line-height:1.35;pointer-events:none;z-index:1}
@@ -144,6 +144,11 @@ label.pill{display:inline-block}
 .pc-lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin:2px 0 0}.pc-lg span{display:inline-flex;align-items:center;gap:6px}.pc-lg i{display:inline-block;width:14px;height:3px;border-radius:2px}.pc-lg i.dash{height:0;border-top:2px dashed #F7B84B}
 .pc-evs{margin-top:10px;background:var(--soft);border-radius:12px;padding:2px 12px}.pc-evs button{display:flex;justify-content:space-between;gap:10px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:var(--fg);font:inherit;font-size:13px;padding:9px 0;text-align:left;cursor:pointer}.pc-evs button:last-child{border-bottom:0}
 .pc-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.pc-chips button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:1px solid var(--line);background:var(--soft);color:var(--fg);border-radius:12px;padding:8px 10px;font:inherit;text-align:left;cursor:pointer}.pc-chips button[aria-pressed="true"]{border-color:var(--fg)}.pc-chips button.off{opacity:.45}.pc-chips span{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--mut)}.pc-chips i{width:10px;height:10px;border-radius:3px}.pc-chips small{font-size:12px}
+.pc-chips button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transition:transform .12s,box-shadow .12s}.pc-chips button.pk{border-color:var(--fg)}.pc-chips button.lift{transform:scale(1.06);box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:1;position:relative}.pc-chips.dragging button:not(.lift){opacity:.7}
+.pc-pick{margin-top:8px;background:var(--soft);border-radius:12px;padding:10px 12px}.pc-pkh{display:flex;justify-content:space-between;align-items:center}
+.pc-sw{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.pc-sw button{width:34px;height:34px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}.pc-sw button[aria-pressed="true"]{border-color:var(--fg);box-shadow:inset 0 0 0 2px var(--bg)}
+.pc-cu{position:relative;width:34px;height:34px;border-radius:50%;overflow:hidden;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);cursor:pointer}.pc-cu input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
+.pc-pka{display:flex;gap:8px;flex-wrap:wrap}.pc-pka .pill{margin-left:0}
 #pfq{flex:1;min-width:160px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:999px;padding:7px 14px}
 .pr{position:relative;overflow:hidden;border-bottom:1px solid var(--line)}.prc{position:relative;z-index:1;display:flex;justify-content:space-between;gap:12px;padding:12px 2px;background:var(--bg);transition:transform .2s ease;touch-action:pan-y pinch-zoom}.prc.drag{transition:none}.pr.open .prc{transform:translateX(-84px)}
 .prx{position:absolute;right:0;top:0;bottom:0;width:84px;border:0;background:#d92d20;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
@@ -1367,6 +1372,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=158"></script>
+<script src="/portfolio.js?v=160"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>

@@ -1545,8 +1545,12 @@ function filtered() {
    Each day keeps its total, what you'd paid and the raw/graded/sealed split (days saved before the split
    existed have the total only; what you'd paid then is rebuilt from each card's cost and the day it was added). */
 const PC_KEY = "pp_pfchart";
-let PC = (() => { try { return { mode: "line", range: "all", only: "", ...JSON.parse(localStorage.getItem(PC_KEY) || "{}") }; } catch { return { mode: "line", range: "all", only: "" }; } })();
-const pcSave = () => { try { localStorage.setItem(PC_KEY, JSON.stringify({ mode: PC.mode, range: PC.range })); } catch {} };
+let PC = (() => { try { return { mode: "line", range: "all", hl: "", pick: "", cols: {}, order: ["r", "g", "s"], ...JSON.parse(localStorage.getItem(PC_KEY) || "{}") }; } catch { return { mode: "line", range: "all", hl: "", pick: "", cols: {}, order: ["r", "g", "s"] }; } })();
+if (!Array.isArray(PC.order) || PC.order.slice().sort().join() !== "g,r,s") PC.order = ["r", "g", "s"]; if (!PC.cols || typeof PC.cols !== "object") PC.cols = {};
+const pcSave = () => { try { localStorage.setItem(PC_KEY, JSON.stringify({ mode: PC.mode, range: PC.range, cols: PC.cols, order: PC.order })); } catch {} };
+// Breakdown colors (tap a box to pick one) and order (press, hold and drag a box), kept on this phone
+const PC_SW = ["#F59E0B", "#5aa9e6", "#9b8afb", "#4ccf74", "#ff6b5e", "#f472b6", "#2dd4bf", "#9aa0a6"];
+const pcC = (k) => (/^#[0-9a-f]{6}$/i.test(PC.cols[k] || "") ? PC.cols[k] : PC_COL[k]);
 const PC_R = [["1w", "1W", 7], ["1m", "1M", 30], ["3m", "3M", 91], ["6m", "6M", 182], ["1y", "1Y", 365], ["all", "All", 0]];
 const PC_COL = { r: "#F59E0B", g: "#5aa9e6", s: "#9b8afb" }, PC_NAME = { r: "Raw", g: "Graded", s: "Sealed" };
 let pcNow = null; // what the drag readout needs: the points on screen and how to place them
@@ -1612,7 +1616,7 @@ function chart() {
     below = evs.length ? `<div class="pc-evs">${evs.slice(0, 4).map((e, i) => `<button type="button" data-pce="${i}"><span><b style="color:#F59E0B">▲</b> ${e.k} · ${pcD(e.at)}</span><span class="mu">${esc(e.what)}</span></button>`).join("")}</div><p class="pc-n mu">Tap a marker to find the trade or import that moved your total.</p>`
       : `<p class="pc-n mu">Trades and imports show up as markers on the timeline.</p>`;
   } else {
-    const now = pcSplit(owned(P.items)), on = (k) => !PC.only || PC.only === k, saved = all.filter((r) => r.r != null);
+    const now = pcSplit(owned(P.items)), hl = PC_NAME[PC.hl] ? PC.hl : "", on = (k) => !hl || hl === k, saved = all.filter((r) => r.r != null);
     // every day gets a split: its own when saved, otherwise its total split by the mix of the nearest saved day
     // (today's mix when no day has one yet). Those estimated days are shaded lighter and marked "est."
     const mixOf = (r) => { const tot = r.r + r.g + r.s; return tot > 0 ? { r: r.r / tot, g: r.g / tot, s: r.s / tot } : null; };
@@ -1626,9 +1630,11 @@ function chart() {
     const pl = (idx, vals) => "M" + idx.map((i) => `${X(rows[i].t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("L");
     const pb = (idx, vals) => idx.slice().reverse().map((i) => `L${X(rows[i].t).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join("");
     const z = (idx) => `L${X(rows[idx[idx.length - 1]].t).toFixed(1)},${Y(0).toFixed(1)}L${X(rows[idx[0]].t).toFixed(1)},${Y(0).toFixed(1)}Z`;
-    const st = { r: split.map((x) => x.r), g: split.map((x) => x.r + x.g), s: split.map((x) => x.r + x.g + x.s) };
-    const layers = (idx, op) => (PC.only ? `<path d="${pl(idx, split.map((x) => x[PC.only]))}${z(idx)}" fill="${PC_COL[PC.only]}" fill-opacity="${op}"/>`
-      : `<path d="${pl(idx, st.r)}${z(idx)}" fill="${PC_COL.r}" fill-opacity="${op}"/><path d="${pl(idx, st.g)}${pb(idx, st.r)}Z" fill="${PC_COL.g}" fill-opacity="${op}"/><path d="${pl(idx, st.s)}${pb(idx, st.g)}Z" fill="${PC_COL.s}" fill-opacity="${op}"/>`);
+    // the layers stack in the boxes' order, first box at the bottom. A part held down on the chart (hl) moves to
+    // the bottom at full strength, with the other two faded above it, until it's tapped again.
+    const O = hl ? [hl, ...PC.order.filter((k) => k !== hl)] : PC.order, c0 = split.map((x) => x[O[0]]), c1 = split.map((x, i) => c0[i] + x[O[1]]), c2 = split.map((x, i) => c1[i] + x[O[2]]);
+    const fo = (k, op) => (hl && k !== hl ? ".12" : op);
+    const layers = (idx, op) => `<path data-pcb="${O[0]}" d="${pl(idx, c0)}${z(idx)}" fill="${pcC(O[0])}" fill-opacity="${fo(O[0], op)}"/><path data-pcb="${O[1]}" d="${pl(idx, c1)}${pb(idx, c0)}Z" fill="${pcC(O[1])}" fill-opacity="${fo(O[1], op)}"/><path data-pcb="${O[2]}" d="${pl(idx, c2)}${pb(idx, c1)}Z" fill="${pcC(O[2])}" fill-opacity="${fo(O[2], op)}"/>`;
     // all days lightly, then the stretches of saved days at full strength on top
     const runs = []; let run = [];
     split.forEach((x, i) => { if (!x.est) run.push(i); else { if (run.length >= 2) runs.push(run); run = []; } }); if (run.length >= 2) runs.push(run);
@@ -1636,14 +1642,56 @@ function chart() {
     const bands = layers(rows.map((_, i) => i), anyEst ? ".38" : ".85") + runs.map((r) => layers(r, ".85")).join("");
     const fromS = split[0];
     top = `<div class="pc-ch" style="color:${col}">${chg(ch, first)} <span class="mu">${since}</span></div>`;
-    body = `${grid}${bands}${PC.only ? "" : `<path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--fg)" stroke-width="1.6" stroke-linejoin="round"/>`}`;
-    below = `<div class="pc-chips">${["r", "g", "s"].map((k) => { const a = fromS && fromS[k] > 0 ? ((now[k] - fromS[k]) / fromS[k]) * 100 : null;
-      return `<button type="button" data-pcs="${k}" aria-pressed="${PC.only === k}" class="${on(k) ? "" : "off"}"><span><i style="background:${PC_COL[k]}"></i>${PC_NAME[k]}</span><b>${money(now[k])}</b>${a != null ? `<small style="color:var(${a >= 0 ? "--up" : "--dn"})">${a >= 0 ? "+" : "−"}${Math.abs(a).toFixed(1)}%</small>` : ""}</button>`; }).join("")}</div>
-      <p class="pc-n mu">Tap Raw, Graded or Sealed to show just that part.${anyEst ? ` Lighter shading is estimated: those days were saved before the split was kept, so their total is split by the mix of ${saved.length ? "the nearest day that has one" : "your portfolio today"}.` : ""}</p>`;
+    body = `${grid}${bands}${hl ? `<path d="${line(c0)}" fill="none" stroke="${pcC(hl)}" stroke-width="2" stroke-linejoin="round"/>` : `<path d="${line(rows.map((r) => r.v))}" fill="none" stroke="var(--fg)" stroke-width="1.6" stroke-linejoin="round"/>`}`;
+    const pk = PC.pick && PC_NAME[PC.pick] ? PC.pick : "";
+    below = `<div class="pc-chips">${PC.order.map((k) => { const a = fromS && fromS[k] > 0 ? ((now[k] - fromS[k]) / fromS[k]) * 100 : null;
+      return `<button type="button" data-pcs="${k}" aria-expanded="${pk === k}" aria-label="${PC_NAME[k]}: change its color, or press and hold to move it" class="${on(k) ? "" : "off"}${pk === k ? " pk" : ""}"><span><i style="background:${pcC(k)}"></i>${PC_NAME[k]}</span><b>${money(now[k])}</b>${a != null ? `<small style="color:var(${a >= 0 ? "--up" : "--dn"})">${a >= 0 ? "+" : "−"}${Math.abs(a).toFixed(1)}%</small>` : ""}</button>`; }).join("")}</div>
+      ${pk ? `<div class="pc-pick"><div class="pc-pkh"><b>${PC_NAME[pk]} color</b><button type="button" class="pill sm2" data-pcpx="1">Done</button></div>
+        <div class="pc-sw" role="group" aria-label="${PC_NAME[pk]} color">${PC_SW.map((c) => `<button type="button" data-pcc="${c}" aria-label="${c}" aria-pressed="${pcC(pk).toLowerCase() === c.toLowerCase()}" style="background:${c}"></button>`).join("")}<label class="pc-cu" title="Any color"><span class="vh">Any color</span><input type="color" data-pccu="1" value="${pcC(pk)}"></label></div>
+        ${PC.cols[pk] ? `<div class="pc-pka"><button type="button" class="pill sm2" data-pcrs="1">Reset color</button></div>` : ""}</div>` : ""}
+      <p class="pc-n mu">${hl ? `Showing ${PC_NAME[hl]} on its own, from $0. Tap it on the chart to go back. ` : ""}Tap a box to change its color; press and hold a box, then drag, to move it. Press and hold a part of the chart to see it on its own.${anyEst ? ` Lighter shading is estimated: those days were saved before the split was kept, so their total is split by the mix of ${saved.length ? "the nearest day that has one" : "your portfolio today"}.` : ""}</p>`;
   }
   return `${seg}${top}<div class="pc-w"><svg class="pc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Portfolio value ${since}: ${money(first)} to ${money(last)}">${body}${xl}
     <g class="pc-hov" style="display:none"><line class="pc-x" y1="${m.t}" y2="${H - m.b}"/><circle class="pc-dot" r="5"/></g></svg><div class="pc-tip" hidden></div></div>${pills}${below}`;
 }
+// any color, from the color wheel
+document.addEventListener("input", (e) => { if (!e.target.dataset || !e.target.dataset.pccu || !PC.pick) return; PC.cols[PC.pick] = e.target.value; pcSave();
+  const box = document.querySelector(".pch"); if (box) { box.innerHTML = chart(); } });
+// press, hold and drag a Breakdown box to move it; the chart's layers follow the boxes' order
+let pcLP = null, pcDrag = null, pcNoClick = 0;
+document.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest && e.target.closest(".pc-chips [data-pcs]"); if (!b) return;
+  const x0 = e.clientX, y0 = e.clientY; clearTimeout(pcLP && pcLP.t);
+  pcLP = { x0, y0, t: setTimeout(() => { pcDrag = { b, wrap: b.parentNode }; b.classList.add("lift"); b.parentNode.classList.add("dragging"); try { navigator.vibrate && navigator.vibrate(15); } catch {} }, 380) };
+});
+document.addEventListener("pointermove", (e) => {
+  if (pcLP && !pcDrag && Math.hypot(e.clientX - pcLP.x0, e.clientY - pcLP.y0) > 8) { clearTimeout(pcLP.t); pcLP = null; }
+  if (!pcDrag) return;
+  const kids = [...pcDrag.wrap.querySelectorAll("[data-pcs]")], over = kids.find((k) => { const r = k.getBoundingClientRect(); return k !== pcDrag.b && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 20 && e.clientY <= r.bottom + 20; });
+  if (over) { const a = kids.indexOf(pcDrag.b), z = kids.indexOf(over); pcDrag.wrap.insertBefore(pcDrag.b, a < z ? over.nextSibling : over); }
+});
+const pcDrop = () => {
+  if (pcLP) { clearTimeout(pcLP.t); pcLP = null; } if (!pcDrag) return;
+  PC.order = [...pcDrag.wrap.querySelectorAll("[data-pcs]")].map((k) => k.dataset.pcs); pcSave(); pcNoClick = Date.now(); pcDrag = null;
+  const box = document.querySelector(".pch"); if (box) box.innerHTML = chart();
+};
+document.addEventListener("pointerup", pcDrop); document.addEventListener("pointercancel", pcDrop);
+document.addEventListener("touchmove", (e) => { if (pcDrag) e.preventDefault(); }, { passive: false });
+document.addEventListener("contextmenu", (e) => { if (e.target.closest && e.target.closest(".pc-chips")) e.preventDefault(); });
+// press and hold a part of the Breakdown chart to see it on its own; tap it again to go back
+let pcBP = null;
+document.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest && e.target.closest("[data-pcb]"); if (!b) return;
+  const k = b.dataset.pcb; clearTimeout(pcBP && pcBP.t);
+  pcBP = { k, x0: e.clientX, y0: e.clientY, held: false, t: setTimeout(() => { pcBP.held = true; PC.hl = k; try { navigator.vibrate && navigator.vibrate(15); } catch {} const box = document.querySelector(".pch"); if (box) box.innerHTML = chart(); }, 450) };
+});
+document.addEventListener("pointermove", (e) => { if (pcBP && !pcBP.held && Math.hypot(e.clientX - pcBP.x0, e.clientY - pcBP.y0) > 10) { clearTimeout(pcBP.t); pcBP = null; } });
+const pcBUp = () => {
+  if (!pcBP) return; clearTimeout(pcBP.t); const was = pcBP; pcBP = null;
+  if (!was.held && PC.hl && was.k === PC.hl) { PC.hl = ""; const box = document.querySelector(".pch"); if (box) box.innerHTML = chart(); }
+};
+document.addEventListener("pointerup", pcBUp); document.addEventListener("pointercancel", () => { if (pcBP) { clearTimeout(pcBP.t); pcBP = null; } });
+document.addEventListener("contextmenu", (e) => { if (e.target.closest && e.target.closest(".pc-svg")) e.preventDefault(); });
 // dragging across the chart: the day under your finger
 function pcHover(svg, cx) {
   const N = pcNow; if (!N) return; const box = svg.getBoundingClientRect(), x = ((cx - box.left) / box.width) * N.W;
@@ -1659,10 +1707,15 @@ document.addEventListener("pointermove", (e) => { const s = e.target.closest && 
 document.addEventListener("pointerdown", (e) => { const s = e.target.closest && e.target.closest(".pc-svg"); if (s && !e.target.closest(".pc-ev")) pcHover(s, e.clientX); });
 document.addEventListener("pointerout", (e) => { const s = e.target.closest && e.target.closest(".pc-w"); if (s && !s.contains(e.relatedTarget)) pcHide(s); });
 document.addEventListener("click", (e) => {
-  const t = e.target.closest && e.target.closest("[data-pcm],[data-pcr],[data-pcs],[data-pce]"); if (!t) return;
-  if (t.dataset.pcm) { PC.mode = t.dataset.pcm; PC.only = ""; pcSave(); }
+  const t = e.target.closest && e.target.closest("[data-pcm],[data-pcr],[data-pcs],[data-pce],[data-pcc],[data-pcrs],[data-pcpx]"); if (!t) return;
+  if (t.dataset.pcs && Date.now() - pcNoClick < 500) return; // the end of a drag isn't a tap
+  if (t.dataset.pcc) { PC.cols[PC.pick] = t.dataset.pcc; pcSave(); }
+  else if (t.dataset.pcrs) { delete PC.cols[PC.pick]; pcSave(); }
+  else if (t.dataset.pcpx) PC.pick = "";
+  else
+  if (t.dataset.pcm) { PC.mode = t.dataset.pcm; PC.hl = ""; PC.pick = ""; pcSave(); }
   else if (t.dataset.pcr) { PC.range = t.dataset.pcr; pcSave(); }
-  else if (t.dataset.pcs) PC.only = PC.only === t.dataset.pcs ? "" : t.dataset.pcs;
+  else if (t.dataset.pcs) PC.pick = PC.pick === t.dataset.pcs ? "" : t.dataset.pcs;
   else if (t.dataset.pce != null && pcNow && pcNow.evs) { const ev = pcNow.evs[+t.dataset.pce]; if (ev) toast(`${ev.k} · ${pcD(ev.at, true)}${ev.what ? ": " + ev.what : ""}`); return; }
   const box = document.querySelector(".pch"); if (box) box.innerHTML = chart();
 });
