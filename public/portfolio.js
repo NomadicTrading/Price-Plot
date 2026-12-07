@@ -557,18 +557,22 @@ function thSummary(rec) {
 // the cards added to the portfolio on one day outside the trade analyzer (search, scan, import, by hand): what was paid
 // and what they're worth now
 function addSummary(a) {
-  const rows = a.items.slice().sort((p, q) => unit(q.x) * q.q - unit(p.x) * p.q), paid = rows.reduce((t, r) => t + (r.x.cost > 0 ? r.x.cost * r.q : 0), 0);
-  const now = rows.filter((r) => !r.gone).reduce((t, r) => t + unit(r.x) * r.q, 0), nPaid = rows.filter((r) => r.x.cost > 0).length;
   const pic = (x) => x.img || (x.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_in_1000x1000.jpg` : "");
   const tag = (x) => (isGraded(x) ? shortGrade(x.grade) : isSealed(x) ? "Sealed" : condLabel(x));
+  // the same card added that day in separate entries (another portfolio, another row) shows as one line
+  const m = new Map();
+  for (const it of a.items) { const x = it.x, k = [x.name, x.set, x.num, x.var, tag(x), it.gone ? it.gone.id : ""].map((v) => String(v || "").toLowerCase()).join("|");
+    const y = m.get(k) || { x, q: 0, paid: 0, cq: 0, now: 0, gone: it.gone }; y.q += it.q; if (x.cost > 0) { y.paid += x.cost * it.q; y.cq += it.q; } y.now += unit(x) * it.q; if (!y.x.img && x.img) y.x = x; m.set(k, y); }
+  const rows = [...m.values()].sort((p, q) => q.now - p.now), paid = rows.reduce((t, r) => t + r.paid, 0);
+  const now = rows.filter((r) => !r.gone).reduce((t, r) => t + r.now, 0), nPaid = rows.filter((r) => r.paid > 0).length;
   const day = new Date(a.d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   const ov = document.createElement("div"); ov.className = "ppm-ov ts-ov";
   ov.innerHTML = `<div class="ts-wrap" role="dialog" aria-modal="true" aria-label="Cards added ${esc(day)}"><div class="ts-bar"><span class="mu">Buy · ${esc(day)}</span><button type="button" class="pill" data-x="1">Close</button></div>
     <div class="ts-card"><div class="ts-hd"><h3 class="ts-t">Cards added</h3><span class="ts-br"><img src="/brand/icon-small.svg" width="22" height="22" alt=""><span>Price<span class="pp-dot">·</span>Plot<small class="mu">${esc(day)}</small></span></span></div>
       <div class="mu" style="font-size:12.5px;margin:2px 0 6px">${a.n} card${a.n === 1 ? "" : "s"} added outside the trade analyzer (search, scan, import or by hand)</div>
-      ${rows.map(({ x, q, gone }) => `<div class="ts-r" style="grid-template-columns:34px minmax(0,1fr) auto"><span class="ts-pic">${pic(x) ? `<img src="${esc(pic(x))}" alt="">` : ""}</span>
+      ${rows.map(({ x, q, gone, paid: pd, cq, now: nv }) => `<div class="ts-r" style="grid-template-columns:34px minmax(0,1fr) auto"><span class="ts-pic">${pic(x) ? `<img src="${esc(pic(x))}" alt="">` : ""}</span>
         <span class="ts-m"><b>${esc(x.name)}</b>${snHTML(x.set, x.num)}<span class="ts-tg"><i>${esc(tag(x))}</i>${x.var && x.var !== "Normal" ? `<i>${esc(x.var)}</i>` : ""}${q > 1 ? `<i>×${q}</i>` : ""}${gone ? `<i>${pcKind(gone) === "Sell" ? "Sold" : "Traded"} ${esc(pcD(gone.at))}</i>` : ""}</span></span>
-        <span class="ts-v" style="text-align:right"><b>${x.cost > 0 ? money(x.cost * q) : "—"}</b><small class="mu">${x.cost > 0 ? "paid" : "no price paid"}</small>${gone ? "" : `<small>now ${money(unit(x) * q)}</small>`}</span></div>`).join("")}
+        <span class="ts-v" style="text-align:right"><b>${pd > 0 ? money(pd) : "—"}</b><small class="mu">${pd > 0 ? (cq < q ? `paid for ${cq} of ${q}` : "paid") : "no price paid"}</small>${gone ? "" : `<small>now ${money(nv)}</small>`}</span></div>`).join("")}
       <div class="ts-l tot"><span>Paid${nPaid < rows.length ? ` (${nPaid} of ${rows.length} with a price)` : ""}</span><b>${money(paid)}</b></div>
       <div class="ts-l"><span>Worth now${rows.some((r) => r.gone) ? " (still in your portfolio)" : ""}</span><b>${money(now)}</b></div></div></div>`;
   const close = () => { removeEventListener("keydown", key); ov.remove(); }, key = (e) => { if (e.key === "Escape") close(); };
