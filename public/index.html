@@ -107,7 +107,7 @@ svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:no
 .tc-btns{display:flex;flex-direction:column;gap:6px;width:100%}.tc-btns .btn{margin:0;text-align:center;font:inherit;font-size:13px;font-weight:700;padding:8px 6px;cursor:pointer}
 .tls{margin-top:8px;font-size:13.5px}.tls>summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-height:32px;cursor:pointer;list-style:none;-webkit-user-select:none;user-select:none}
 .tls>summary::-webkit-details-marker{display:none}.tls>summary::marker{content:""}.tls>summary b{font-size:16px}.tls>summary .sq-chev{margin-left:4px;width:6px;height:6px;align-self:center}.tls[open]>summary .sq-chev{transform:rotate(-135deg) translate(-2px,-2px)}
-.tps{display:block;font-size:11.5px}.tls a.tll-row{display:flex;gap:6px;align-items:baseline;color:inherit;text-decoration:none}.tls a.tll-row b{margin-left:auto}.tls .sq-ls{margin-top:4px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:4px}.tls-all{margin-top:8px}.tls-win{max-width:440px;max-height:calc(100dvh - 32px)}.tls-win .sq-ls li{padding:7px 0}
+.tls a.tll-row{display:flex;gap:6px;align-items:baseline;color:inherit;text-decoration:none}.tls a.tll-row b{margin-left:auto}.tls .sq-ls{margin-top:4px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:4px}.tls-all{margin-top:8px}.tls-win{max-width:440px;max-height:calc(100dvh - 32px)}.tls-win .sq-ls li{padding:7px 0}
 .tci-b{flex:none;align-self:flex-start;padding:0;border:0;background:none;cursor:zoom-in;border-radius:6px}.tci-b img{display:block}
 .tc-pr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:6px 0 2px}.tc-pv{font-size:24px;font-weight:700;letter-spacing:-.4px;white-space:nowrap}
 .tc-pv small{font-size:12px;font-weight:700;margin-right:5px;letter-spacing:0}.tc-pl{font-size:12px;flex-basis:100%}
@@ -1042,16 +1042,14 @@ const tSoldList=d=>!d||d.loading||d.error?null:d.sold.map(x=>({...x,c2:tcN(x.con
 const tDay=t=>new Date(t).toLocaleDateString(undefined,{month:"short",day:"numeric",...(Date.now()-t>300*864e5?{year:"numeric"}:{})});
 const tCode=n=>(TCOND.find(x=>x[0]===n)||[])[1]||"";
 const tShip=x=>x.ship==null?"":x.ship>0?"incl. "+pf(x.ship)+" ship":"free ship";
-/* the price and its shipping, e.g. "$64.99 + $1.31 ship" or "$64.99 + free ship" */
-const tPS=x=>x.ship==null?pf(x.price)+", shipping not given":pf(x.price)+" + "+(x.ship>0?pf(x.ship)+" ship":"free ship");
-const tSaleRow=(x,full)=>`<li><span style="white-space:nowrap">${tDay(x.t)}</span><span class="mu">${esc(tCode(x.c2))}${x.qty>1?" ×"+x.qty:""}<span class="tps">${esc(tPS(x))}</span></span><b>${pf(x.tot)}</b></li>`;
+const tSaleRow=(x,full)=>`<li><span style="white-space:nowrap">${tDay(x.t)}</span><span class="mu">${esc(tCode(x.c2))}${x.qty>1?" ×"+x.qty:""}</span><b>${pf(x.tot)}</b></li>`;
 function tcgLastSold(d){
  if(!d)return"";
  if(d.loading)return`<div class="tls mu">Last sold: loading…</div>`;
  if(d.error)return`<div class="tls mu">Last sold: unavailable right now</div>`;
  const L=tSoldList(d);if(!L.length)return`<div class="tls mu">No recent sales for ${tconds.size?"the selected condition"+(tconds.size>1?"s":""):"any condition"}</div>`;
  const more=L.slice(1);
- return`<details class="tls" id="tls"${tLsOpen?" open":""}><summary><span class="mu">Last sold</span> <b>${pf(L[0].tot)}</b> <span class="mu">· ${tDay(L[0].t)} · ${esc(tCode(L[0].c2))}${L[0].qty>1?" ×"+L[0].qty:""} · ${esc(tPS(L[0]))}</span><i class="sq-chev" aria-hidden="true"></i></summary>
+ return`<details class="tls" id="tls"${tLsOpen?" open":""}><summary><span class="mu">Last sold</span> <b>${pf(L[0].tot)}</b> <span class="mu">· ${tDay(L[0].t)} · ${esc(tCode(L[0].c2))}${L[0].qty>1?" ×"+L[0].qty:""} · incl. shipping</span><i class="sq-chev" aria-hidden="true"></i></summary>
   ${more.length?`<ul class="sq-ls">${more.map(x=>tSaleRow(x)).join("")}</ul>`:`<div class="mu" style="font-size:12.5px">No earlier sales.</div>`}</details>`}
 /* Lowest listed: the cheapest live TCGplayer listing (price + shipping) for the selected conditions and printing,
    with every listing, cheapest first, in a dropdown; each row opens the card on TCGplayer at that condition */
@@ -1061,8 +1059,8 @@ function tcgLowList(d){
  const L=d.listings.map(x=>({...x,c2:tcN(x.cond),tot:+(x.price+(x.ship>0?x.ship:0)).toFixed(2)})).filter(x=>tpPrintOk(x)&&tpLangOk(x)&&tconds.has(x.c2)).sort((a,b)=>a.tot-b.tot);
  if(!L.length)return`<div class="tls mu">No live listings for ${tconds.size?"the selected condition"+(tconds.size>1?"s":""):"any condition"}</div>`;
  const n=L.reduce((a,x)=>a+(x.qty||1),0),href=x=>{const u=new URL(d.url||"https://www.tcgplayer.com/");if(x.c2)u.searchParams.set("Condition",x.c2);if(x.print)u.searchParams.set("Printing",x.print);u.searchParams.set("Language",x.lang||"English");return u.href};
- const row=x=>`<li><a class="tll-row" href="${esc(href(x))}" target="_blank" rel="noopener" style="flex:1"><span class="mu">${esc(tCode(x.c2))}${x.qty>1?" ×"+x.qty:""}${x.seller?" · "+esc(x.seller):""}${x.direct?" · Direct":""}<span class="tps">${esc(tPS(x))}</span></span><b>${pf(x.tot)}</b></a></li>`;
- return`<details class="tls" id="tll"${tLlOpen?" open":""}><summary><span class="mu">Lowest listed</span> <b>${pf(L[0].tot)}</b> <span class="mu">· ${esc(tCode(L[0].c2))} · ${esc(tPS(L[0]))} · ${n} listed</span><i class="sq-chev" aria-hidden="true"></i></summary>
+ const row=x=>`<li><a class="tll-row" href="${esc(href(x))}" target="_blank" rel="noopener" style="flex:1"><span class="mu">${esc(tCode(x.c2))}${x.qty>1?" ×"+x.qty:""}${x.seller?" · "+esc(x.seller):""}${x.direct?" · Direct":""}</span><b>${pf(x.tot)}</b></a></li>`;
+ return`<details class="tls" id="tll"${tLlOpen?" open":""}><summary><span class="mu">Lowest listed</span> <b>${pf(L[0].tot)}</b> <span class="mu">· ${esc(tCode(L[0].c2))} · incl. shipping · ${n} listed</span><i class="sq-chev" aria-hidden="true"></i></summary>
   <ul class="sq-ls">${L.map(row).join("")}</ul></details>`}
 /* open dropdowns fill the card box down to its bottom edge and scroll inside themselves (each at least ~4 rows tall) */
 function fitTls(){const ds=["tls","tll"].map(id=>$(id)).filter(d=>d&&d.open&&d.querySelector(".sq-ls"));if(!ds.length)return;const box=ds[0].closest(".tc");if(!box)return;
@@ -1308,8 +1306,8 @@ function drawSealed(){
  const hasHist=hist.length>1,showCh=hasHist||(tover&&ok);
  $("tcg").innerHTML=`<div class="tc"><div style="flex:1;min-width:0"><b>${esc(s.name)}</b> <span class="mu">${esc(s.set||"")} · Sealed</span>
   <div class="tc-pr">${s.px==null&&s.nm==null?`<span class="mu">Looking up the price…</span>`:`<span class="tc-pv">${pf(s.px??s.nm)}</span><span class="mu tc-pl">market</span>`}</div>
-  ${ok?(lst.length?`<div class="sm">Lowest listed <b>${money(tot(lst[0]))}</b> <span class="mu">${esc(tPS(lst[0]))} · ${lst.length} listing${lst.length===1?"":"s"}</span></div>`:"")
-   +(sold.length?`<div class="sm">Last sold <b>${money(tot(sold[0]))}</b> <span class="mu">· ${esc(dt(sold[0]))} · ${esc(tPS(sold[0]))}</span></div>${sold.length>1?`<details class="tls"><summary class="mu">Previous sales</summary>${sold.slice(1,11).map(x=>`<div class="mu">${esc(dt(x))} · <b>${money(tot(x))}</b>${x.qty>1?" ×"+x.qty:""} · ${esc(tPS(x))}</div>`).join("")}</details>`:""}`:`<div class="sm mu">No recent TCGplayer sales.</div>`):d&&d.error?`<div class="sm mu">TCGplayer sales unavailable right now.</div>`:`<div class="sm mu">Loading sales…</div>`}
+  ${ok?(lst.length?`<div class="sm">Lowest listed <b>${money(tot(lst[0]))}</b> <span class="mu">incl. shipping · ${lst.length} listing${lst.length===1?"":"s"}</span></div>`:"")
+   +(sold.length?`<div class="sm">Last sold <b>${money(tot(sold[0]))}</b> <span class="mu">· ${esc(dt(sold[0]))} · incl. shipping</span></div>${sold.length>1?`<details class="tls"><summary class="mu">Previous sales</summary>${sold.slice(1,11).map(x=>`<div class="mu">${esc(dt(x))} · <b>${money(tot(x))}</b>${x.qty>1?" ×"+x.qty:""}</div>`).join("")}</details>`:""}`:`<div class="sm mu">No recent TCGplayer sales.</div>`):d&&d.error?`<div class="sm mu">TCGplayer sales unavailable right now.</div>`:`<div class="sm mu">Loading sales…</div>`}
  </div><div class="tc-r"><button type="button" class="tci-b" data-zoom="1" aria-label="Enlarge the picture"><img class="tci" id="tci" src="${esc(img)}" alt="${esc(s.name)}" data-alt="${esc(s.image||"")}"></button>
   <div class="tc-btns"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open TCGplayer</a><button class="btn o" type="button" data-addsealed="1">+ Add to portfolio</button><button class="btn o" type="button" data-addtr="1">⇄ Add to trade</button><button class="btn o" type="button" data-altcg="1">Set alert</button></div></div></div>
 <div class="ch-h"><div><h2>Market Price</h2><div class="mu" style="font-size:12.5px">TCGplayer weekly market price${tover?", with sold sales and live listings":""}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none"><button class="pill" type="button" style="white-space:nowrap" data-tover="1" aria-pressed="${tover}">Sales &amp; listings</button><button class="pill" type="button" style="white-space:nowrap" data-tboll="1" aria-pressed="${tboll}" title="20-week average of the market price, with a band 2 standard deviations either side">Bollinger bands</button></div></div>
