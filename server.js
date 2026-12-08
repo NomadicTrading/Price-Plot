@@ -1036,11 +1036,13 @@ async function tpSalesFeed(id, conditions, maxPages) {
 }
 const TP_COND_IDS = { "Near Mint": 1, "Lightly Played": 2, "Moderately Played": 3, "Heavily Played": 4, "Damaged": 5 };
 const TP_COND_PAGES = Math.max(0, Number(process.env.TCG_COND_SALES_PAGES) || 6); // per condition, 25 sales per page
-// deep: when the all-conditions feed was cut off before a year back (busy cards), also read each condition's own feed,
-// so a filter like Lightly Played or Reverse Holofoil isn't left with only the few that fit in the newest mixed sales.
+// deep: also read each condition's own feed, so a filter like Lightly Played or Reverse Holofoil isn't left with only
+// the few that fit in the newest mixed sales.
 async function tpSales(id, deep) {
   const all = await tpSalesFeed(id, [], TP_SALES_PAGES);
-  if (!deep || !all.more || !TP_COND_PAGES) return all.sales;
+  // also read each condition's own feed: on busy cards the mixed feed is cut off, and when TCGplayer only hands out
+  // a few sales per request (no sign-in, or an expired cookie) each condition still gets its own few
+  if (!deep || !TP_COND_PAGES) return all.sales;
   const seen = new Set(all.sales.map((x) => [x.date, x.price, x.cond, x.print, x.lang, x.qty].join("|")));
   const out = [...all.sales];
   const conds = Object.entries(TP_COND_IDS);
