@@ -1005,21 +1005,51 @@ async function tpPost(url, body, signedIn) {
   if (!r.ok || !j) throw new Error(r.status === 403 || r.status === 429 ? "TCGplayer is refusing requests from the server right now" : `TCGplayer returned ${r.status}`);
   return j;
 }
-async function tpSales(id) {
+// Pages through TCGplayer's sales feed, newest first, until it runs out, reaches a year back, or hits maxPages.
+// conditions: TCGplayer condition ids (1 Near Mint, 2 Lightly Played, 3 Moderately Played, 4 Heavily Played, 5 Damaged);
+// empty means every condition. Returns the sales and whether more were left unread.
+const TP_SALE_YEAR = 365 * 864e5;
+async function tpSalesFeed(id, conditions, maxPages) {
   const out = [];
-  for (let p = 0; p < TP_SALES_PAGES; p++) {
-    const j = await tpPost(`https://mpapi.tcgplayer.com/v2/product/${id}/latestsales`, { conditions: [], languages: [], variants: [], listingType: "All", offset: p * 25, limit: 25 }, true);
+  let more = false;
+  for (let p = 0; p < maxPages; p++) {
+    const j = await tpPost(`https://mpapi.tcgplayer.com/v2/product/${id}/latestsales`, { conditions, languages: [], variants: [], listingType: "All", offset: out.length, limit: 25, time: Date.now() }, true);
     const d = j.data || [];
+    let oldest = Infinity;
     for (const s of d) {
       const price = Number(s.purchasePrice), date = new Date(s.orderDate);
-      if (!(price > 0) || isNaN(date)) continue;
+      if (isNaN(date)) continue;
+      oldest = Math.min(oldest, +date);
+      if (!(price > 0)) continue;
       out.push({
         price, ship: s.shippingPrice != null ? Number(s.shippingPrice) : null, date: date.toISOString(),
         cond: s.condition || "", print: s.variant || "", lang: s.language || "", qty: Number(s.quantity) || 1,
         title: s.title || "", lt: s.listingType || "",
       });
     }
-    if (d.length < 25 || j.nextPage === "" || j.nextPage === false) break;
+    // TCGplayer says whether there is a next page; a short page alone doesn't mean the end (it can return fewer than asked)
+    const next = j.nextPage === "Yes" || j.nextPage === true || (j.totalResults != null && out.length < Number(j.totalResults));
+    if (!d.length || !next || Date.now() - oldest > TP_SALE_YEAR) { more = false; break; }
+    more = true;
+  }
+  return { sales: out, more };
+}
+const TP_COND_IDS = { "Near Mint": 1, "Lightly Played": 2, "Moderately Played": 3, "Heavily Played": 4, "Damaged": 5 };
+const TP_COND_PAGES = Math.max(0, Number(process.env.TCG_COND_SALES_PAGES) || 6); // per condition, 25 sales per page
+// deep: when the all-conditions feed was cut off before a year back (busy cards), also read each condition's own feed,
+// so a filter like Lightly Played or Reverse Holofoil isn't left with only the few that fit in the newest mixed sales.
+async function tpSales(id, deep) {
+  const all = await tpSalesFeed(id, [], TP_SALES_PAGES);
+  if (!deep || !all.more || !TP_COND_PAGES) return all.sales;
+  const seen = new Set(all.sales.map((x) => [x.date, x.price, x.cond, x.print, x.lang, x.qty].join("|")));
+  const out = [...all.sales];
+  const conds = Object.entries(TP_COND_IDS);
+  const runs = await Promise.all(conds.map(([name, cid]) => tpSalesFeed(id, [cid], TP_COND_PAGES).then((r) => ({ name, r })).catch((e) => (console.error("tcg sales", name + ":", e.message), null))));
+  for (const run of runs) {
+    if (!run) continue;
+    // only trust the filtered feed if it really gave back that condition
+    if (run.r.sales.some((x) => tpCond(x.cond) !== run.name)) { console.error("tcg sales: condition filter ignored for", run.name); continue; }
+    for (const x of run.r.sales) { const k = [x.date, x.price, x.cond, x.print, x.lang, x.qty].join("|"); if (!seen.has(k)) { seen.add(k); out.push(x); } }
   }
   return out;
 }
@@ -1188,7 +1218,7 @@ app.get("/api/tcgplayer", async (req, res) => {
   if (hit && hit.exp > Date.now()) return res.json(hit.data);
   const warnings = [];
   const [s, l, hi] = await Promise.all([
-    tpSales(id).catch((e) => (console.error("tcg sales:", e.message), warnings.push("Sold sales unavailable: " + e.message), null)),
+    tpSales(id, true).catch((e) => (console.error("tcg sales:", e.message), warnings.push("Sold sales unavailable: " + e.message), null)),
     tpListings(id).catch((e) => (console.error("tcg listings:", e.message), warnings.push("Live listings unavailable: " + e.message), null)),
     tpHistory(id).catch((e) => (console.error("tcg history:", e.message), warnings.push("Weekly sales history unavailable: " + e.message), null)),
   ]);
