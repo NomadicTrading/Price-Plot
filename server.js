@@ -1011,10 +1011,11 @@ async function tpPost(url, body, signedIn) {
 const TP_SALE_YEAR = 365 * 864e5;
 async function tpSalesFeed(id, conditions, maxPages) {
   const out = [];
-  let more = false;
+  let more = false, seen = 0;
   for (let p = 0; p < maxPages; p++) {
-    const j = await tpPost(`https://mpapi.tcgplayer.com/v2/product/${id}/latestsales`, { conditions, languages: [], variants: [], listingType: "All", offset: out.length, limit: 25, time: Date.now() }, true);
+    const j = await tpPost(`https://mpapi.tcgplayer.com/v2/product/${id}/latestsales`, { conditions, languages: [], variants: [], listingType: "All", offset: seen, limit: 25 }, true);
     const d = j.data || [];
+    seen += d.length;
     let oldest = Infinity;
     for (const s of d) {
       const price = Number(s.purchasePrice), date = new Date(s.orderDate);
@@ -1028,7 +1029,8 @@ async function tpSalesFeed(id, conditions, maxPages) {
       });
     }
     // TCGplayer says whether there is a next page; a short page alone doesn't mean the end (it can return fewer than asked)
-    const next = j.nextPage === "Yes" || j.nextPage === true || (j.totalResults != null && out.length < Number(j.totalResults));
+    // keep going while a page comes back full, or while TCGplayer says there's more
+    const next = d.length >= 25 || j.nextPage === "Yes" || j.nextPage === true || (j.totalResults != null && out.length < Number(j.totalResults));
     if (!d.length || !next || Date.now() - oldest > TP_SALE_YEAR) { more = false; break; }
     more = true;
   }
