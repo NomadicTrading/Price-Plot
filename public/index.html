@@ -107,7 +107,7 @@ svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:no
 .tc-btns{display:flex;flex-direction:column;gap:6px;width:100%}.tc-btns .btn{margin:0;text-align:center;font:inherit;font-size:13px;font-weight:700;padding:8px 6px;cursor:pointer}
 .tls{margin-top:8px;font-size:13.5px}.tls>summary{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px;min-height:32px;cursor:pointer;list-style:none;-webkit-user-select:none;user-select:none}
 .tls>summary::-webkit-details-marker{display:none}.tls>summary::marker{content:""}.tls>summary b{font-size:16px}.tls>summary .sq-chev{margin-left:4px;width:6px;height:6px;align-self:center}.tls[open]>summary .sq-chev{transform:rotate(-135deg) translate(-2px,-2px)}
-.tls .sq-ls{margin-top:4px}.tls-all{margin-top:8px}.tls-win{max-width:440px;max-height:calc(100dvh - 32px)}.tls-win .sq-ls li{padding:7px 0}
+.tls .sq-ls{margin-top:4px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:4px}.tls-all{margin-top:8px}.tls-win{max-width:440px;max-height:calc(100dvh - 32px)}.tls-win .sq-ls li{padding:7px 0}
 .tci-b{flex:none;align-self:flex-start;padding:0;border:0;background:none;cursor:zoom-in;border-radius:6px}.tci-b img{display:block}
 .tc-pr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:6px 0 2px}.tc-pv{font-size:24px;font-weight:700;letter-spacing:-.4px;white-space:nowrap}
 .tc-pv small{font-size:12px;font-weight:700;margin-right:5px;letter-spacing:0}.tc-pl{font-size:12px;flex-basis:100%}
@@ -1029,6 +1029,7 @@ ${tover&&tid?`<div class="lg"><span><i style="background:var(--mut)"></i>Sold</s
 <a class="btn o" href="${esc(tcgSearch(tQ))}" target="_blank" rel="noopener">Search TCGplayer for this card</a>
 <p class="sm">Market prices are TCGplayer market prices, updated daily. Sold cards and live listings come straight from TCGplayer's product page and refresh every 30 minutes; TCGplayer doesn't link individual sales, so tapping one opens the card on TCGplayer filtered to that condition.${tpd&&tpd.warnings&&tpd.warnings.length?" "+esc(tpd.warnings.join(" ")):""}${TM.left!=null?` ${esc(TM.left)} price lookups left today.`:""}</p>`;
  tcgTable(null);
+ fitTls();{const im=$("tci");if(im&&!im.complete)im.addEventListener("load",fitTls)}
  const ti=$("tci");if(ti)ti.onerror=()=>{const rest=(ti.dataset.alt||"").split(" ").filter(Boolean);if(rest.length){ti.dataset.alt=rest.slice(1).join(" ");ti.src=rest[0]}else ti.remove()};if(ti&&ti.complete&&!ti.naturalWidth)ti.onerror();
  tpts=[];
  if(tover&&tid)tpSlider(tpd);
@@ -1047,10 +1048,14 @@ function tcgLastSold(d){
  if(d.loading)return`<div class="tls mu">Last sold: loading…</div>`;
  if(d.error)return`<div class="tls mu">Last sold: unavailable right now</div>`;
  const L=tSoldList(d);if(!L.length)return`<div class="tls mu">No recent sales for ${tconds.size?"the selected condition"+(tconds.size>1?"s":""):"any condition"}</div>`;
- const more=L.slice(1,6);
+ const more=L.slice(1);
  return`<details class="tls" id="tls"${tLsOpen?" open":""}><summary><span class="mu">Last sold</span> <b>${pf(L[0].tot)}</b> <span class="mu">· ${tDay(L[0].t)} · ${esc(tCode(L[0].c2))}${L[0].qty>1?" ×"+L[0].qty:""} · incl. shipping</span><i class="sq-chev" aria-hidden="true"></i></summary>
-  ${more.length?`<ul class="sq-ls">${more.map(x=>tSaleRow(x)).join("")}</ul>`:`<div class="mu" style="font-size:12.5px">No earlier sales.</div>`}
-  ${L.length>1?`<button type="button" class="pill tls-all" data-tsall="1">See all ${L.length} sales</button>`:""}</details>`}
+  ${more.length?`<ul class="sq-ls">${more.map(x=>tSaleRow(x)).join("")}</ul>`:`<div class="mu" style="font-size:12.5px">No earlier sales.</div>`}</details>`}
+/* the open dropdown fills the card box down to its bottom edge and scrolls inside itself (at least ~4 rows tall) */
+function fitTls(){const d=$("tls"),ul=d&&d.open&&d.querySelector(".sq-ls");if(!ul)return;const box=d.closest(".tc");if(!box)return;
+ ul.style.maxHeight="0px";const pb=parseFloat(getComputedStyle(box).paddingBottom)||0,avail=box.getBoundingClientRect().bottom-pb-ul.getBoundingClientRect().top;
+ ul.style.maxHeight=Math.max(avail,132)+"px"}
+addEventListener("resize",()=>fitTls());
 function tcgAllSold(){const c=TM&&TM.cards[tci];if(!c)return;const tid=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"",L=tSoldList(TPD.get(tid));if(!L)return;
  const ov=document.createElement("div");ov.className="ppm-ov";
  ov.innerHTML=`<div class="ppm tls-win" role="dialog" aria-modal="true" aria-labelledby="tls-t"><div class="sq-h"><h3 id="tls-t">TCGplayer sales</h3><button type="button" class="ppm-x plain" data-x="1">Close</button></div>
@@ -1058,7 +1063,7 @@ function tcgAllSold(){const c=TM&&TM.cards[tci];if(!c)return;const tid=c.tcgId||
   <ul class="sq-ls">${L.map(x=>tSaleRow(x,true)).join("")}</ul></div>`;
  const close=()=>{removeEventListener("keydown",key);ov.remove()},key=e=>{if(e.key==="Escape")close()};
  ov.onclick=e=>{if(e.target===ov||e.target.closest("[data-x]"))close()};addEventListener("keydown",key);document.body.appendChild(ov);ov.querySelector("[data-x]").focus()}
-document.addEventListener("toggle",e=>{if(e.target&&e.target.id==="tls")tLsOpen=e.target.open},true);
+document.addEventListener("toggle",e=>{if(e.target&&e.target.id==="tls"){tLsOpen=e.target.open;fitTls()}},true);
 /* the card picture, enlarged over the page: the largest picture that loads; tap anywhere or Escape to close */
 let tZoom=[];
 function tcgZoom(){const shown=$("tci");ppZoom([...tZoom,shown&&shown.currentSrc],TM&&TM.cards[tci]?TM.cards[tci].name:"Card")}
