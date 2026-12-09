@@ -2175,7 +2175,15 @@ function thumb(x) {
 }
 function wantImg(x) { return x.img === undefined || (x.img === null && Date.now() - (x.imgT || 0) > RETRY); }
 function fetchImgs(list) {
-  for (const x of list) if (wantImg(x) && !busy.has(x.id)) { busy.add(x.id); queue.push(x); }
+  let ch = false;
+  for (const x of list) {
+    // a card whose TCGplayer product is already known (from Collectr, a search, a scan or a pasted link) uses that
+    // product's picture: no lookup by name, which misses cards like World Championship deck exclusives
+    if (!x.img && /^\d+$/.test(String(x.tcgId || ""))) { x.img = `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_200w.jpg`; x.big = `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_400w.jpg`; x.imgT = Date.now(); ch = true;
+      const el = document.querySelector(`[data-pid="${x.id}"]`); if (el) el.outerHTML = thumb(x); continue; }
+    if (wantImg(x) && !busy.has(x.id)) { busy.add(x.id); queue.push(x); }
+  }
+  if (ch) { clearTimeout(saveT); saveT = setTimeout(store, 800); }
   pump();
 }
 function pump() {
