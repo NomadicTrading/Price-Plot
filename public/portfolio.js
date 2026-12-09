@@ -1769,6 +1769,15 @@ const langOf = (x) => { const t = [x.set, x.cat, x.name].join(" "); return /japa
   if (n) store();
   try { localStorage.setItem("pp_jpfix5", "1"); } catch {}
 })();
+// English cards that weren't found on TCGplayer get looked up once more (searches with "&" in them, and promo
+// numbers like SM247, used to miss)
+(() => {
+  try { if (localStorage.getItem("pp_enfix1") === "1") return; } catch { return; }
+  let n = 0;
+  for (const x of P.items) if (langOf(x) === "en" && !x.tcgId && x.qty > 0 && !isGraded(x)) { if (!x.img) { x.img = undefined; delete x.imgT; } x.pTry = 0; delete x.pWhy; n++; }
+  if (n) store();
+  try { localStorage.setItem("pp_enfix1", "1"); } catch {}
+})();
 const pffOn = () => Object.entries(PFF).filter(([, v]) => v !== "" && v != null);
 const pffLabel = (k, v) => k === "set" ? v : k === "vmin" ? `≥ ${money(+v)} each` : k === "vmax" ? `≤ ${money(+v)} each` : ((PFF_OPTS[k] || []).find((o) => o[0] === v) || [, v])[1];
 const isSealedX = (x) => isSealed(x);

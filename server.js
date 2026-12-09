@@ -1307,6 +1307,7 @@ async function imgFromTcgplayerJp(name, set, num) {
     const rn = r.customAttributes?.number || (/\s-\s([\w/]+)$/.exec(r.productName || "") || [])[1] || "";
     const nameSc = sameWords(nm, String(r.productName || "").replace(/\s-\s[\w/]+$/, "").replace(/\s*\([^)]*\)\s*/g, " "));
     if (nameSc < 0.5) continue;
+    if (/jumbo|oversize/i.test((r.productName || "") + " " + (r.setName || "")) !== /jumbo|oversize/i.test(name + " " + set)) continue; // not the jumbo version
     // the set has to match too (by its name or TCGplayer's name for it): a Charizard numbered 006 from another
     // Japanese set is a different card
     const setSc = Math.max(setSim(st, r.setName || ""), alias ? setSim(alias, r.setName || "") : 0);
@@ -1327,26 +1328,35 @@ async function imgFromTcgplayerJp(name, set, num) {
 }
 async function imgFromTcgplayer(name, set, num, cat) {
   const line = TP_LINES[String(cat || "").toLowerCase()];
-  const j = await tpPost("https://mp-search-api.tcgplayer.com/v1/search/request?" + new URLSearchParams({ q: `${name} ${set}`.slice(0, 120), isList: "false" }), {
-    algorithm: "sales_synonym_v2", from: 0, size: 24,
-    filters: { term: line ? { productLineName: [line] } : /pokemon/i.test(cat || "pokemon") ? { productLineName: ["pokemon"] } : {}, range: {}, match: {} }, // English Pokémon cards: never a Japanese product
-    listingSearch: { context: { cart: {} }, filters: { term: { sellerStatus: "Live", channelId: 0 }, range: { quantity: { gte: 1 } }, exclude: { channelExclusion: 0 } } },
-    context: { cart: {}, shippingCountry: "US", userProfile: {} }, settings: { useFuzzySearch: true, didYouMean: {} }, sort: {},
-  });
-  const rs = ((j.results || [])[0] || {}).results || [];
-  let best = null, bs = 0;
-  for (const r of rs) {
-    const id = String(Math.round(Number(r.productId) || 0)); if (id === "0") continue;
-    const rn = r.customAttributes?.number || (/\s-\s([\w/]+)$/.exec(r.productName || "") || [])[1] || "";
-    let sc = sameWords(set, r.setName || "") * 4 + sameWords(name, String(r.productName || "").replace(/\s-\s[\w/]+$/, "")) * 3;
-    if (num && rn) sc += cardNo(rn) === cardNo(num) ? 4 : -2;
-    if (!line && !/pokemon/i.test(r.productLineName || "pokemon")) sc -= 3;
-    if (sc > bs) { bs = sc; best = { id, set: r.setName, market: Number(r.marketPrice) > 0 ? Number(r.marketPrice) : null }; }
+  const lines = line ? [line] : /pokemon/i.test(cat || "pokemon") ? ["pokemon"] : null; // English Pokémon cards: never a Japanese product
+  // "&" and brackets confuse TCGplayer's search ("Reshiram & Charizard GX Sun & Moon Promo" found nothing)
+  const clean = (t) => String(t || "").replace(/[&()]/g, " ").replace(/\s+/g, " ").trim();
+  const n = /[a-z0-9]/i.test(num) ? cardNo(num) : "";
+  // promo numbers like SM247 or SWSH050 name one card on their own, so the set name doesn't have to match
+  // (Collectr's "Sun & Moon Promo" is TCGplayer's "SM Promos")
+  const promo = /^[a-z]{2,5}\d{1,4}$/i.test(String(num || "").trim());
+  const wantJumbo = /jumbo|oversize/i.test(name + " " + set);
+  let best = null, bs = 0; const seen = new Set();
+  for (const q of [`${clean(name)} ${clean(set)}`, n ? `${clean(name)} ${String(num).split("/")[0]}` : "", clean(name)]) {
+    if (!q.trim()) continue;
+    for (const r of await tpFind(q, lines).catch(() => [])) {
+      const id = String(Math.round(Number(r.productId) || 0)); if (id === "0" || seen.has(id)) continue; seen.add(id);
+      const rn = r.customAttributes?.number || (/\s-\s([\w/]+)$/.exec(r.productName || "") || [])[1] || "";
+      const nameSc = sameWords(name, String(r.productName || "").replace(/\s-\s[\w/]+$/, ""));
+      let sc = sameWords(set, r.setName || "") * 4 + nameSc * 3;
+      if (n && rn) sc += cardNo(rn) === n ? (promo && nameSc >= 0.6 ? 8 : 4) : -2;
+      if (!line && !/pokemon/i.test(r.productLineName || "pokemon")) sc -= 3;
+      // many promos also come as a jumbo (oversized) card with the same name and number: only pick that one when it's the jumbo
+      if (/jumbo|oversize/i.test((r.productName || "") + " " + (r.setName || "")) !== wantJumbo) sc -= 8;
+      if (sc > bs) { bs = sc; best = { id, set: r.setName, market: Number(r.marketPrice) > 0 ? Number(r.marketPrice) : null, num: !!(n && rn && cardNo(rn) === n) }; }
+    }
+    if (best && best.num && bs >= 7) break; // the right number and name: no need to search again
   }
   return best && bs >= 3 ? { img: `https://tcgplayer-cdn.tcgplayer.com/product/${best.id}_200w.jpg`, big: `https://tcgplayer-cdn.tcgplayer.com/product/${best.id}_400w.jpg`, tcgId: best.id, market: best.market } : null;
 }
 async function imgFromPokemonTcg(name, set, num) {
-  const clean = name.replace(/\s*\([^)]*\)\s*/g, " ").replace(/["\\]/g, "").trim(); if (!clean) return null;
+  // pokemontcg.io spells GX and EX cards with a hyphen: "Reshiram & Charizard-GX", "Charizard-EX"
+  const clean = name.replace(/\s*\([^)]*\)\s*/g, " ").replace(/["\\]/g, "").trim().replace(/\s+(GX|EX)$/, "-$1"); if (!clean) return null;
   const n = cardNo(num);
   const q = [`name:"${clean}"`, ...(n ? [`number:${n}`] : [])].join(" ");
   const r = await fetch("https://api.pokemontcg.io/v2/cards?" + new URLSearchParams({ q, pageSize: "40", select: "id,name,number,set,images,tcgplayer" }), { headers: PTCG_KEY ? { "X-Api-Key": PTCG_KEY } : {}, signal: AbortSignal.timeout(15000) });
@@ -1365,7 +1375,7 @@ app.get("/api/cardimg", async (req, res) => {
   // English cards, and an English picture (and price) for a Japanese card is wrong. TCGplayer sells Japanese cards
   // but no Chinese or Korean ones, so those keep the picture Collectr gave them, or none.
   const lang = cardLang(name, set, cat);
-  const key = (lang ? "img7:" + lang + ":" : "img:") + [cat, set, name, num].map((x) => norm(x)).join("|");
+  const key = (lang ? "img7:" + lang + ":" : "img2:") + [cat, set, name, num].map((x) => norm(x)).join("|");
   const hit = imgCache.get(key) || (await kv.get(key));
   if (hit) return imgCache.set(key, hit), res.json(hit);
   let found = null;
