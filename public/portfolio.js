@@ -1760,6 +1760,15 @@ const langOf = (x) => { const t = [x.set, x.cat, x.name].join(" "); return /japa
   if (n) store();
   try { localStorage.setItem("pp_jpfix2", "1"); } catch {}
 })();
+// …and Japanese cards that found no picture or TCGplayer product before then (like old cards with no number, "-")
+// get looked up again now, instead of waiting days for the usual retry
+(() => {
+  try { if (localStorage.getItem("pp_jpfix3") === "1") return; } catch { return; }
+  let n = 0;
+  for (const x of P.items) if (langOf(x) === "jp" && !x.tcgId && !isGraded(x)) { if (!x.img) { x.img = undefined; delete x.imgT; } x.pTry = 0; delete x.pWhy; n++; }
+  if (n) store();
+  try { localStorage.setItem("pp_jpfix3", "1"); } catch {}
+})();
 const pffOn = () => Object.entries(PFF).filter(([, v]) => v !== "" && v != null);
 const pffLabel = (k, v) => k === "set" ? v : k === "vmin" ? `≥ ${money(+v)} each` : k === "vmax" ? `≤ ${money(+v)} each` : ((PFF_OPTS[k] || []).find((o) => o[0] === v) || [, v])[1];
 const isSealedX = (x) => isSealed(x);

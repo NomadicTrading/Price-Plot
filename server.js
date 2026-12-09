@@ -1289,7 +1289,7 @@ const JP_SETS = { "base set": "Expansion Pack", "base": "Expansion Pack", "jungl
   "team rocket": "Rocket Gang", "gym heroes": "Leaders' Stadium", "gym challenge": "Challenge from the Darkness",
   "neo genesis": "Gold, Silver, to a New World...", "neo discovery": "Crossing the Ruins...", "neo revelation": "Awakening Legends", "neo destiny": "Darkness, and to Light..." };
 async function imgFromTcgplayerJp(name, set, num) {
-  const nm = langClean(name).replace(/\s*\(\d+\)\s*$/, ""), st = langClean(set), alias = JP_SETS[norm(st).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim()] || "", n = cardNo(num), seen = new Map();
+  const nm = langClean(name).replace(/\s*\(\d+\)\s*$/, ""), st = langClean(set), alias = JP_SETS[norm(st).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim()] || "", n = /[a-z0-9]/i.test(num) ? cardNo(num) : "", seen = new Map(); // "-" (no number, as on old Japanese cards) is no number
   for (const q of [alias ? `${nm} ${alias}` : "", `${nm} ${st}`, n ? `${nm} ${n}` : "", nm]) {
     if (!q) continue;
     for (const r of await tpFind(q, ["pokemon-japan"]).catch(() => [])) { const id = String(Math.round(Number(r.productId) || 0)); if (id !== "0" && !seen.has(id)) seen.set(id, r); }
@@ -1351,7 +1351,7 @@ app.get("/api/cardimg", async (req, res) => {
   // English cards, and an English picture (and price) for a Japanese card is wrong. TCGplayer sells Japanese cards
   // but no Chinese or Korean ones, so those keep the picture Collectr gave them, or none.
   const lang = cardLang(name, set, cat);
-  const key = (lang ? "img4:" + lang + ":" : "img:") + [cat, set, name, num].map((x) => norm(x)).join("|");
+  const key = (lang ? "img5:" + lang + ":" : "img:") + [cat, set, name, num].map((x) => norm(x)).join("|");
   const hit = imgCache.get(key) || (await kv.get(key));
   if (hit) return imgCache.set(key, hit), res.json(hit);
   let found = null;
