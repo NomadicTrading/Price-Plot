@@ -45,7 +45,17 @@ select.chip.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
 .vt{display:flex;padding:3px;gap:2px;background:var(--line);border-radius:10px}
 .vt button{display:flex;align-items:center;justify-content:center;width:38px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--mut);cursor:pointer}
 .vt button[aria-pressed="true"]{background:var(--bg);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.15)}
-.cnt{padding:10px 16px 0;font-size:12px;color:var(--mut)}
+.cnt{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px 0;font-size:12px;color:var(--mut)}
+.slb{flex:none;border:1px solid var(--bd);border-radius:999px;background:var(--bg);font-weight:700;font-size:13px;padding:0 14px;min-height:34px;cursor:pointer}
+.slb[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
+body:not(.sel) .cd:not([aria-pressed="true"]) .ck,body:not(.sel) .rw:not([aria-pressed="true"]) .rk{display:none}
+.dt .big{display:block;width:62%;max-width:240px;margin:0 auto;aspect-ratio:63/88;border-radius:10px;background:var(--soft) center/40px no-repeat url("/brand/icon-small.svg");overflow:hidden}
+.dt .big img{width:100%;height:100%;object-fit:contain;display:block}
+.dt h3{font-size:20px;margin:14px 0 2px}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.kv div{background:var(--soft);border-radius:10px;padding:8px 10px}.kv span{display:block;font-size:11.5px;color:var(--mut)}.kv b{font-size:15px}
+.dt h4{margin:16px 0 4px;font-size:14px}
+.dt svg.ch{display:block;width:100%;height:120px;margin-top:6px}
 .grid{display:grid;gap:12px;padding:10px 16px 16px;grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(min-width:600px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(min-width:860px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .grid.c4{gap:6px;grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -116,6 +126,7 @@ const money = (n) => "$" + (Math.round((+n || 0) * 100) / 100).toLocaleString(un
 const when = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const ls = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const PAGE = 60;
+let selMode = false; // Select: taps pick cards instead of opening them
 let D = null, cards = [], shown = PAGE;
 // the layout each person picked last time (grid, 4 across or list), for every collection they open
 let view = ls.get("pp_cview", "grid"); if (!["grid", "c4", "list"].includes(view)) view = "grid";
@@ -164,7 +175,8 @@ function cardHTML(c) {
 }
 function drawList() {
   const a = list(), box = $("cl"); if (!box) return;
-  $("cnt").textContent = `${a.length === cards.length ? "Showing all " + a.length.toLocaleString() : a.length.toLocaleString() + " of " + cards.length.toLocaleString()} · tap cards you want, then send a request`;
+  $("cnt").textContent = `${a.length === cards.length ? "Showing all " + a.length.toLocaleString() : a.length.toLocaleString() + " of " + cards.length.toLocaleString()} · ${selMode ? "tap cards to pick several" : "tap a card for details"}`;
+  $("slb").setAttribute("aria-pressed", String(selMode)); $("slb").textContent = selMode ? "Done" : "Select"; document.body.classList.toggle("sel", selMode);
   box.className = view === "list" ? "list" : "grid" + (view === "c4" ? " c4" : "");
   box.innerHTML = a.length ? a.slice(0, shown).map(cardHTML).join("") : `<div class="empty mu" style="grid-column:1/-1;padding:30px 0">No cards match.</div>`;
   $("more").hidden = a.length <= shown;
@@ -179,7 +191,7 @@ function watch() {
 }
 function foot() {
   const ids = Object.keys(SEL).filter((id) => cards.some((c) => c.id === id)), f = $("foot");
-  f.hidden = !D || D.paused || !cards.length;
+  f.hidden = !D || D.paused || !cards.length || (!ids.length && !selMode);
   const n = ids.reduce((a, id) => a + SEL[id], 0), v = ids.reduce((a, id) => { const c = cards.find((y) => y.id === id); return a + (c ? c.px * SEL[id] : 0); }, 0);
   $("fn").textContent = n ? `${n} card${n === 1 ? "" : "s"} selected` : "Nothing selected yet"; $("ft").textContent = money(v); $("fgo").disabled = !n;
 }
@@ -197,7 +209,7 @@ function draw() {
       ${conds.length > 1 ? `<select class="chip${F.cond ? " on" : ""}" id="fcond" aria-label="Condition"><option value="">Any condition</option>${conds.map((s) => `<option ${s === F.cond ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>` : ""}</div>
     <div class="bar"><label class="sort"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>Sort:<select id="fsort">${[["high", "Price, high to low"], ["low", "Price, low to high"], ["name", "Name"], ["set", "Set and number"]].map(([k, l]) => `<option value="${k}" ${F.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <div class="vt" role="group" aria-label="View"><button type="button" data-v="grid" aria-label="Grid">${IC.grid}</button><button type="button" data-v="c4" aria-label="Compact grid, 4 across">${IC.c4}</button><button type="button" data-v="list" aria-label="List">${IC.list}</button></div></div>
-    <div class="cnt" id="cnt"></div><div id="cl"></div><button type="button" class="more" id="more" hidden>Show more</button>`;
+    <div class="cnt"><span id="cnt"></span><button type="button" class="slb" id="slb" aria-pressed="false">Select</button></div><div id="cl"></div><button type="button" class="more" id="more" hidden>Show more</button>`;
   drawList(); foot();
 }
 function drawPaused() {
@@ -216,6 +228,65 @@ async function loadIt() {
     for (const id of Object.keys(SEL)) { const c = cards.find((y) => y.id === id); if (!c) delete SEL[id]; else SEL[id] = Math.min(SEL[id], c.qty); } saveSel();
     if (D.paused) drawPaused(); else draw();
   } catch (e) { app.innerHTML = `<div class="empty"><h2>Couldn't load the collection</h2><p class="mu">${esc(e.message)}</p><button type="button" class="more" onclick="loadIt()">Try again</button></div>`; }
+}
+
+/* ---------- one card: picture, details, its recent TCGplayer sales in this condition, add to the request ---------- */
+const CONDN = { NM: "Near Mint", LP: "Lightly Played", MP: "Moderately Played", HP: "Heavily Played", DMG: "Damaged" };
+const salesCache = new Map();
+async function sales(c) {
+  if (!salesCache.has(c.tcg)) salesCache.set(c.tcg, fetch("/api/tcgplayer?id=" + c.tcg).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const j = await salesCache.get(c.tcg); if (!j) return null;
+  const base = String(c.cond).replace(/[+−-]$/, ""), want = c.k === "s" ? "" : CONDN[base] || "", v = String(c.var || "").toLowerCase();
+  const rows = (j.sold || []).filter((x) => (!x.lang || /english/i.test(x.lang)) && (c.k === "s" ? !Object.values(CONDN).includes(x.cond) : x.cond === want)
+    && (v ? String(x.print).toLowerCase() === v : !/reverse/i.test(x.print || ""))).map((x) => ({ t: +new Date(x.date), p: +x.price })).filter((x) => x.p > 0 && x.t).sort((a, b) => a.t - b.t);
+  return { rows, url: j.url, want: want || "Sealed" };
+}
+function chart(rows) {
+  const W = 320, H = 120, t0 = Date.now() - 90 * 864e5, r = rows.filter((x) => x.t >= t0); if (r.length < 2) return "";
+  const lo = Math.min(...r.map((x) => x.p)), hi = Math.max(...r.map((x) => x.p)), pad = (hi - lo) * 0.15 || hi * 0.1 || 1, a = lo - pad, b = hi + pad;
+  const X = (t) => 6 + ((t - t0) / (Date.now() - t0)) * (W - 12), Y = (p) => H - 14 - ((p - a) / (b - a)) * (H - 24), avg = r.reduce((s, x) => s + x.p, 0) / r.length;
+  return `<svg class="ch" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="TCGplayer sales over the last 90 days"><line x1="0" x2="${W}" y1="${Y(avg)}" y2="${Y(avg)}" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="4 4"/>${r.map((x) => `<circle cx="${X(x.t).toFixed(1)}" cy="${Y(x.p).toFixed(1)}" r="3" fill="var(--mut)" opacity=".75"/>`).join("")}<text x="2" y="${H - 2}" font-size="10" fill="var(--mut)">90 days ago</text><text x="${W - 2}" y="${H - 2}" font-size="10" fill="var(--mut)" text-anchor="end">Today</text></svg>`;
+}
+function detail(c) {
+  const ov = document.createElement("div"); ov.className = "ov";
+  let S = undefined, q = SEL[c.id] || 1;
+  const close = () => { ov.remove(); removeEventListener("keydown", key); }, key = (e) => { if (e.key === "Escape") close(); };
+  const big = c.tcg ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcg}_400w.jpg` : c.img;
+  const paint = () => {
+    const on = !!SEL[c.id], meta = [c.set, c.num ? "#" + c.num : "", c.var].filter(Boolean).join(" · ");
+    let sl = "";
+    if (c.tcg && c.k !== "g") {
+      if (S === undefined) sl = `<p class="mu" style="font-size:13px">Loading TCGplayer sales…</p>`;
+      else if (!S || !S.rows.length) sl = `<p class="mu" style="font-size:13px">No recent TCGplayer sales in this condition.</p>`;
+      else { const r = S.rows, last = r[r.length - 1], m30 = r.filter((x) => x.t > Date.now() - 30 * 864e5), r90 = r.filter((x) => x.t > Date.now() - 90 * 864e5), use = r90.length ? r90 : r;
+        sl = `${chart(r)}<div class="kv"><div><span>Last sold</span><b>${money(last.p)}</b> <small class="mu">${new Date(last.t).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</small></div>
+          <div><span>30-day average</span><b>${m30.length ? money(m30.reduce((a, x) => a + x.p, 0) / m30.length) : "—"}</b></div>
+          <div><span>Lowest${r90.length ? " (90 days)" : ""}</span><b>${money(Math.min(...use.map((x) => x.p)))}</b></div><div><span>Highest${r90.length ? " (90 days)" : ""}</span><b>${money(Math.max(...use.map((x) => x.p)))}</b></div></div>
+          <p class="mu" style="font-size:12px;margin:6px 0 0">${r90.length || r.length} sale${(r90.length || r.length) === 1 ? "" : "s"} · dashed line is the average</p>`; }
+    }
+    ov.innerHTML = `<div class="sh dt" role="dialog" aria-modal="true" aria-labelledby="dtn"><div class="shh"><span></span><button type="button" class="lnk" data-x="1">Close</button></div>
+      <div class="big">${big ? `<img src="${esc(big)}" alt="" onerror="this.remove()">` : ""}</div>
+      <h3 id="dtn">${esc(c.name)}</h3><div class="mu" style="font-size:13px">${esc(meta)}</div>
+      <div class="kv"><div><span>Condition</span><b>${esc(c.cond)}</b></div><div><span>${c.k === "g" ? "Price" : "Market price"}</span><b>${c.px > 0 ? money(c.px) : "—"}</b></div>
+        <div><span>Available</span><b>${c.qty}</b></div><div><span>Type</span><b>${{ r: "Raw card", g: "Graded card", s: "Sealed" }[c.k]}</b></div></div>
+      ${c.tcg && c.k !== "g" ? `<h4>TCGplayer sales · ${esc(S && S.want ? S.want : CONDN[String(c.cond).replace(/[+−-]$/, "")] || c.cond)}</h4>${sl}` : ""}
+      ${c.tcg ? `<p style="margin:12px 0 0"><a href="https://www.tcgplayer.com/product/${c.tcg}" target="_blank" rel="noopener" style="color:var(--link);font-weight:700;font-size:13.5px">See it on TCGplayer ↗</a></p>` : ""}
+      ${c.qty > 1 ? `<div class="qs" style="justify-content:center;margin-top:14px"><button type="button" data-dq="1" aria-label="One fewer">−</button><span style="min-width:70px;text-align:center;font-size:14px">${q} of ${c.qty}</span><button type="button" data-iq="1" aria-label="One more">+</button></div>` : ""}
+      <button type="button" class="btn" data-add="1">${on ? (c.qty > 1 && SEL[c.id] !== q ? "Update request" : "In your request ✓") : "Add to request"}</button>
+      ${on ? `<button type="button" class="lnk" data-rm="1" style="display:block;margin:8px auto 0">Remove from request</button>` : ""}</div>`;
+  };
+  ov.addEventListener("click", (e) => {
+    const t = e.target; if (t === ov) return close();
+    const b = t.closest("button"); if (!b) return; const d = b.dataset;
+    if (d.x) return close();
+    if (d.dq) { q = Math.max(1, q - 1); return paint(); }
+    if (d.iq) { q = Math.min(c.qty, q + 1); return paint(); }
+    if (d.add) { if (SEL[c.id] === q) return close(); SEL[c.id] = q; }
+    else if (d.rm) delete SEL[c.id]; else return;
+    saveSel(); drawList(); foot(); close();
+  });
+  addEventListener("keydown", key); document.body.appendChild(ov); paint();
+  if (c.tcg && c.k !== "g") sales(c).then((r) => { S = r; if (document.body.contains(ov)) paint(); });
 }
 
 /* ---------- the request: the picked cards, trade or buy, who they are, a note ---------- */
@@ -273,8 +344,10 @@ function sheet() {
 app.addEventListener("click", (e) => {
   const c = e.target.closest("[data-id]");
   if (c && !e.target.closest("a")) { const id = c.dataset.id, x = cards.find((y) => y.id === id); if (!x) return;
+    if (!selMode) return detail(x);
     if (SEL[id]) delete SEL[id]; else SEL[id] = 1; saveSel();
     c.outerHTML = cardHTML(x); foot(); return; }
+  if (e.target.id === "slb") { selMode = !selMode; drawList(); foot(); return; }
   const k = e.target.closest("[data-kind]"); if (k) { F.kind = k.dataset.kind; shown = PAGE; document.querySelectorAll("[data-kind]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === F.kind))); return drawList(); }
   const v = e.target.closest("[data-v]"); if (v) { view = v.dataset.v; ls.set("pp_cview", view); return drawList(); }
   if (e.target.id === "more") { shown += PAGE; drawList(); }
