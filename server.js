@@ -555,7 +555,7 @@ async function matchCards(name, n, d, opts = {}) {
   // three searches: name with number, name with set, and the name alone (TCGplayer's search sometimes drops the right card when the number is included)
   const tq = [...new Map([opts.tcgQuery || (nn && d ? `${nm} ${nn}/${d}` : nn ? `${nm} ${nn}` : ""), nm && opts.setName ? `${nm} ${opts.setName}` : nm && nn ? `${nm} ${nn}` : "", nm]
     .map((q) => String(q || "").trim()).filter(Boolean).map((q) => [q.toLowerCase(), q])).values()];
-  const tcgJob = Promise.all(tq.map((q) => tcgScan(q).catch((e) => { errors.push("TCGplayer: " + e.message); return []; })));
+  const tcgJob = Promise.all(tq.map((q) => tcgScan(q, opts.lines ? { lines: opts.lines } : {}).catch((e) => { errors.push("TCGplayer: " + e.message); return []; })));
   const cards = await ptcgJob;
   let list = cards.map((c) => ({
     id: c.id, name: c.name, number: c.number, set: c.set?.name, printedTotal: c.set?.printedTotal, year: Number(String(c.set?.releaseDate || "").slice(0, 4)) || null,
@@ -576,7 +576,7 @@ async function matchCards(name, n, d, opts = {}) {
   const cnum = (c) => String(c.number || "").toLowerCase().replace(/^0+(?=\d)/, "");
   const numHit = (c) => nn && cnum(c) === nn.toLowerCase() && (!words.length || norm(c.name).includes(words[0]));
   if (nn && nm && !list.some(numHit)) {
-    const lines = opts.jp ? undefined : ["pokemon"], jobs = [];
+    const lines = opts.lines || (opts.jp ? undefined : ["pokemon"]), jobs = [];
     // pages of 50; if TCGplayer won't give 50 at once, the same range in two pages of 25
     const page = (q, from) => tcgScan(q, { from, size: 50, lines }).catch(() => Promise.all([tcgScan(q, { from, size: 25, lines }), tcgScan(q, { from: from + 25, size: 25, lines })]).then((x) => x.flat()));
     if (opts.setName) jobs.push(page(`${words[0]} ${String(opts.setName).replace(/&/g, " ")}`, 0));
@@ -588,6 +588,9 @@ async function matchCards(name, n, d, opts = {}) {
   if (list.length) errors.length = 0;
   return { list, errors, nn, words };
 }
+// "Charizard jp", "pikachu japanese", "mew (JP)": the language words come out of the search and pick Japanese cards
+const JP_WORDS = /\(\s*(?:jp|jpn|japanese)\s*\)|\b(?:jp|jpn|japanese|japan)\b/gi;
+const takeJp = (q) => { const jp = JP_WORDS.test(q); JP_WORDS.lastIndex = 0; return { q: jp ? q.replace(JP_WORDS, " ").replace(/\s+/g, " ").trim() : q, jp }; };
 const scoreCard = (c, nn, d, words, extra) => {
   const cw = norm(c.name).replace(/[^a-z0-9 ]/g, " ").split(/\s+/), hit = words.filter((w) => cw.includes(w)).length;
   // the name matters most: a card with the right number but another name (Houndour 133 for Houndoom 133) ranks low
@@ -648,9 +651,9 @@ async function sugByNumber(name, num, tot, lines) {
   return list;
 }
 app.get("/api/suggest", async (req, res) => {
-  const q = String(req.query.q || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const tj = takeJp(String(req.query.q || "")), q = tj.q.replace(/\s+/g, " ").trim().slice(0, 80);
   if (q.length < 3) return res.json({ items: [] });
-  const R = { type: ["cards", "sealed"].includes(req.query.type) ? req.query.type : "", lang: ["en", "jp"].includes(req.query.lang) ? req.query.lang : "",
+  const R = { type: ["cards", "sealed"].includes(req.query.type) ? req.query.type : "", lang: ["en", "jp"].includes(req.query.lang) ? req.query.lang : tj.jp ? "jp" : "",
     set: norm(String(req.query.set || "").slice(0, 60)).trim(), rarity: String(req.query.rarity || "").toLowerCase().slice(0, 40).trim(),
     print: String(req.query.print || "").toLowerCase().slice(0, 30).trim(), stype: STYPE[req.query.stype] ? req.query.stype : "" };
   if (R.stype) R.type = "sealed";
@@ -719,13 +722,14 @@ app.get("/api/scan-edition", async (req, res) => {
 });
 
 app.get("/api/scan-match", async (req, res) => {
-  const name = String(req.query.name || "").replace(/["\\*:()]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  const tj = takeJp(String(req.query.name || ""));
+  const name = tj.q.replace(/["\\*:()]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
   const n = String(req.query.n || "").replace(/[^a-z0-9]/gi, "").slice(0, 8), d = String(+String(req.query.d || "").replace(/\D/g, "").slice(0, 4) || "") || "";
   // m=1: typed in by hand, so ranked by exactly what was typed
   const typed = req.query.m === "1";
   if (!name && !n) return res.status(400).json({ error: "Nothing to look up" });
   // hints from the scan of this card: set name, set total, Japanese
-  const hint = { set: String(req.query.s || "").replace(/["\\*:()]/g, " ").replace(/\s+/g, " ").trim().slice(0, 50), total: String(+String(req.query.t || "").replace(/\D/g, "").slice(0, 4) || "") || "", jp: req.query.jp === "1" };
+  const hint = { set: String(req.query.s || "").replace(/["\\*:()]/g, " ").replace(/\s+/g, " ").trim().slice(0, 50), total: String(+String(req.query.t || "").replace(/\D/g, "").slice(0, 4) || "") || "", jp: req.query.jp === "1" || tj.jp };
   if (hint.total === "0") hint.total = "";
   const key = [name.toLowerCase(), n, d, typed ? "m" : "", hint.set.toLowerCase(), hint.total, hint.jp ? "jp" : ""].join("|"), hit = scanCache.get(key);
   if (hit && hit.exp > Date.now()) return res.json(hit.data);
@@ -806,7 +810,7 @@ const AI_DAILY = Number(process.env.SCAN_DAILY_LIMIT) || 500, AI_PER_IP_HOUR = N
 const aiUse = { day: "", n: 0, ip: new Map() };
 const AI_PROMPT = `You identify collectible trading cards from a phone photo. Look closely at the card, including small print.
 Reply with ONLY a JSON object, no other text:
-{"found":true|false,"game":"Pokemon"|"Magic"|"Yu-Gi-Oh"|"One Piece"|"other","language":"English"|"Japanese"|"other",
+{"found":true|false,"game":"Pokemon"|"Magic"|"Yu-Gi-Oh"|"One Piece"|"other","language":"English"|"Japanese"|"Chinese"|"Korean"|"other",
 "name":"card name exactly as printed","name_english":"English name of the card (translate if not English)",
 "number":"collector number before the slash, e.g. 49 or 199 or SWSH050 or TG05","set_total":"number after the slash, or null",
 "set_code":"set code printed on the card if any (e.g. SV2a, PAL, SWSH), or null","set_name":"your best guess of the set name, e.g. Team Rocket, Base Set, Scarlet & Violet 151",
@@ -858,8 +862,12 @@ app.post("/api/scan-ai", express.json({ limit: "4mb" }), async (req, res) => {
   const d = String(read.set_total || "").replace(/\D/g, "").slice(0, 4), jp = /japan/i.test(read.language || ""), ed = String(read.edition || ""), stamp = String(read.stamp || "");
   const special = jp || /1st|shadowless/i.test(ed) || !!stamp;
   const num = /^\d+$/.test(n) ? String(+n) : n;
-  const { list: all, errors, nn, words } = await matchCards(name, n, d, { alsoTcg: special, jp, setName: String(read.set_name || "").replace(/["\\*:()]/g, " ").slice(0, 40),
-    tcgQuery: [name, /shadowless/i.test(ed) ? "Shadowless" : "", /1st/i.test(ed) ? "1st Edition" : "", num && d ? `${num}/${d}` : num].filter(Boolean).join(" ") });
+  const mopts = { alsoTcg: special, jp, setName: String(read.set_name || "").replace(/["\\*:()]/g, " ").slice(0, 40),
+    tcgQuery: [name, /shadowless/i.test(ed) ? "Shadowless" : "", /1st/i.test(ed) ? "1st Edition" : "", num && d ? `${num}/${d}` : num].filter(Boolean).join(" ") };
+  // a Japanese card: only TCGplayer's Japanese products (pokemontcg.io has English cards only), and only if none
+  // come back, every card, so the scan still offers something
+  let { list: all, errors, nn, words } = await matchCards(name, n, d, jp ? { ...mopts, tcgOnly: true, lines: ["pokemon-japan"] } : mopts);
+  if (jp && !all.length) ({ list: all, errors, nn, words } = await matchCards(name, n, d, mopts));
   const setGuess = String(read.set_name || "");
   const extra = (c) => {
     let x = setGuess ? sameWords(setGuess, c.set || "") * 4 : 0; const cs = String(c.set || "");
@@ -874,7 +882,9 @@ app.post("/api/scan-ai", express.json({ limit: "4mb" }), async (req, res) => {
   const fin = String(read.finish || ""), want = /1st/i.test(ed) ? (/^holo$/i.test(fin) ? "1st Edition Holofoil" : "1st Edition") : /reverse/i.test(fin) ? "Reverse Holofoil" : /^holo$/i.test(fin) ? (/unlimited/i.test(ed) ? "Unlimited Holofoil" : "Holofoil") : /non/i.test(fin) ? "Normal" : "";
   const g = read.graded && read.graded.company ? `${String(read.graded.company).toUpperCase()} ${read.graded.grade || ""}`.trim() : "";
   if (!list.length && errors.length) return res.status(502).json({ error: "The card lookup didn't answer. Try again in a moment.", read });
-  res.json({ read, cards: list, print: want, grade: g });
+  // Chinese and Korean cards: TCGplayer sells neither, so the matches are the English versions and the price is theirs
+  const lang = /chinese/i.test(read.language || "") ? "Chinese" : /korean/i.test(read.language || "") ? "Korean" : "";
+  res.json({ read, cards: list, print: want, grade: g, ...(lang ? { langNote: `This looks like a ${lang} card. TCGplayer doesn't sell ${lang} cards, so these are the English versions and their prices are English prices. Set your own price for it.` } : {}) });
 });
 
 // TCGplayer market prices by condition and printing, with up to 1 year of daily history, via JustTCG

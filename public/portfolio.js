@@ -2892,7 +2892,7 @@ async function sqRead(it) {
     it.note = ""; j = j || {};
     if (!r) throw new Error("no connection");
     if (r.ok) { const a = j.read || {};
-      it.ai = a; it.print = j.print || ""; it.grade = j.grade || "";
+      it.ai = a; it.print = j.print || ""; it.grade = j.grade || ""; it.langNote = j.langNote || "";
       it.read = { name: a.name_english || a.name || "", n: a.number || "", d: a.set_total || "" };
       it.cards = j.cards || []; it.typed = false; it.pick = it.cards.length ? 0 : -1;
       it.unsure = a.found === false || !it.cards.length || (a.confidence != null && +a.confidence < 0.6);
@@ -3323,6 +3323,7 @@ function sqDetail(ov) {
     <div class="sq-h"><button type="button" class="cs-back" data-qa="list">‹ Back to list</button></div>
     ${it.thumb ? `<img class="sc-photo" src="${it.thumb}" alt="Your photo">` : ""}
     ${saw ? `<p class="sc-saw"><span class="mu">Read:</span> ${saw}${a._by ? ` <span class="mu">(${esc(String(a._by).split(" ")[0])}${a._secs ? ", " + (+a._secs).toFixed(1) + "s" : ""})</span>` : ""}</p>` : it.aiErr ? `<p class="sc-saw" style="color:var(--dn)">${esc(it.aiErr)}. Used basic text reading instead, which can't tell printings apart.</p>` : ""}
+    ${it.langNote ? `<p class="sc-saw" style="color:var(--dn)">${esc(it.langNote)}</p>` : ""}
     ${c ? `<div class="ppm-b" style="margin:0 0 12px"><button type="button" class="ppm-x" data-qc="${it.id}">See comps for ${esc(c.name)}</button></div>` : ""}
     <form id="sq-search" class="cimp-c" style="margin:0 0 12px"><input name="q" type="search" enterkeyhint="search" value="${esc([r.name, r.n && (r.n + (r.d ? "/" + r.d : ""))].filter(Boolean).join(" "))}" placeholder="Name, number, set, e.g. Jigglypuff 134/214" aria-label="Card name and number" autocomplete="off" style="letter-spacing:0;text-transform:none"><button type="submit" class="ppm-x">Search</button></form>
     ${sqOwnMode() && !own.length ? `<p><b>None of the matches are cards in your portfolio.</b> <span class="mu">Search again above${sqTarget === "tradeGive" ? ", or use “Add from your portfolio” in the trade" : ""}.</span></p>`
