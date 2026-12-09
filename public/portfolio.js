@@ -2111,10 +2111,27 @@ function form(x) {
   <div class="sm">Leave “Your price” blank to use the market price (TCGplayer's; Collectr's for graded cards). The % beside Paid each is of that market price.</div></form>`;
 }
 // the card list under the search box: its count, the rows shown so far and the Show more button
+/* The list's layout: rows (with Comp, Edit and ⇄), a grid of pictures, or a 4-across grid; remembered on this phone.
+   In the grids, tap a card for its page (Comp, Edit and ⇄ are there); press and hold to select several, as in the list. */
+let pfLayout = (() => { try { const v = localStorage.getItem("pp_pfview"); return ["list", "grid", "c4"].includes(v) ? v : "list"; } catch { return "list"; } })();
+const PFV_IC = {
+  list: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4.5" width="4" height="4" rx=".5"/><path d="M10 6.5h11"/><rect x="3" y="10" width="4" height="4" rx=".5"/><path d="M10 12h11"/><rect x="3" y="15.5" width="4" height="4" rx=".5"/><path d="M10 17.5h11"/></svg>`,
+  grid: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg>`,
+  c4: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${[3, 8, 13, 18].map((y) => [3, 8, 13, 18].map((x) => `<rect x="${x}" y="${y}" width="3.6" height="3.6" rx=".7"/>`).join("")).join("")}</svg>` };
+const pfvHTML = () => `<div class="pfv" role="group" aria-label="Layout">${[["list", "List"], ["grid", "Grid"], ["c4", "Grid, 4 across"]].map(([k, l]) => `<button type="button" data-pfv="${k}" aria-label="${l}" aria-pressed="${pfLayout === k}">${PFV_IC[k]}</button>`).join("")}</div>`;
+function tileHTML(x) {
+  if (editing === x.id) return `<div class="pr pt-e" data-id="${x.id}">${form(x)}</div>`;
+  const price = x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x)), u = x.img;
+  return `<div class="pr pt${selMode && selIds.has(x.id) ? " sel" : ""}" data-id="${x.id}"><div class="prc">
+    <span class="pt-i"${u ? "" : ' data-none="1"'}>${u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.parentNode.dataset.none=1;this.remove()">` : ""}${x.qty > 1 && view !== "watch" ? `<i class="pt-q">×${x.qty}</i>` : ""}${selMode ? `<i class="pt-k" aria-hidden="true"></i>` : ""}</span>
+    ${pfLayout === "c4" ? "" : `<b class="pt-n">${esc(x.name)}</b><span class="pt-s mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</span>`}
+    <span class="pt-p">${pfLayout === "c4" ? "" : condBadge(x)}<b>${price}</b></span></div></div>`;
+}
 function listHTML(list) {
   const fv = pffOn().length || findTxt.trim() ? list.reduce((a, x) => a + unit(x) * (view === "watch" ? 1 : x.qty), 0) : null;
-  return `<div class="sm">${list.length.toLocaleString()} ${list.length === 1 ? "entry" : "entries"}${findTxt.trim() || pffOn().length ? (list.length === 1 ? " matches" : " match") : ""}${fv != null && view !== "watch" ? ` · worth <b>${money(fv)}</b>` : ""}${selMode ? "" : ` · <span class="mu">press and hold a card to select several</span>`}</div>
-  <div id="pfl2">${list.slice(0, shown).map(rowHTML).join("")}</div>
+  const rows = list.slice(0, shown);
+  return `<div class="pfv-r"><div class="sm" style="flex:1;min-width:0">${list.length.toLocaleString()} ${list.length === 1 ? "entry" : "entries"}${findTxt.trim() || pffOn().length ? (list.length === 1 ? " matches" : " match") : ""}${fv != null && view !== "watch" ? ` · worth <b>${money(fv)}</b>` : ""}${selMode ? "" : ` · <span class="mu">press and hold a card to select several</span>`}</div>${pfvHTML()}</div>
+  <div id="pfl2"${pfLayout === "list" ? "" : ` class="pfg${pfLayout === "c4" ? " c4" : ""}"`}>${rows.map(pfLayout === "list" ? rowHTML : tileHTML).join("")}</div>
   ${list.length > shown ? `<button class="pill" type="button" data-pa="more" style="margin-top:10px">Show ${Math.min(PAGE, list.length - shown)} more</button>` : ""}`;
 }
 // redraw only the list, leaving the search box (and everything above it) untouched, so typing doesn't move the page
@@ -2188,7 +2205,7 @@ function fetchImgs(list) {
     // a card whose TCGplayer product is already known (from Collectr, a search, a scan or a pasted link) uses that
     // product's picture: no lookup by name, which misses cards like World Championship deck exclusives
     if (!x.img && /^\d+$/.test(String(x.tcgId || ""))) { x.img = `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_200w.jpg`; x.big = `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_400w.jpg`; x.imgT = Date.now(); ch = true;
-      const el = document.querySelector(`[data-pid="${x.id}"]`); if (el) el.outerHTML = thumb(x); continue; }
+      const el = document.querySelector(`[data-pid="${x.id}"]`); if (el) el.outerHTML = thumb(x); { const t = document.querySelector(`#pf .pt[data-id="${x.id}"]`); if (t) t.outerHTML = tileHTML(x); } continue; }
     if (wantImg(x) && !busy.has(x.id)) { busy.add(x.id); queue.push(x); }
   }
   if (ch) { clearTimeout(saveT); saveT = setTimeout(store, 800); }
@@ -2203,7 +2220,7 @@ function pump() {
         running--; busy.delete(x.id);
         if (j) { x.img = j.img || null; x.big = j.big || null; x.tcgId = x.tcgId || j.tcgId || null; x.imgT = Date.now(); }
         else { x.img = null; x.imgT = Date.now() - RETRY + 6e5; } // server unreachable: try again in 10 minutes
-        const el = document.querySelector(`[data-pid="${x.id}"]`); if (el) el.outerHTML = thumb(x);
+        const el = document.querySelector(`[data-pid="${x.id}"]`); if (el) el.outerHTML = thumb(x); { const t = document.querySelector(`#pf .pt[data-id="${x.id}"]`); if (t) t.outerHTML = tileHTML(x); }
         clearTimeout(saveT); saveT = setTimeout(store, 800);
         pump();
       });
@@ -2635,6 +2652,10 @@ window.ppCnCard = async (c0) => {
   try { est = await getJSON("/api/cnprice?" + new URLSearchParams({ en: c.en || "", code: c.setCode || "", n: c.numberText || c.number || "" })); } catch { est = null; }
   if (document.body.contains(ov)) paint();
 };
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-pfv]"); if (!b) return;
+  e.stopPropagation(); pfLayout = b.dataset.pfv; try { localStorage.setItem("pp_pfview", pfLayout); } catch {} renderList();
+}, true);
 /* ---------- swipe a card left to show the trash can ---------- */
 let sw = null, swJust = 0;
 // fingers on the screen: a second finger means a pinch (zoom), so any swipe in progress is dropped
@@ -2646,7 +2667,7 @@ document.addEventListener("pointerup", swLift, true); document.addEventListener(
 document.addEventListener("touchstart", (e) => { if (e.touches.length > 1) swCancel(); }, { passive: true, capture: true });
 const closeSwipes = (except) => document.querySelectorAll("#pf .pr.open").forEach((r) => r !== except && r.classList.remove("open"));
 document.addEventListener("pointerdown", (e) => {
-  const c = e.target.closest && e.target.closest("#pf .prc"); if (!c || selMode || e.button > 0 || swFingers.size > 1 || e.target.closest("button,a,input,select,label")) return;
+  const c = e.target.closest && e.target.closest("#pf .prc"); if (!c || c.closest(".pfg") || selMode || e.button > 0 || swFingers.size > 1 || e.target.closest("button,a,input,select,label")) return;
   const row = c.parentNode; sw = { id: e.pointerId, row, c, x: e.clientX, y: e.clientY, base: row.classList.contains("open") ? -84 : 0, on: false };
 });
 document.addEventListener("pointermove", (e) => {
