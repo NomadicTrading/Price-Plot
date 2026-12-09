@@ -2119,13 +2119,20 @@ const PFV_IC = {
   grid: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg>`,
   c4: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${[3, 8, 13, 18].map((y) => [3, 8, 13, 18].map((x) => `<rect x="${x}" y="${y}" width="3.6" height="3.6" rx=".7"/>`).join("")).join("")}</svg>` };
 const pfvHTML = () => `<div class="pfv" role="group" aria-label="Layout">${[["list", "List"], ["grid", "Grid"], ["c4", "Grid, 4 across"]].map(([k, l]) => `<button type="button" data-pfv="${k}" aria-label="${l}" aria-pressed="${pfLayout === k}">${PFV_IC[k]}</button>`).join("")}</div>`;
+// the 4-across grid's condition badge, short so the price fits beside it: NM, LP, NM−, PSA 10
+function condShort(x) {
+  if (isSealed(x)) return "";
+  if (isGraded(x)) return `<span class="cg gr">${esc(shortGrade(x.grade))}</span>`;
+  const t = cfOn(x) ? cfName(x.cond, x.cp) : COND_CODE[x.cond] || x.cond || "NM", col = condColor(x.cond);
+  return `<span class="cg${col ? " cc" : ""}"${col ? ` style="--cc:${col}"` : ""}>${esc(t)}</span>`;
+}
 function tileHTML(x) {
   if (editing === x.id) return `<div class="pr pt-e" data-id="${x.id}">${form(x)}</div>`;
-  const price = x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x)), u = x.img;
+  const price = x.mkt == null && !(x.ovr > 0) ? "—" : pfLayout === "c4" && unit(x) >= 1000 ? "$" + Math.round(unit(x)).toLocaleString() : money(unit(x)), u = x.img; // 4 across: no cents from $1,000 up, so it fits beside the badge
   return `<div class="pr pt${selMode && selIds.has(x.id) ? " sel" : ""}" data-id="${x.id}"><div class="prc">
     <span class="pt-i"${u ? "" : ' data-none="1"'}>${u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.parentNode.dataset.none=1;this.remove()">` : ""}${x.qty > 1 && view !== "watch" ? `<i class="pt-q">×${x.qty}</i>` : ""}${selMode ? `<i class="pt-k" aria-hidden="true"></i>` : ""}</span>
     <b class="pt-n">${esc(x.name)}</b><span class="pt-s mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</span>
-    <span class="pt-p">${condBadge(x)}<b>${price}</b></span></div></div>`;
+    <span class="pt-p">${pfLayout === "c4" ? condShort(x) : condBadge(x)}<b>${price}</b></span></div></div>`;
 }
 function listHTML(list) {
   const fv = pffOn().length || findTxt.trim() ? list.reduce((a, x) => a + unit(x) * (view === "watch" ? 1 : x.qty), 0) : null;
