@@ -928,7 +928,7 @@ var CL = (() => { try { const c = JSON.parse(localStorage.getItem("pp_coll") || 
 var clT = null, clBusy = false;
 const clStore = () => { try { if (CL) localStorage.setItem("pp_coll", JSON.stringify(CL)); else localStorage.removeItem("pp_coll"); } catch {} };
 const clUrl = (code) => location.origin + "/c/" + code;
-const clScopes = () => [["all", "All cards"], ["raw", "Raw cards only"], ["graded", "Graded cards only"], ["sealed", "Sealed only"], ...[...new Set(owned(P.items).map((x) => x.pf).filter(Boolean))].sort().map((p) => ["pf:" + p, "Portfolio: " + p])];
+const clScopes = () => [["all", "Entire portfolio"], ["raw", "Raw cards only"], ["graded", "Graded cards only"], ["sealed", "Sealed only"], ...[...new Set(owned(P.items).map((x) => x.pf).filter(Boolean))].sort().map((p) => ["pf:" + p, "Portfolio: " + p])];
 function clItems(scope) {
   return owned(P.items).filter((x) => scope === "raw" ? !isGraded(x) && !isSealed(x) : scope === "graded" ? isGraded(x) : scope === "sealed" ? isSealed(x) : scope && scope.startsWith("pf:") ? (x.pf || "") === scope.slice(3) : true);
 }
