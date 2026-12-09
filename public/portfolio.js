@@ -1769,6 +1769,14 @@ const langOf = (x) => { const t = [x.set, x.cat, x.name].join(" "); return /japa
   if (n) store();
   try { localStorage.setItem("pp_jpfix5", "1"); } catch {}
 })();
+// Chinese cards without a picture look for one once more (now from TCGdex, for the sets it can be matched to)
+(() => {
+  try { if (localStorage.getItem("pp_cnfix1") === "1") return; } catch { return; }
+  let n = 0;
+  for (const x of P.items) if (/chinese|china|\(cn\)/i.test([x.set, x.cat, x.name].join(" ")) && !x.img && !x.tcgId) { x.img = undefined; delete x.imgT; n++; }
+  if (n) store();
+  try { localStorage.setItem("pp_cnfix1", "1"); } catch {}
+})();
 // English cards that weren't found on TCGplayer get looked up once more (searches with "&" in them, and promo
 // numbers like SM247, used to miss)
 (() => {

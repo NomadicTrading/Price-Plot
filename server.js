@@ -1381,11 +1381,12 @@ app.get("/api/cardimg", async (req, res) => {
   // English cards, and an English picture (and price) for a Japanese card is wrong. TCGplayer sells Japanese cards
   // but no Chinese or Korean ones, so those keep the picture Collectr gave them, or none.
   const lang = cardLang(name, set, cat);
-  const key = (lang ? "img7:" + lang + ":" : "img2:") + [cat, set, name, num].map((x) => norm(x)).join("|");
+  const key = (lang ? (lang === "cn" ? "img8:" : "img7:") + lang + ":" : "img2:") + [cat, set, name, num].map((x) => norm(x)).join("|");
   const hit = imgCache.get(key) || (await kv.get(key));
   if (hit) return imgCache.set(key, hit), res.json(hit);
   let found = null;
   if (lang === "jp") { try { found = await imgFromTcgplayerJp(name, set, num); } catch (e) { console.error("card picture (TCGplayer Japan):", e.message); } }
+  else if (lang === "cn") { try { found = await imgFromTcgdexCn(name, set, num); } catch (e) { console.error("card picture (TCGdex):", e.message); } }
   else if (!lang) {
     try { found = await imgFromTcgplayer(name, set, num, cat); } catch (e) { console.error("card picture (TCGplayer):", e.message); }
     if (!found && /pokemon/i.test(cat || "pokemon")) { try { found = await imgFromPokemonTcg(name, set, num); } catch (e) { console.error("card picture (pokemontcg):", e.message); } }
@@ -1893,6 +1894,28 @@ async function cnSearch(q) {
     }
   }));
   return out.slice(0, 60);
+}
+// A Chinese card already in a portfolio (from Collectr): its TCGdex picture, when the set can be told from what
+// Collectr gives. Collectr names the Simplified Chinese Gem Packs "Gem Pack Vol. 3" (code CBB3C) and numbers their
+// cards "1405/07" (Pokémon 14, card 05 of its 7); promos carry their set in the number ("001/SV-P"); other sets work
+// when their code is in the set name. No match: no picture (never a guess).
+async function imgFromTcgdexCn(name, set, num) {
+  const st = String(set || ""), nm = String(num || "").trim(), codes = [];
+  const gp = /gem pack\s*(?:vol\.?|volume)?\s*(\d+)/i.exec(st); if (gp) codes.push(`CBB${gp[1]}C`);
+  const tot = (/\/\s*([a-z][a-z0-9-]*)$/i.exec(nm) || [])[1]; if (tot && /[a-z]/i.test(tot)) codes.push(tot);
+  for (const t of st.split(/[\s()[\]:,]+/)) if (/^[a-z]{1,5}\d{1,3}[a-z]{0,3}$/i.test(t) || /^[a-z]{1,3}-p$/i.test(t)) codes.push(t);
+  if (!codes.length) return null;
+  const first = nm.split("/")[0], digits = first.replace(/\D/g, ""), plain = digits.replace(/^0+(?=\d)/, "");
+  for (const lang of /traditional|zh-?tw|t-?chinese|\(tc\)/i.test(st + " " + name) ? ["zh-tw"] : ["zh-cn", "zh-tw"]) {
+    const sets = (await tdGet(`${lang}/sets`).catch(() => null)) || [];
+    for (const code of codes) {
+      const s = sets.find((x) => tdKey(x.id) === tdKey(code)); if (!s) continue;
+      const full = await tdGet(`${lang}/sets/${encodeURIComponent(s.id)}`).catch(() => null); if (!full) continue;
+      const hit = (full.cards || []).filter((c) => { const d = String(c.localId || "").split("/")[0].replace(/\D/g, ""); return d && (d === digits || d.replace(/^0+(?=\d)/, "") === plain); });
+      if (hit.length === 1 && hit[0].image) return { img: tdImg(hit[0].image, "low"), big: tdImg(hit[0].image, "high"), tcgId: null, td: hit[0].id, market: null };
+    }
+  }
+  return null;
 }
 app.get("/api/cnsearch", async (req, res) => {
   const q = String(req.query.q || "").trim().slice(0, 80); if (!q) return res.json({ items: [] });
