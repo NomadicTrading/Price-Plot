@@ -1664,7 +1664,7 @@ function collOpts(o, old = {}) {
     total: "total" in o ? !!o.total : old.total !== false, scope: "scope" in o ? str(o.scope, 60) : old.scope || "all" };
 }
 const collEv = (x, t) => { x.events.push({ t, at: Date.now() }); x.events = x.events.slice(-60); };
-const collOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, n: x.cards.length, upAt: x.upAt, events: x.events, reqs: x.reqs, push: (x.subs || []).length > 0, vapid: VAPID.pub });
+const collOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, n: x.cards.reduce((a, c) => a + c[6], 0), upAt: x.upAt, events: x.events, reqs: x.reqs, push: (x.subs || []).length > 0, vapid: VAPID.pub });
 async function collMine(req, res) {
   seeHost(req);
   const code = collCode(req.params.code), x = code && (await collGet(code));

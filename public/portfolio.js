@@ -1009,7 +1009,7 @@ function clPanel(tab) {
   tab = tab || "req";
   const close = () => { removeEventListener("keydown", key); ov.remove(); clBtnSync(); }, key = (e) => { if (e.key === "Escape") close(); };
   const opt = (sel, k, v, label) => `<button type="button" class="sh-chip" data-cld="${k}" data-v="${v}" aria-pressed="${sel === v}">${label}</button>`;
-  const scopeSel = (cur) => `<label class="sh-opt"><span>What to share</span><select data-clscope="1" style="font:inherit;font-size:15px;max-width:60%;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--bg);color:var(--fg)">${clScopes().map(([k, l]) => `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(l)} (${clItems(k).length})</option>`).join("")}</select></label>`;
+  const scopeSel = (cur) => `<label class="sh-opt"><span>What to share</span><select data-clscope="1" style="font:inherit;font-size:15px;max-width:60%;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--bg);color:var(--fg)">${clScopes().map(([k, l]) => `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(l)} (${clItems(k).reduce((a, x) => a + (+x.qty || 0), 0).toLocaleString()} cards)</option>`).join("")}</select></label>`;
   const sw = (attr, on, label, sub) => `<label class="sh-opt"><span>${label}${sub ? `<small class="mu" style="display:block;font-size:11.5px;font-weight:400">${sub}</small>` : ""}</span><span class="sh-sw"><input type="checkbox" ${attr} ${on ? "checked" : ""}><span></span></span></label>`;
   const paint = () => {
     if (!CL) {
