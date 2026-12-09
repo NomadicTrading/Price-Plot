@@ -2511,36 +2511,12 @@ function renderDetail(box, x) {
     const fairBox = `<div class="cdx-fair"><div class="cdx-fl">Combined market price</div>
       <div class="cdx-fr"><span class="cdx-fv">${m0(fair)}</span>${SA.trend != null ? `<span class="cdx-ft">${SA.trend >= 0 ? "▲" : "▼"} ${Math.abs(SA.trend).toFixed(1)}%</span>` : ""}</div>
       <div class="cdx-fs">${n ? `${m0(SA.p25)} – ${m0(SA.p75)} · ${n} sale${n === 1 ? "" : "s"}` : SA.med == null && T.market != null ? "TCGplayer market price · no recent sales" : "No sales in this range"}</div></div>`;
-    const mine = myCopies(x, sel, fair);
     const tcgNote = sgi ? `<div class="cdx-k" style="margin-top:2px">TCGplayer doesn't sell graded cards</div>` : "";
     box.innerHTML = head(fairBox) + `<div class="cdx-ch">${chartSVG(SA, all, SA.p25, SA.p75)}</div>
     <div class="cdx-lg"><span><i class="cdx-ie"></i>eBay</span><span><i class="cdx-it"></i>TCGplayer</span><span><i class="cdx-ib"></i>Usual range</span></div>
     <div class="cdx-sites">${siteCard("eBay", "cdx-ie", "Median sold", SE.med, SE, E.soldOn ? "" : `<div class="cdx-k">eBay sold data is off</div>`)}${siteCard("TCGplayer", "cdx-it", T.market != null ? "Market price" : "Median sold", T.market ?? ST.med, ST, tcgNote)}</div>
-    ${mine}
     <div class="sm">${sld ? "" : esc(sgi ? sel + " sales only." : sel + " raw sales only.")}${own || sld ? "" : " ★ marks your copy's condition."} Tap a dot to open that sale.${E.cut.junk + E.cut.far + E.cut.lang ? ` Left out ${E.cut.junk + E.cut.far + E.cut.lang} eBay result${E.cut.junk + E.cut.far + E.cut.lang === 1 ? "" : "s"} that looked like a different item (jumbo or metal cards, other languages, or prices far from TCGplayer's).` : ""}${R.warn.length ? " " + esc(R.warn.join(" ")) : ""}</div>`;
   }).catch((e) => { if (detail === x.id) box.innerHTML = head(`<div class="cdx-fair"><div class="cdx-fs">Couldn't load comps: ${esc(e.message)}</div></div>`); });
-}
-// "Your copy": one copy's value (never multiplied by quantity). If the portfolio holds this card in more than one
-// condition or grade, each gets its own row, best condition first; rows other than the one on screen load their own comps.
-const sameCardAs = (x) => { const k = (y) => [y.name, y.set, y.num, y.var].map((v) => String(v || "").toLowerCase().trim()).join("|");
-  return P.items.filter((y) => !isSealed(y) && (y === x || (x.tcgId && y.tcgId ? String(y.tcgId) === String(x.tcgId) && String(y.var || "") === String(x.var || "") : k(y) === k(x)))); };
-const selRank = (c) => { const g = selGrade(c); return g ? 100 - g.n * 5 - (g.g === "PSA" ? 0.3 : g.g === "BGS" ? 0.2 : g.g === "CGC" ? 0.1 : 0) : 200 + RAWC.indexOf(c); };
-function fairAt(x, R, sel, days) { const T = tcgData(x, R.tcg, sel), E = ebayData(x, R.ebay, sel, T.market), SE = stats(E.sold, E.act, days), ST = stats(T.sold, T.act, days);
-  const SA = stats([...SE.pts, ...ST.pts], [], days); return SA.med ?? T.market ?? SE.cheap ?? null; }
-function myCopies(x, sel, fair) {
-  if (x === preview || !(x.qty > 0)) return "";
-  const groups = new Map();
-  for (const y of sameCardAs(x)) { const c = ownSel(y); if (!groups.has(c)) groups.set(c, []); groups.get(c).push(y); }
-  const rows = [...groups.entries()].sort((a, b) => selRank(a[0]) - selRank(b[0]));
-  const multi = rows.length > 1, days = +drng;
-  const html = rows.map(([c, ys]) => { const n = ys.reduce((a, y) => a + (y.qty || 0), 0), y = ys.includes(x) ? x : ys[0], other = c !== sel;
-    const val = !other ? (fair != null ? money(fair) : "—") : `<span data-myc="${esc(c)}">…</span>`;
-    return `<div class="cdx-mine"><div><b>Your ${multi ? esc(selLabel(c)) + " " : ""}copy</b>${n > 1 ? ` <span class="mu">· ${n} owned</span>` : ""}<div class="mu">${y.ovr > 0 ? "Your price" : "Collectr says"} ${money(unit(y))}</div></div><div class="cdx-mr"><b>${val}</b><div class="mu">${!multi && c !== sel ? "if " + esc(selLabel(sel)) : "combined price"}</div></div></div>`; }).join("");
-  // single condition, looking at another condition: show the price for the condition on screen, as before
-  if (!multi && rows[0][0] !== sel) return html.replace(/<span data-myc="[^"]*">…<\/span>/, fair != null ? money(fair) : "—");
-  for (const [c] of rows) if (c !== sel) loadComps(x, c).then((R) => { const v = fairAt(x, R, c, days), el = document.querySelector(`[data-myc="${CSS.escape(c)}"]`); if (el && detail === x.id) el.textContent = v != null ? money(v) : "—"; })
-    .catch(() => { const el = document.querySelector(`[data-myc="${CSS.escape(c)}"]`); if (el) el.textContent = "—"; });
-  return `<div class="cdx-mines">${html}</div>`;
 }
 function openDetail(id) { if (!P.items.some((y) => y.id === id)) return; listY = scrollY; detail = id; cview = null; dsel = ownSel(P.items.find((y) => y.id === id)); editing = null; try { history.pushState({ ppd: id }, ""); } catch {} render(); scrollTo(0, 0); }
 // toTab: leaving for the eBay or TCGplayer tab, so a scanned card's page doesn't reopen the scan list on top of it
