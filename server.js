@@ -1635,6 +1635,104 @@ app.get("/t/:code/app.webmanifest", (req, res) => {
 });
 app.get("/t/:code", (req, res) => res.sendFile("t.html", { root: "public" }));
 
+/* Shared collections. "Share collection" in the portfolio saves a copy of the cards you choose to share (all of them,
+   one portfolio, raw only or graded only) under a 6-letter code. /c/CODE is a plain page where a customer flips through
+   them (grid, 4-across or list), searches and filters, picks cards and sends you a trade request. No app, no account.
+   The copy holds only what the customer sees: name, set, number, condition, printing, quantity and price. Never what
+   you paid, notes or portfolio names. Your app sends the cards again whenever your portfolio changes, so the page
+   follows your collection and its prices. Requests show in your Share collection panel, where Load into trade
+   analyzer puts those cards on your side of a trade. Pause hides the cards but keeps the link; Stop sharing deletes
+   the copy (your contact info stays, like an expired trade link). Only the phone that made the link holds its key. */
+const COLL_DAYS = [7, 30, 90], COLL_MAX = 4000, COLL_REQ_MAX = 60;
+const collMem = new Map();
+const collCode = (s) => (/^[a-z2-9]{6}$/.test(String(s || "")) ? String(s) : "");
+const collGet = async (code) => { if (kv.on) return kv.get("coll:" + code); const x = collMem.get(code); return x && x.exp > Date.now() ? x : null; };
+const collPut = async (x) => { const ttl = (x.exp - Date.now()) / 1000; if (ttl <= 0) return collDel(x.code); if (kv.on) await kv.set("coll:" + x.code, x, ttl); else collMem.set(x.code, x); };
+const collDel = async (code) => { if (kv.on) await kv.del("coll:" + code); else collMem.delete(code); };
+// one card, kept short so a big collection fits: [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind (r raw, g graded, s sealed), picture]
+function collCards(a) {
+  return (Array.isArray(a) ? a : []).slice(0, COLL_MAX).map((c) => {
+    c = c && typeof c === "object" ? c : {};
+    const tcg = /^\d{1,9}$/.test(String(c.tcg || "")) ? String(c.tcg) : "", img = !tcg && /^https:\/\/[^\s"'<>]{4,400}$/.test(String(c.img || "")) ? String(c.img) : "";
+    return [str(c.id, 24), str(c.name, 80), str(c.set, 60), str(c.num, 20), str(c.cond, 20), str(c.var, 30), Math.max(1, Math.min(9999, Math.round(+c.qty || 1))), numIn(c.px, 0, 1e7) || 0, tcg, ["r", "g", "s"].includes(c.k) ? c.k : "r", img];
+  }).filter((c) => c[0] && c[1]);
+}
+function collOpts(o, old = {}) {
+  o = o && typeof o === "object" ? o : {};
+  return { name: "name" in o ? str(o.name, 40) : old.name || "", days: COLL_DAYS.includes(+o.days) ? +o.days : old.days || 30,
+    contact: "contact" in o ? shareContact(o.contact) : old.contact || shareContact({}), paused: "paused" in o ? !!o.paused : !!old.paused,
+    total: "total" in o ? !!o.total : old.total !== false, scope: "scope" in o ? str(o.scope, 60) : old.scope || "all" };
+}
+const collEv = (x, t) => { x.events.push({ t, at: Date.now() }); x.events = x.events.slice(-60); };
+const collOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, n: x.cards.length, upAt: x.upAt, events: x.events, reqs: x.reqs, push: (x.subs || []).length > 0, vapid: VAPID.pub });
+async function collMine(req, res) {
+  seeHost(req);
+  const code = collCode(req.params.code), x = code && (await collGet(code));
+  if (!x) { res.status(404).json({ error: GONE_MSG }); return null; }
+  if (x.key !== shareHash(req.get("x-share-key") || req.query.key)) { res.status(403).json({ error: "This phone didn't make that link." }); return null; }
+  return x;
+}
+app.post("/api/coll", express.json({ limit: "3mb" }), async (req, res) => {
+  const b = req.body || {}, cards = collCards(b.cards);
+  if (!cards.length) return res.status(400).json({ error: "There are no cards to share." });
+  const opts = collOpts(b.opts); opts.paused = false;
+  let code = ""; for (let i = 0; i < 8 && !code; i++) { const c = Array.from(crypto.randomBytes(6), (y) => SHARE_ABC[y % SHARE_ABC.length]).join(""); if (!(await collGet(c)) && !(await goneGet(c))) code = c; }
+  if (!code) return res.status(503).json({ error: "Couldn't make a link right now. Try again." });
+  const key = crypto.randomBytes(18).toString("base64url"), made = Date.now(), sub = pushSub(b.ownerSub);
+  const x = { code, key: shareHash(key), made, exp: made + opts.days * 864e5, opts, cards, upAt: made, events: [{ t: "made", at: made }], reqs: [], subs: sub ? [sub] : [] };
+  await collPut(x); await gonePut(x);
+  res.json({ ...collOwner(x), key, saved: kv.on });
+});
+app.get("/api/coll/:code", async (req, res) => { const x = await collMine(req, res); if (x) res.set("Cache-Control", "no-store").json(collOwner(x)); });
+// new cards (your portfolio changed), settings, this phone's notifications, or requests you've dealt with
+app.put("/api/coll/:code", express.json({ limit: "3mb" }), async (req, res) => {
+  const x = await collMine(req, res); if (!x) return;
+  const b = req.body || {}, wasPaused = !!x.opts.paused;
+  if (b.cards) { const c = collCards(b.cards); if (c.length) { x.cards = c; x.upAt = Date.now(); } }
+  if (b.opts) { x.opts = collOpts(b.opts, x.opts); x.exp = x.made + x.opts.days * 864e5; }
+  if (x.opts.paused !== wasPaused) collEv(x, x.opts.paused ? "paused" : "resumed");
+  if (Array.isArray(b.done)) { const d = new Set(b.done.map(String)); x.reqs = x.reqs.map((r) => (d.has(r.id) ? { ...r, done: true } : r)); }
+  if (Array.isArray(b.drop)) { const d = new Set(b.drop.map(String)); x.reqs = x.reqs.filter((r) => !d.has(r.id)); }
+  const sub = pushSub(b.ownerSub); if (sub) x.subs = addSub(x.subs, sub); if (b.ownerSub === null) x.subs = [];
+  if (x.exp <= Date.now()) { await collDel(x.code); return res.status(410).json({ error: "That makes the link already expired, so it was stopped." }); }
+  await collPut(x); await gonePut(x); res.json(collOwner(x));
+});
+app.delete("/api/coll/:code", async (req, res) => { const x = await collMine(req, res); if (!x) return; await gonePut(x); await collDel(x.code); res.json({ ok: true }); });
+// the customer's page: the cards (unless paused), your name and contact info. Opening it shows in your activity (at most every 15 minutes)
+app.get("/api/coll/:code/view", async (req, res) => {
+  seeHost(req);
+  const code = collCode(req.params.code), x = code && (await collGet(code));
+  if (!x) { const g = code && (await goneGet(code)); return res.status(404).json({ error: GONE_MSG, gone: true, name: g ? g.name : "", contact: g ? g.contact : {} }); }
+  if (req.query.me !== "1" && !x.opts.paused) { const last = [...x.events].reverse().find((e) => e.t === "open"); if (!last || Date.now() - last.at > 15 * 60e3) { collEv(x, "open"); await collPut(x); } }
+  res.set("Cache-Control", "no-store").json({ code: x.code, exp: x.exp, name: x.opts.name, contact: x.opts.contact || {}, paused: !!x.opts.paused, total: x.opts.total !== false, upAt: x.upAt, cards: x.opts.paused ? [] : x.cards });
+});
+// a customer's trade request: the cards they picked (and how many), their name, how to reach them, a note
+app.post("/api/coll/:code/request", express.json({ limit: "64kb" }), async (req, res) => {
+  seeHost(req);
+  const code = collCode(req.params.code), x = code && (await collGet(code));
+  if (!x) return res.status(404).json({ error: GONE_MSG });
+  if (x.opts.paused) return res.status(403).json({ error: "This collection is paused right now." });
+  const b = req.body || {}, have = new Map(x.cards.map((c) => [c[0], c])), picks = [];
+  for (const p of Array.isArray(b.ids) ? b.ids.slice(0, 300) : []) { const id = str(Array.isArray(p) ? p[0] : p, 24), c = have.get(id); if (c && !picks.some((q) => q[0] === id)) picks.push([id, Math.max(1, Math.min(c[6], Math.round(+(Array.isArray(p) ? p[1] : 1) || 1)))]); }
+  if (!picks.length) return res.status(400).json({ error: "Pick at least one card." });
+  const last = x.reqs[x.reqs.length - 1]; if (last && Date.now() - last.at < 5000) return res.status(429).json({ error: "Slow down a little." });
+  if (x.reqs.length >= COLL_REQ_MAX) x.reqs = x.reqs.filter((r) => !r.done).slice(-(COLL_REQ_MAX - 1));
+  if (x.reqs.length >= COLL_REQ_MAX) return res.status(429).json({ error: "The vendor has a lot of requests waiting. Reach them another way." });
+  const kind = ["trade", "buy"].includes(b.kind) ? b.kind : "trade";
+  // the cards as they were when asked for, so a request still makes sense if the collection changes later
+  const cards = picks.map(([id, q]) => { const c = have.get(id); return { id, q, name: c[1], set: c[2], num: c[3], cond: c[4], px: c[7] }; });
+  const r = { id: crypto.randomBytes(4).toString("hex"), at: Date.now(), kind, name: str(b.name, 40), contact: str(b.contact, 120), note: str(b.note, 500), cards };
+  x.reqs.push(r); collEv(x, "request"); await collPut(x);
+  res.json({ ok: true, contact: x.opts.contact || {}, name: x.opts.name });
+  try {
+    const n = cards.reduce((a, c) => a + c.q, 0), v = cards.reduce((a, c) => a + c.q * c.px, 0), keep = [];
+    const body = `${r.name || "Someone"} wants to ${kind === "buy" ? "buy" : "trade for"} ${n} card${n === 1 ? "" : "s"}${v > 0 ? " ($" + v.toFixed(2) + ")" : ""}${r.note ? " · " + r.note : ""}`;
+    for (const s of x.subs || []) if (!(await pushSend(s, { title: "Collection request", body: body.slice(0, 180), url: "/?coll=" + x.code, tag: "pp-c-" + x.code })).gone) keep.push(s);
+    if (keep.length !== (x.subs || []).length) { const y = await collGet(x.code); if (y) { y.subs = keep; await collPut(y); } }
+  } catch (e) { console.error("notify failed:", e.message); }
+});
+app.get("/c/:code", (req, res) => res.sendFile("c.html", { root: "public" }));
+
 /* Telling the other side about a new message.
    Push: standard Web Push (RFC 8291 encryption, VAPID sign-in), done with Node's own crypto so nothing extra is
    installed. The VAPID keys come from VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY if set, otherwise they're made once and

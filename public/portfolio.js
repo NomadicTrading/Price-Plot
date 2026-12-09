@@ -662,6 +662,7 @@ async function shPushOn(vapid) {
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: shU8(vapid) });
   shPush = sub.toJSON(); try { localStorage.setItem("pp_push", JSON.stringify(shPush)); } catch {}
   for (const y of SH.filter((z) => z.exp > Date.now())) { try { y.last = await shApi(y.code, "PUT", { ownerSub: shPush }); } catch {} }
+  if (CL) { try { CL.last = await clApi("PUT", { ownerSub: shPush }); clStore(); } catch {} }
   shStore();
 }
 // the red number on the Home Screen icon: unread messages across your shared trades (saved for the notification worker too)
@@ -676,12 +677,14 @@ if (shPushOK() && Notification.permission === "granted") navigator.serviceWorker
   if (!sub || (shPush && shPush.endpoint === sub.endpoint)) return;
   shPush = sub.toJSON(); try { localStorage.setItem("pp_push", JSON.stringify(shPush)); } catch {}
   for (const y of SH.filter((z) => z.exp > Date.now())) { try { y.last = await shApi(y.code, "PUT", { ownerSub: shPush }); } catch {} }
+  if (CL) { try { CL.last = await clApi("PUT", { ownerSub: shPush }); clStore(); } catch {} }
   shStore();
 }).catch(() => {});
 async function shPushOff() {
   shPush = null; try { localStorage.removeItem("pp_push"); } catch {}
   try { const reg = await navigator.serviceWorker.getRegistration("/sw.js"); const sub = reg && (await reg.pushManager.getSubscription()); if (sub) await sub.unsubscribe(); } catch {}
   for (const y of SH.filter((z) => z.exp > Date.now())) { try { y.last = await shApi(y.code, "PUT", { ownerSub: null }); } catch {} }
+  if (CL) { try { CL.last = await clApi("PUT", { ownerSub: null }); clStore(); } catch {} }
   shStore();
 }
 // a soft ding and a buzz for a new message while the app is open
@@ -914,6 +917,186 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
 // the tab title counts unread messages
 setInterval(() => { const n = shUnseen().reduce((a, x) => a + Math.max(shNewMsgs(x).length, 1), 0), base = document.title.replace(/^\(\d+\) /, ""); document.title = n ? `(${n}) ${base}` : base; shAppBadge(n); shLabelSync(); }, 3000);
 setTimeout(shPoll, 3000); setInterval(shPoll, 60000); document.addEventListener("visibilitychange", () => { if (!document.hidden) shPoll(); });
+
+/* Share collection: a link (and QR code) to a page where a customer flips through your cards (/c/CODE), picks the
+   ones they want and sends you a trade request. You choose what's shared: everything, one portfolio, raw only or
+   graded only. The page gets only name, set, number, condition, printing, quantity and price (your price if you set
+   one, else the market price you see here); never what you paid, notes or portfolio names. Whenever your portfolio
+   changes, the shared copy is updated a few seconds later, so the page follows your collection. One shared
+   collection per phone; its code and key are kept here (pp_coll). */
+var CL = (() => { try { const c = JSON.parse(localStorage.getItem("pp_coll") || "null"); return c && c.code && c.key && c.exp > Date.now() ? c : null; } catch { return null; } })();
+var clT = null, clBusy = false;
+const clStore = () => { try { if (CL) localStorage.setItem("pp_coll", JSON.stringify(CL)); else localStorage.removeItem("pp_coll"); } catch {} };
+const clUrl = (code) => location.origin + "/c/" + code;
+const clScopes = () => [["all", "All cards"], ["raw", "Raw cards only"], ["graded", "Graded cards only"], ["sealed", "Sealed only"], ...[...new Set(owned(P.items).map((x) => x.pf).filter(Boolean))].sort().map((p) => ["pf:" + p, "Portfolio: " + p])];
+function clItems(scope) {
+  return owned(P.items).filter((x) => scope === "raw" ? !isGraded(x) && !isSealed(x) : scope === "graded" ? isGraded(x) : scope === "sealed" ? isSealed(x) : scope && scope.startsWith("pf:") ? (x.pf || "") === scope.slice(3) : true);
+}
+function clPayload(scope) {
+  return clItems(scope).map((x) => ({ id: x.id, name: x.name, set: x.set || "", num: x.num || "", cond: isSealed(x) ? "Sealed" : condLabel(x), var: x.var && x.var !== "Normal" ? x.var : "", qty: x.qty,
+    px: x.mkt == null && !(x.ovr > 0) ? 0 : Math.round(unit(x) * 100) / 100, ...(x.tcgId ? { tcg: String(x.tcgId) } : {}), k: isSealed(x) ? "s" : isGraded(x) ? "g" : "r", img: x.img || "" }));
+}
+const clHash = (a) => { let h = 0; const s = JSON.stringify(a); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
+async function clApi(method, body, path = "") {
+  const r = await fetch("/api/coll/" + CL.code + path, { method, headers: { "Content-Type": "application/json", "x-share-key": CL.key }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 404 || r.status === 410) { CL = null; clStore(); }
+  if (!r.ok) throw new Error(j.error || "Couldn't reach Price Plot. Try again.");
+  return j;
+}
+// your portfolio changed: send the shared copy again a few seconds later (only if what's shared actually changed)
+function clSoon() { clearTimeout(clT); clT = setTimeout(clSync, 4000); }
+async function clSync() {
+  if (!CL || clBusy) return;
+  const cards = clPayload((CL.last && CL.last.opts && CL.last.opts.scope) || "all"), h = clHash(cards);
+  if (h === CL.hash || !cards.length) return;
+  clBusy = true;
+  try { CL.last = await clApi("PUT", { cards }); CL.exp = CL.last.exp; CL.hash = h; clStore(); } catch {}
+  clBusy = false;
+}
+const clNew = () => (CL && CL.last ? (CL.last.reqs || []).filter((r) => !r.done && r.at > (CL.seen || 0)) : []);
+function clBtnSync() { const b = document.querySelector('#pf [data-pa="coll"]'); if (b) b.innerHTML = clBtnHTML(); }
+const clBtnHTML = () => { const n = clNew().length; return `Share collection${n ? ` <span class="sh-dot">${n}</span>` : ""}`; };
+async function clPoll() {
+  if (!CL || document.hidden || $("ppcoll")) return;
+  try { const before = clNew().length; CL.last = await clApi("GET"); CL.exp = CL.last.exp; clStore(); const n = clNew().length;
+    if (n > before) { shDing(); toast(n === 1 ? "New request on your shared collection" : n + " new requests on your shared collection", { label: "View", run: () => clPanel("req") }); } } catch {}
+  clBtnSync();
+}
+setTimeout(() => { clSync(); clPoll(); }, 5000); setInterval(clPoll, 120000); document.addEventListener("visibilitychange", () => { if (!document.hidden) clPoll(); });
+// a tapped notification opens the requests (?coll=CODE)
+function clOpenFromUrl(u) {
+  const code = new URL(u || location.href, location.origin).searchParams.get("coll"); if (!code) return;
+  if (!u) history.replaceState(null, "", location.pathname + location.hash);
+  if (CL && CL.code === code) clPanel("req"); else toast("That shared collection was made on another phone, or its link has expired.");
+}
+setTimeout(() => clOpenFromUrl(), 700);
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.type === "pp-open") clOpenFromUrl(e.data.url); });
+// a request's cards go onto your side of the trade analyzer (only cards still in your portfolio, up to how many you have)
+async function clLoad(r) {
+  if (TRD.give.length || TRD.get.length) {
+    const v = await modal({ title: "You already have a trade going", text: "Add these cards to it, or start a new trade with just these?", buttons: [{ label: "Start a new trade", value: "new", kind: "primary" }, { label: "Add to current trade", value: "add" }, { label: "Cancel", value: null, kind: "plain" }] });
+    if (!v) return false;
+    if (v === "new") TRD = { give: [], get: [], pct: TRD.pct, cashPct: TRD.cashPct, cashIn: 0, cashOut: 0 };
+  }
+  let added = 0, gone = 0;
+  for (const c of r.cards) { const x = P.items.find((y) => y.id === c.id && y.qty > 0); if (!x) { gone++; continue; }
+    const have = TRD.give.find((t) => t.pid === x.id), q = Math.min(x.qty, c.q);
+    if (have) have.qty = Math.min(x.qty, have.qty + q); else TRD.give.push(trCard({ ...x, pid: x.id, qty: q, max: x.qty, grade: isGraded(x) ? x.grade : "" }, "give"));
+    added++; }
+  trSave(); tradeOpen = true; editing = null; detail = null;
+  const b = $("tb") && $("tb").querySelector('[data-t="pf"]'); if (b && tab !== "pf") b.click();
+  render(); scrollTo(0, 0);
+  toast(`Added ${added} card${added === 1 ? "" : "s"} to your side${gone ? ` · ${gone} no longer in your portfolio` : ""}${r.kind === "trade" ? ". Add their cards to finish the trade." : ""}`);
+  return true;
+}
+const clWhen = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function clReqHTML(r, hi) {
+  const n = r.cards.reduce((a, c) => a + c.q, 0), v = r.cards.reduce((a, c) => a + c.q * c.px, 0);
+  return `<div class="sh-co${r.at > hi && !r.done ? " new" : ""}"${r.done ? ' style="opacity:.6"' : ""}><div class="sh-coh"><b>${esc(r.name || "Someone")} wants to ${r.kind === "buy" ? "buy" : "trade for"} ${n} card${n === 1 ? "" : "s"}</b><span class="mu">${clWhen(r.at)}</span></div>
+    ${r.contact ? `<div class="mu" style="font-size:12.5px">Reach them: <b style="color:var(--fg)">${esc(r.contact)}</b></div>` : ""}
+    ${r.note ? `<div class="sh-q">“${esc(r.note)}”</div>` : ""}
+    <div style="margin-top:6px;font-size:13px">${r.cards.map((c) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.q > 1 ? c.q + " × " : ""}${esc(c.name)} <span class="mu">${esc([c.set, c.num, c.cond].filter(Boolean).join(" · "))}</span></span><b>${c.px > 0 ? money(c.px * c.q) : "—"}</b></div>`).join("")}
+    <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>Total</span><b>${money(v)}</b></div></div>
+    <button type="button" class="ppm-x primary" data-clload="${r.id}" style="width:100%;margin-top:10px">Load into trade analyzer</button>
+    <div style="display:flex;gap:8px;margin-top:8px">${r.done ? "" : `<button type="button" class="ppm-x" data-cldone="${r.id}" style="flex:1">Mark done</button>`}<button type="button" class="ppm-x plain" data-cldrop="${r.id}" style="flex:1">Remove</button></div></div>`;
+}
+// the panel: make a link, or (once there is one) Requests and Link & settings
+function clPanel(tab) {
+  const old = $("ppcoll"); if (old) old.remove();
+  const ov = document.createElement("div"); ov.className = "ppm-ov"; ov.id = "ppcoll";
+  let busy = false, draft = { scope: "all", total: true, days: 30, name: shName };
+  tab = tab || "req";
+  const close = () => { removeEventListener("keydown", key); ov.remove(); clBtnSync(); }, key = (e) => { if (e.key === "Escape") close(); };
+  const opt = (sel, k, v, label) => `<button type="button" class="sh-chip" data-cld="${k}" data-v="${v}" aria-pressed="${sel === v}">${label}</button>`;
+  const scopeSel = (cur) => `<label class="sh-opt"><span>What to share</span><select data-clscope="1" style="font:inherit;font-size:15px;max-width:60%;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--bg);color:var(--fg)">${clScopes().map(([k, l]) => `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(l)} (${clItems(k).length})</option>`).join("")}</select></label>`;
+  const sw = (attr, on, label, sub) => `<label class="sh-opt"><span>${label}${sub ? `<small class="mu" style="display:block;font-size:11.5px;font-weight:400">${sub}</small>` : ""}</span><span class="sh-sw"><input type="checkbox" ${attr} ${on ? "checked" : ""}><span></span></span></label>`;
+  const paint = () => {
+    if (!CL) {
+      ov.innerHTML = `<div class="ppm sh" role="dialog" aria-modal="true" aria-label="Share your collection">
+        <div class="sh-hd"><h3>Share your collection</h3><button type="button" class="pill" data-clx="1">Cancel</button></div>
+        <p class="mu" style="font-size:13px;margin:8px 0 4px">Customers get a link (or scan a QR code) to flip through your cards, pick the ones they want and send you a trade request. They see names, conditions and prices only, never what you paid or your notes. The page updates as your portfolio changes.</p>
+        <div class="sh-set">${scopeSel(draft.scope)}${sw('data-cltotal="1"', draft.total, "Show total value")}
+          <label class="sh-opt"><span>Show as</span><input data-clname="1" value="${esc(draft.name)}" placeholder="Your name or shop" maxlength="40" autocomplete="off"></label>
+          <div class="sh-opt sh-optw"><span>Link works for</span><span class="sh-chips">${opt(draft.days, "days", 7, "7 days")}${opt(draft.days, "days", 30, "30 days")}${opt(draft.days, "days", 90, "90 days")}</span></div></div>
+        <button type="button" class="ppm-x primary" data-clmake="1" style="width:100%;margin-top:14px" ${busy ? "disabled" : ""}>${busy ? "Making link…" : "Make link"}</button></div>`;
+      return;
+    }
+    const hi = CL.seen || 0; // requests newer than this get the highlight
+    if (tab === "req") { CL.seen = Math.max(CL.seen || 0, ...((CL.last && CL.last.reqs) || []).map((r) => r.at)); clStore(); }
+    const L = CL.last || {}, o = L.opts || {}, url = clUrl(CL.code), paused = !!o.paused, ct = o.contact || shContact, reqs = (L.reqs || []).slice().reverse(), nNew = clNew().length;
+    const evName = (e) => ({ made: "Link made", open: "Someone opened the link", request: "Trade request", paused: "You paused the link", resumed: "You turned the link back on" }[e.t] || e.t);
+    const cf = (k, label, ph, type) => `<label class="sh-opt"><span>${label}</span><input data-clct="${k}" type="${type || "text"}" value="${esc(ct[k] || "")}" placeholder="${ph}" maxlength="${k === "other" ? 120 : 60}" autocomplete="off"></label>`;
+    const pushLine = !shPushOK() ? "" : shPush && L.push ? `<div class="sh-ns">You get a notification on this phone for each request.</div>`
+      : shIOS && !shStandalone ? `<div class="sh-ns">To get notifications on iPhone, add Price Plot to your Home Screen (Share, then Add to Home Screen) and open it from there.</div>`
+      : `<div class="sh-ns"><button type="button" class="pill" data-clpush="1">Get notified of requests on this phone</button></div>`;
+    const reqTab = `${paused ? `<div class="sh-pz">This link is paused, so customers can't see your cards or send requests. <button type="button" class="lnk" data-clpause="0">Turn it back on</button></div>` : ""}${pushLine}
+      ${reqs.length ? reqs.map((r) => clReqHTML(r, hi)).join("") : `<p class="mu" style="margin:12px 0 4px;font-size:13.5px">No requests yet. When a customer picks cards and sends them, they show up here.</p>`}`;
+    const linkTab = `<div class="mu" style="font-size:12.5px">${(L.n || 0).toLocaleString()} cards shared · updated ${L.upAt ? clWhen(L.upAt) : "—"} · link works until ${clWhen(CL.exp)}</div>
+      ${paused ? `<div class="sh-pz">Paused. The link shows “paused” instead of your cards. <button type="button" class="lnk" data-clpause="0">Turn it back on</button></div>` : ""}
+      <div class="sh-link"><span>${esc(url.replace(/^https?:\/\//, "").replace(/\/c\/.*/, "/c/"))}<b>${CL.code}</b></span><button type="button" class="pill" data-clcp="1">Copy</button></div>
+      <div class="sh-acts">${navigator.share ? `<button type="button" class="pill" data-clsend="1">Send…</button>` : ""}<a class="pill" href="${url}?me=1" target="_blank" rel="noopener">Preview their page</a></div>
+      <div class="sh-qr" aria-label="QR code for the link">${typeof qrSVG === "function" ? qrSVG(url, 200) : ""}</div>
+      <p class="mu" style="font-size:12.5px;text-align:center;margin:0 0 6px">Have them scan this with their phone camera</p>
+      <div class="sh-set">${scopeSel(o.scope || "all")}${sw('data-cltotal="1"', o.total !== false, "Show total value")}
+        <label class="sh-opt"><span>Show as</span><input data-clname="1" value="${esc(o.name || "")}" placeholder="Your name or shop" maxlength="40" autocomplete="off"></label>
+        <div class="sh-opt sh-optw"><span>Link works for</span><span class="sh-chips">${opt(o.days, "days", 7, "7 days")}${opt(o.days, "days", 30, "30 days")}${opt(o.days, "days", 90, "90 days")}</span></div></div>
+      <h4 class="sh-h4">Your contact info</h4>
+      <p class="mu" style="font-size:12px;margin:0 0 2px">Shows on the page so customers can reach you, and stays after the link expires or you stop it. Shared with your trade links.</p>
+      <div class="sh-set">${cf("ig", "Instagram", "@yourshop")}${cf("phone", "Phone", "Call or text", "tel")}${cf("email", "Email", "you@email.com", "email")}${cf("other", "Other", "Facebook, website, show table…")}</div>
+      <h4 class="sh-h4">Activity</h4>${(L.events || []).slice().reverse().slice(0, 30).map((e) => `<div class="sh-ev"><i></i><div><b>${evName(e)}</b><div class="mu">${clWhen(e.at)}</div></div></div>`).join("") || `<div class="mu" style="font-size:13px">Nothing yet.</div>`}
+      <button type="button" class="ppm-x danger" data-clstop="1" style="width:100%;margin-top:14px">Stop sharing</button>
+      <button type="button" class="ppm-x" data-clpause="${paused ? 0 : 1}" style="width:100%;margin-top:8px">${paused ? "Resume sharing" : "Pause sharing"}</button>
+      <p class="mu" style="font-size:11.5px;margin:6px 0 0;text-align:center">${paused ? "Turns the same link back on, with its requests." : "Pause hides your cards but keeps the link and its requests, so you can turn it back on."}</p>`;
+    const pm = ov.querySelector(".ppm"), top = pm ? pm.scrollTop : 0;
+    ov.innerHTML = `<div class="ppm sh" role="dialog" aria-modal="true" aria-label="Shared collection">
+      <div class="sh-hd"><div style="min-width:0"><h3>Shared collection${paused ? ` <span class="sh-tag">Paused</span>` : ""}</h3><div class="mu" style="font-size:12.5px">${esc((clScopes().find((s) => s[0] === (o.scope || "all")) || ["", "All cards"])[1])}</div></div><button type="button" class="pill" data-clx="1">Done</button></div>
+      <div class="sh-tabs" role="tablist"><button type="button" role="tab" data-cltab="req" aria-selected="${tab === "req"}">Requests${nNew ? ` <span class="sh-dot">${nNew}</span>` : ""}</button><button type="button" role="tab" data-cltab="link" aria-selected="${tab === "link"}">Link & settings</button></div>
+      ${tab === "req" ? reqTab : linkTab}</div>`;
+    const npm = ov.querySelector(".ppm"); if (npm) npm.scrollTop = top;
+  };
+  const save = async (body) => { if (busy || !CL) return; busy = true; try { CL.last = await clApi("PUT", body); CL.exp = CL.last.exp; clStore(); } catch (e) { toast(e.message); if (!CL) { busy = false; return close(); } } busy = false; paint(); };
+  const make = async () => {
+    const cards = clPayload(draft.scope); if (!cards.length) return toast("There are no cards to share in that choice.");
+    if (cards.length > 4000) toast("Only the first 4,000 cards are shared.");
+    busy = true; paint();
+    try {
+      shName = draft.name; try { localStorage.setItem("pp_share_name", shName); } catch {}
+      const r = await fetch("/api/coll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cards, opts: { name: draft.name, days: draft.days, total: draft.total, scope: draft.scope, contact: shContact }, ...(shPush ? { ownerSub: shPush } : {}) }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Couldn't make the link. Try again.");
+      CL = { code: j.code, key: j.key, exp: j.exp, last: j, hash: clHash(cards), seen: Date.now() }; clStore(); tab = "link";
+    } catch (e) { toast(e.message); }
+    busy = false; paint(); clBtnSync();
+  };
+  ov.addEventListener("click", async (e) => {
+    const t = e.target; if (t === ov) return close();
+    const d = t.closest("[data-clx],[data-cltab],[data-cld],[data-clmake],[data-clcp],[data-clsend],[data-clstop],[data-clpause],[data-clload],[data-cldone],[data-cldrop],[data-clpush]"); if (!d) return;
+    const ds = d.dataset;
+    if (ds.clx) close();
+    else if (ds.cltab) { tab = ds.cltab; paint(); }
+    else if (ds.cld) { const v = +ds.v; if (!CL) { draft.days = v; paint(); } else save({ opts: { ...CL.last.opts, days: v } }); }
+    else if (ds.clmake) make();
+    else if (ds.clcp) { try { await navigator.clipboard.writeText(clUrl(CL.code)); toast("Link copied"); } catch { toast(clUrl(CL.code)); } }
+    else if (ds.clsend) { try { await navigator.share({ title: (CL.last.opts.name || "My") + " collection", url: clUrl(CL.code) }); } catch {} }
+    else if (ds.clpause) save({ opts: { ...CL.last.opts, paused: ds.clpause === "1" } });
+    else if (ds.clstop) { const ok = await modal({ title: "Stop sharing your collection?", text: "The link stops working and its requests are deleted. Your contact info stays on the link so people can still reach you. To share again you'll make a new link.", buttons: [{ label: "Stop sharing", value: true, kind: "danger" }, { label: "Keep sharing", value: false, kind: "plain" }] });
+      if (ok) { try { await clApi("DELETE"); } catch {} CL = null; clStore(); toast("Stopped sharing your collection"); close(); } }
+    else if (ds.clload) { const r = (CL.last.reqs || []).find((y) => y.id === ds.clload); if (r && (await clLoad(r))) close(); }
+    else if (ds.cldone) save({ done: [ds.cldone] });
+    else if (ds.cldrop) save({ drop: [ds.cldrop] });
+    else if (ds.clpush) { try { await shPushOn(CL.last.vapid); await save({ ownerSub: shPush }); toast("You'll get a notification for each request"); } catch (er) { toast(er.message || "Couldn't turn on notifications"); } }
+  });
+  ov.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.clscope) { if (!CL) { draft.scope = t.value; paint(); } else { const cards = clPayload(t.value); if (!cards.length) { toast("There are no cards in that choice."); return paint(); } CL.hash = clHash(cards); save({ cards, opts: { ...CL.last.opts, scope: t.value } }); } }
+    else if (t.dataset.cltotal) { if (!CL) draft.total = t.checked; else save({ opts: { ...CL.last.opts, total: t.checked } }); }
+    else if (t.dataset.clname) { if (!CL) draft.name = t.value.trim(); else { shName = t.value.trim(); try { localStorage.setItem("pp_share_name", shName); } catch {} save({ opts: { ...CL.last.opts, name: shName } }); } }
+    else if (t.dataset.clct && CL) { const c = { ...shContact }; ov.querySelectorAll("[data-clct]").forEach((i) => (c[i.dataset.clct] = i.value.trim())); shContact = c; try { localStorage.setItem(shContactKey, JSON.stringify(c)); } catch {} save({ opts: { ...CL.last.opts, contact: c } }); }
+  });
+  ov.addEventListener("input", (e) => { if (e.target.dataset.clname && !CL) draft.name = e.target.value.trim(); });
+  addEventListener("keydown", key); document.body.appendChild(ov); paint();
+  if (CL) clApi("GET").then((j) => { CL.last = j; CL.exp = j.exp; clStore(); if (document.body.contains(ov) && !ov.querySelector("input:focus,select:focus")) paint(); }).catch((e) => { if (!CL) { toast(e.message); paint(); } });
+}
 
 /* Complete trade: your cards leave the portfolio, theirs come in. What you gave (your cards at market, plus cash you
    added, less cash they added) becomes the cost of their cards, shared out by market value. */
@@ -1308,7 +1491,7 @@ function isSealed(x) {
   if (!x) return false; if (x.cond === "Sealed" || x.sealed) return true;
   return !x.num && !(x.grade && !/^ungraded$/i.test(x.grade)) && /\b(booster (box|bundle|pack|display|case)|sleeved booster|elite trainer box|etb|blister|premium collection|collection box|build (&|and) battle|tin|starter deck|theme deck|battle deck|trainer kit)\b/i.test(x.name || "");
 }
-function store() { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { status("Couldn't save on this device: storage is full."); } }
+function store() { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { status("Couldn't save on this device: storage is full."); } setTimeout(() => { if (CL) clSoon(); }, 0); }
 function hist() { try { const h = JSON.parse(localStorage.getItem(HKEY) || "{}"); return h && typeof h === "object" ? h : {}; } catch { return {}; } }
 // each day: the total, what you'd paid in (cards with a cost) and the raw / graded / sealed split, for the value chart
 function snap(date) { const h = hist(), o = owned(P.items), T = totals(o), sp = pcSplit(o), r2 = (v) => Math.round(v * 100) / 100; h[date || today()] = { v: r2(T.value), c: r2(T.cost), r: r2(sp.r), g: r2(sp.g), s: r2(sp.s) }; try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch {} }
@@ -1902,7 +2085,7 @@ ${P.items.length ? `
     ${canUndo() ? `<button class="imp-i" type="button" data-pa="undo">Undo last import</button>` : ""}
     ${P.items.length ? `<div class="imp-sep"></div><button class="imp-i" type="button" data-pa="export">Export as CSV</button><button class="imp-i imp-dn" type="button" data-pa="clear">Clear all</button>` : ""}</div></span>
    <input id="pff" type="file" accept=".csv,.xlsx,.xls,text/csv" hidden><input id="pff2" type="file" accept=".csv,text/csv" hidden>
-   <button class="pill" style="margin-left:auto" type="button" data-pa="trade">⇄ Trade${TRD.give.length + TRD.get.length ? ` (${TRD.give.length + TRD.get.length})` : ""}</button></div>
+   ${P.items.length ? `<button class="pill" style="margin-left:auto" type="button" data-pa="coll">${clBtnHTML()}</button>` : ""}<button class="pill" style="${P.items.length ? "" : "margin-left:auto"}" type="button" data-pa="trade">⇄ Trade${TRD.give.length + TRD.get.length ? ` (${TRD.give.length + TRD.get.length})` : ""}</button></div>
   ${cimpPanel()}<div class="sm" id="pfs">${pfText()}</div>${pfBarHTML()}<div id="pfi" class="pbx" hidden></div>
   ${editing === "new" ? `<div class="pbx">${form({ qty: 1 })}</div>` : ""}
   ${P.items.length ? `
@@ -3630,6 +3813,7 @@ document.addEventListener("click", (e) => {
   else if (d.pa === "clink") cimpSetup();
   else if (d.cx2) cimpAction(d.cx2);
   else if (d.pa === "add") { editing = "new"; render(); }
+  else if (d.pa === "coll") clPanel(CL ? "req" : "");
   else if (d.pa === "trade") { tradeOpen = true; editing = null; render(); scrollTo(0, 0); }
   else if (d.pa === "more") { shown += PAGE; render(); }
   else if (d.pa === "export") exportCSV();
