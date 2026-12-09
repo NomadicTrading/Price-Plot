@@ -1009,7 +1009,7 @@ function clPanel(tab) {
   tab = tab || "req";
   const close = () => { removeEventListener("keydown", key); ov.remove(); clBtnSync(); }, key = (e) => { if (e.key === "Escape") close(); };
   const opt = (sel, k, v, label) => `<button type="button" class="sh-chip" data-cld="${k}" data-v="${v}" aria-pressed="${sel === v}">${label}</button>`;
-  const scopeSel = (cur) => `<label class="sh-opt"><span>What to share</span><select data-clscope="1" style="font:inherit;font-size:15px;max-width:60%;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--bg);color:var(--fg)">${clScopes().map(([k, l]) => `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(l)} (${clItems(k).reduce((a, x) => a + (+x.qty || 0), 0).toLocaleString()} cards)</option>`).join("")}</select></label>`;
+  const scopeSel = (cur) => `<label class="sh-opt"><span>What to share</span><select data-clscope="1" style="font:inherit;font-size:15px;max-width:60%;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--bg);color:var(--fg)">${clScopes().map(([k, l]) => `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(l)} (${clItems(k).reduce((a, x) => a + (+x.qty || 0), 0).toLocaleString()} ${k === "raw" || k === "graded" ? "cards" : "items"})</option>`).join("")}</select></label>`;
   const sw = (attr, on, label, sub) => `<label class="sh-opt"><span>${label}${sub ? `<small class="mu" style="display:block;font-size:11.5px;font-weight:400">${sub}</small>` : ""}</span><span class="sh-sw"><input type="checkbox" ${attr} ${on ? "checked" : ""}><span></span></span></label>`;
   const paint = () => {
     if (!CL) {
@@ -1032,7 +1032,7 @@ function clPanel(tab) {
       : `<div class="sh-ns"><button type="button" class="pill" data-clpush="1">Get notified of requests on this phone</button></div>`;
     const reqTab = `${paused ? `<div class="sh-pz">This link is paused, so customers can't see your cards or send requests. <button type="button" class="lnk" data-clpause="0">Turn it back on</button></div>` : ""}${pushLine}
       ${reqs.length ? reqs.map((r) => clReqHTML(r, hi)).join("") : `<p class="mu" style="margin:12px 0 4px;font-size:13.5px">No requests yet. When a customer picks cards and sends them, they show up here.</p>`}`;
-    const linkTab = `<div class="mu" style="font-size:12.5px">${(L.n || 0).toLocaleString()} cards shared · updated ${L.upAt ? clWhen(L.upAt) : "—"} · link works until ${clWhen(CL.exp)}</div>
+    const linkTab = `<div class="mu" style="font-size:12.5px">${(L.n || 0).toLocaleString()} ${o.scope === "raw" || o.scope === "graded" ? "cards" : "items"} shared · updated ${L.upAt ? clWhen(L.upAt) : "—"} · link works until ${clWhen(CL.exp)}</div>
       ${paused ? `<div class="sh-pz">Paused. The link shows “paused” instead of your cards. <button type="button" class="lnk" data-clpause="0">Turn it back on</button></div>` : ""}
       <div class="sh-link"><span>${esc(url.replace(/^https?:\/\//, "").replace(/\/c\/.*/, "/c/"))}<b>${CL.code}</b></span><button type="button" class="pill" data-clcp="1">Copy</button></div>
       <div class="sh-acts">${navigator.share ? `<button type="button" class="pill" data-clsend="1">Send…</button>` : ""}<a class="pill" href="${url}?me=1" target="_blank" rel="noopener">Preview their page</a></div>
