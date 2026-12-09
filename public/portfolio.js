@@ -947,11 +947,12 @@ async function clApi(method, body, path = "") {
 // your portfolio changed: send the shared copy again a few seconds later (only if what's shared actually changed)
 function clSoon() { clearTimeout(clT); clT = setTimeout(clSync, 4000); }
 async function clSync() {
-  if (!CL || clBusy) return;
+  if (!CL) return;
+  if (clBusy) return clSoon(); // still sending the last change: send this one right after, instead of dropping it
   const cards = clPayload((CL.last && CL.last.opts && CL.last.opts.scope) || "all"), h = clHash(cards);
   if (h === CL.hash || !cards.length) return;
   clBusy = true;
-  try { CL.last = await clApi("PUT", { cards }); CL.exp = CL.last.exp; CL.hash = h; clStore(); } catch {}
+  try { CL.last = await clApi("PUT", { cards }); CL.exp = CL.last.exp; CL.hash = h; clStore(); } catch { clT = setTimeout(clSync, 60000); } // couldn't reach Price Plot: try again in a minute
   clBusy = false;
 }
 const clNew = () => (CL && CL.last ? (CL.last.reqs || []).filter((r) => !r.done && r.at > (CL.seen || 0)) : []);
@@ -963,7 +964,7 @@ async function clPoll() {
     if (n > before) { shDing(); toast(n === 1 ? "New request on your shared collection" : n + " new requests on your shared collection", { label: "View", run: () => clPanel("req") }); } } catch {}
   clBtnSync();
 }
-setTimeout(() => { clSync(); clPoll(); }, 5000); setInterval(clPoll, 120000); document.addEventListener("visibilitychange", () => { if (!document.hidden) clPoll(); });
+setTimeout(() => { clSync(); clPoll(); }, 5000); setInterval(clPoll, 120000); document.addEventListener("visibilitychange", () => { if (!document.hidden) { clPoll(); clSoon(); } });
 // a tapped notification opens the requests (?coll=CODE)
 function clOpenFromUrl(u) {
   const code = new URL(u || location.href, location.origin).searchParams.get("coll"); if (!code) return;
