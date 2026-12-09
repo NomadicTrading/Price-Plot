@@ -171,7 +171,8 @@ label.pill{display:inline-block}
 .pt-n{display:block;font-size:13px;line-height:17px;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pt-s{display:block;font-size:11.5px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pt-p{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:5px;font-size:14.5px}.pt-p .cg{font-size:10.5px;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.c4 .pt-p{margin-top:3px;font-size:12px;justify-content:flex-start}.prc{position:relative;z-index:1;display:flex;justify-content:space-between;gap:12px;padding:12px 2px;background:var(--bg);transition:transform .2s ease;touch-action:pan-y pinch-zoom}.prc.drag{transition:none}.pr.open .prc{transform:translateX(-84px)}
+.c4 .pt-n{font-size:11px;line-height:14px;margin-top:5px}.c4 .pt-s{font-size:9.5px;line-height:12px}
+.c4 .pt-p{flex-direction:column;align-items:flex-start;gap:2px;margin-top:3px;font-size:12px}.c4 .pt-p .cg{font-size:9px;max-width:100%;padding:1px 4px}.prc{position:relative;z-index:1;display:flex;justify-content:space-between;gap:12px;padding:12px 2px;background:var(--bg);transition:transform .2s ease;touch-action:pan-y pinch-zoom}.prc.drag{transition:none}.pr.open .prc{transform:translateX(-84px)}
 .prx{position:absolute;right:0;top:0;bottom:0;width:84px;border:0;background:#d92d20;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .pm{min-width:0;flex:1}.pm .mu{font-size:12.5px;margin-top:2px}
 .pm .pr-g{white-space:nowrap;position:relative;z-index:1} /* sits below the price and buttons, so it may run under them instead of wrapping */.pv{text-align:right;flex:none}.pv b{font-size:16px;display:block;margin-bottom:6px}.pv-t{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:6px}.pv-t b{margin:0}.alb{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;flex:none;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer;padding:0}.alb svg{width:15px!important;height:15px!important}
@@ -1413,6 +1414,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=196"></script>
+<script src="/portfolio.js?v=197"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>

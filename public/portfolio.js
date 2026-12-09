@@ -2124,8 +2124,8 @@ function tileHTML(x) {
   const price = x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x)), u = x.img;
   return `<div class="pr pt${selMode && selIds.has(x.id) ? " sel" : ""}" data-id="${x.id}"><div class="prc">
     <span class="pt-i"${u ? "" : ' data-none="1"'}>${u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.parentNode.dataset.none=1;this.remove()">` : ""}${x.qty > 1 && view !== "watch" ? `<i class="pt-q">×${x.qty}</i>` : ""}${selMode ? `<i class="pt-k" aria-hidden="true"></i>` : ""}</span>
-    ${pfLayout === "c4" ? "" : `<b class="pt-n">${esc(x.name)}</b><span class="pt-s mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</span>`}
-    <span class="pt-p">${pfLayout === "c4" ? "" : condBadge(x)}<b>${price}</b></span></div></div>`;
+    <b class="pt-n">${esc(x.name)}</b><span class="pt-s mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</span>
+    <span class="pt-p">${condBadge(x)}<b>${price}</b></span></div></div>`;
 }
 function listHTML(list) {
   const fv = pffOn().length || findTxt.trim() ? list.reduce((a, x) => a + unit(x) * (view === "watch" ? 1 : x.qty), 0) : null;
