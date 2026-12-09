@@ -1282,10 +1282,15 @@ async function tpFind(q, lines) {
 }
 // Japanese cards: only TCGplayer's Japanese products, searched a few ways (Collectr's Japanese set names often differ
 // from TCGplayer's, e.g. "Base Set (Japanese)" is TCGplayer's "Expansion Pack"), so the card number and name decide.
-// With a number, the number has to match (or, when TCGplayer has none, the set): a wrong picture or price is worse than none.
+// The set and (when TCGplayer has one) the number have to match: a wrong picture or price is worse than none.
+// Collectr's names for the vintage Japanese sets (with "(Japanese)" taken off) and TCGplayer's for the same sets.
+// TCGplayer's "Expansion Pack" is the Japanese Base Set (product 575604 is its Charizard).
+const JP_SETS = { "base set": "Expansion Pack", "base": "Expansion Pack", "jungle": "Pokemon Jungle", "fossil": "Mystery of the Fossils",
+  "team rocket": "Rocket Gang", "gym heroes": "Leaders' Stadium", "gym challenge": "Challenge from the Darkness",
+  "neo genesis": "Gold, Silver, to a New World...", "neo discovery": "Crossing the Ruins...", "neo revelation": "Awakening Legends", "neo destiny": "Darkness, and to Light..." };
 async function imgFromTcgplayerJp(name, set, num) {
-  const nm = langClean(name).replace(/\s*\(\d+\)\s*$/, ""), st = langClean(set), n = cardNo(num), seen = new Map();
-  for (const q of [`${nm} ${st}`, n ? `${nm} ${n}` : "", nm]) {
+  const nm = langClean(name).replace(/\s*\(\d+\)\s*$/, ""), st = langClean(set), alias = JP_SETS[norm(st).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim()] || "", n = cardNo(num), seen = new Map();
+  for (const q of [alias ? `${nm} ${alias}` : "", `${nm} ${st}`, n ? `${nm} ${n}` : "", nm]) {
     if (!q) continue;
     for (const r of await tpFind(q, ["pokemon-japan"]).catch(() => [])) { const id = String(Math.round(Number(r.productId) || 0)); if (id !== "0" && !seen.has(id)) seen.set(id, r); }
     if (seen.size >= 24) break;
@@ -1295,8 +1300,10 @@ async function imgFromTcgplayerJp(name, set, num) {
     const rn = r.customAttributes?.number || (/\s-\s([\w/]+)$/.exec(r.productName || "") || [])[1] || "";
     const nameSc = sameWords(nm, String(r.productName || "").replace(/\s-\s[\w/]+$/, ""));
     if (nameSc < 0.5) continue;
-    // old Japanese cards often have no number on TCGplayer: then the set has to match instead
-    const setSc = sameWords(st, r.setName || "");
+    // the set has to match too (by its name or TCGplayer's name for it): a Charizard numbered 006 from another
+    // Japanese set is a different card. Old Japanese cards often have no number on TCGplayer, so then the set decides.
+    const setSc = Math.max(sameWords(st, r.setName || ""), alias ? sameWords(alias, r.setName || "") : 0);
+    if (st && setSc < 0.34) continue;
     if (n && rn && cardNo(rn) !== n) continue;
     if (n && !rn && setSc < 0.5) continue;
     const sc = nameSc * 3 + setSc * 2 + (n && rn ? 4 : 0);
@@ -1344,7 +1351,7 @@ app.get("/api/cardimg", async (req, res) => {
   // English cards, and an English picture (and price) for a Japanese card is wrong. TCGplayer sells Japanese cards
   // but no Chinese or Korean ones, so those keep the picture Collectr gave them, or none.
   const lang = cardLang(name, set, cat);
-  const key = (lang ? "img3:" + lang + ":" : "img:") + [cat, set, name, num].map((x) => norm(x)).join("|");
+  const key = (lang ? "img4:" + lang + ":" : "img:") + [cat, set, name, num].map((x) => norm(x)).join("|");
   const hit = imgCache.get(key) || (await kv.get(key));
   if (hit) return imgCache.set(key, hit), res.json(hit);
   let found = null;

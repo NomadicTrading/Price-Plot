@@ -1746,6 +1746,20 @@ const langOf = (x) => { const t = [x.set, x.cat, x.name].join(" "); return /japa
   if (n) store();
   try { localStorage.setItem("pp_langfix", "1"); } catch {}
 })();
+// One-time re-check for Japanese cards whose TCGplayer product was found automatically: the first Japanese matching
+// went by card number alone, so a Charizard 006 could get another set's Charizard 006. Those are looked up again
+// (now the set has to match too). Cards from a Collectr link, or picked by hand in search, scan or a pasted link, stay.
+(() => {
+  try { if (localStorage.getItem("pp_jpfix2") === "1") return; } catch { return; }
+  let n = 0;
+  for (const x of P.items) if (langOf(x) === "jp" && x.tcgId && !x.tcgSure && x.src !== "collectr-link" && !isGraded(x)) {
+    delete x.tcgId; x.img = undefined; x.big = undefined; delete x.imgT;
+    if (x.mktV === 2 && x.mktSrc !== "collectr" && !(x.ovr > 0)) { x.mktV = 0; x.pTry = 0; }
+    n++;
+  }
+  if (n) store();
+  try { localStorage.setItem("pp_jpfix2", "1"); } catch {}
+})();
 const pffOn = () => Object.entries(PFF).filter(([, v]) => v !== "" && v != null);
 const pffLabel = (k, v) => k === "set" ? v : k === "vmin" ? `≥ ${money(+v)} each` : k === "vmax" ? `≤ ${money(+v)} each` : ((PFF_OPTS[k] || []).find((o) => o[0] === v) || [, v])[1];
 const isSealedX = (x) => isSealed(x);
@@ -2065,7 +2079,8 @@ function form(x) {
   ${f("qty", "Quantity", x.qty ?? 1, "number", 'min="0" step="1" inputmode="numeric"')}${costField(x)}
   ${f("ovr", "Your price each ($)", x.ovr || "", "number", `min="0" step="any" inputmode="decimal" placeholder="${x.mkt != null ? "Market " + money(x.mkt) : "Value per card"}"`)}
   ${pfField(x.pf || (view !== "all" && view !== "watch" ? view : ""), pfs)}
-  ${f("notes", "Notes", x.notes)}</div>
+  ${f("notes", "Notes", x.notes)}
+  ${x.id && !isGraded(x) ? `<label style="grid-column:1/-1">TCGplayer link <span class="mu" style="font-weight:400">(wrong picture or price? paste the right card's link)</span><input name="tcgUrl" type="url" inputmode="url" autocomplete="off" value="${esc(x.tcgId ? "https://www.tcgplayer.com/product/" + x.tcgId : "")}" placeholder="https://www.tcgplayer.com/product/…"></label>` : ""}</div>
   <div class="bar"><button class="pill on" type="submit">Save</button><button class="pill" type="button" data-cx="1">Cancel</button>${x.id ? `<button class="pill dl" type="button" data-del="${x.id}">Delete</button>` : ""}</div>
   <div class="sm">Leave “Your price” blank to use the market price (TCGplayer's; Collectr's for graded cards). The % beside Paid each is of that market price.</div></form>`;
 }
@@ -2521,7 +2536,7 @@ window.ppAddFromTcg = async (c, print, conds) => {
   }
   const tid = c.tcgId || (String(c.tcgUrl || "").match(/product\/(\d+)/) || [])[1] || null;
   const x = { id: uid(), pf, cat: "Pokemon", set: c.set || "", name, num: c.numberText || (c.number && c.printedTotal && /^\d+$/.test(c.number) ? `${c.number}/${c.printedTotal}` : c.number || ""), rarity: c.rarity || "", var: print || "", grade: "Ungraded", cond, cost: 0, qty: 1,
-    mkt: v && v.price != null ? +v.price : null, ...(v && v.price != null ? { mktV: 2, pT: Date.now() } : {}), ovr: 0, watch: false, added: today(), notes: "", tcgId: tid,
+    mkt: v && v.price != null ? +v.price : null, ...(v && v.price != null ? { mktV: 2, pT: Date.now() } : {}), ovr: 0, watch: false, added: today(), notes: "", tcgId: tid, ...(tid ? { tcgSure: true } : {}),
     img: tid ? `https://tcgplayer-cdn.tcgplayer.com/product/${tid}_200w.jpg` : undefined, big: tid ? `https://tcgplayer-cdn.tcgplayer.com/product/${tid}_400w.jpg` : undefined, imgT: tid ? Date.now() : 0 };
   const same = P.items.find((y) => y.qty > 0 && keyOf(y) === keyOf(x));
   if (same) { same.qty += 1; if (x.mkt != null) same.mkt = x.mkt; } else P.items.push(x);
@@ -3337,7 +3352,7 @@ function sqToItem(it, pf) {
   const c = it.cards[it.pick];
   return { id: uid(), pf, cat: "Pokemon", set: c.set || "", name: c.name, num: /^\d+$/.test(c.number) && c.printedTotal ? `${c.number}/${c.printedTotal}` : c.number, rarity: c.rarity || "",
     var: it.print || "", grade: (it.grade || "").trim() || "Ungraded", cond: it.cond || "Near Mint", qty: Math.max(1, Math.round(+it.qty || 1)), cost: it.pxK === sqPxKey(it) ? sqOffer(it) : 0, mkt: null, ovr: 0, watch: false, added: today(), notes: "",
-    img: c.image, big: c.big, imgT: Date.now(), tcgId: c.tcgId || undefined,
+    img: c.image, big: c.big, imgT: Date.now(), tcgId: c.tcgId || undefined, ...(c.tcgId ? { tcgSure: true } : {}),
     // the TCGplayer price already looked up while scanning, so the portfolio shows it right away
     ...(!it.grade && c.tcgId && it.pxK === sqPxKey(it) && it.px > 0 ? { mkt: it.px, mktEst: !!it.pxEst, mktV: 2, pT: Date.now() } : {}) };
 }
@@ -3555,8 +3570,17 @@ function saveForm(fm) {
     name: d.name.trim(), set: d.set.trim(), num: d.num.trim(), var: d.var.trim(), cond: CONDS.includes(cv.cond) ? cv.cond : d.cond, cp: cv.cp, grade: d.grade.trim() || "Ungraded",
     qty: Math.max(0, Math.round(num(d.qty) ?? 1)), cost: num(d.cost) || 0, ovr: num(d.ovr) || 0, pf: d.pf.trim(), notes: d.notes.trim() };
   if (!x.name) return;
-  if (old && (old.name !== x.name || old.set !== x.set || old.num !== x.num)) { x.img = undefined; x.imgT = 0; delete x.tcgId; x.mktV = 0; x.pTry = 0; }
-  const repriced = old && !isGraded(x) && (old.cond !== x.cond || old.var !== x.var || old.name !== x.name || isGraded(old));
+  if (old && (old.name !== x.name || old.set !== x.set || old.num !== x.num)) { x.img = undefined; x.imgT = 0; delete x.tcgId; delete x.tcgSure; x.mktV = 0; x.pTry = 0; }
+  // a pasted TCGplayer link (or product number) picks the card by hand: its picture and price come from that product
+  let linked = false;
+  if ("tcgUrl" in d) {
+    const u = String(d.tcgUrl || "").trim(), tid = (u.match(/tcgplayer\.com\/product\/(\d+)/i) || u.match(/^(\d{3,9})$/) || [])[1] || "";
+    if (u && !tid) { toast("That doesn't look like a TCGplayer card link"); return; }
+    if (tid && tid !== String((old && old.tcgId) || "")) { x.tcgId = tid; x.tcgSure = true; x.img = `https://tcgplayer-cdn.tcgplayer.com/product/${tid}_200w.jpg`; x.big = `https://tcgplayer-cdn.tcgplayer.com/product/${tid}_400w.jpg`; x.imgT = Date.now(); linked = true; }
+    else if (!u && old && old.tcgId) { delete x.tcgId; delete x.tcgSure; x.img = null; x.big = null; x.imgT = Date.now(); linked = true; }
+    delete d.tcgUrl;
+  }
+  const repriced = old && !isGraded(x) && (linked || old.cond !== x.cond || old.var !== x.var || old.name !== x.name || isGraded(old));
   if (repriced) { x.mktV = 0; x.pTry = 0; delete x.mktLive; delete x.pWhy; delete x.mktEst; }
   if (old && (old.cond !== x.cond || old.var !== x.var || old.name !== x.name || !x.cp)) { delete x.mktHi; delete x.pHiT; x.pHiTry = 0; }
   if (!x.cp) delete x.cp;
@@ -3572,7 +3596,7 @@ function saveForm(fm) {
   // a new condition or printing: look its TCGplayer price(s) up now, ahead of the background queue
   if (repriced && it.tcgId && !unpriced) {
     const i = pfq.indexOf(it); if (i >= 0) { pfq.splice(i, 1); pfTotal = Math.max(0, pfTotal - 1); }
-    priceOne(it).then(() => { it.pTry = Date.now(); store(); snap(); if (!detail && !editing) render(); });
+    priceOne(it).then((ok) => { it.pTry = Date.now(); store(); snap(); if (!detail && !editing) render(); if (linked && !ok) toast(`TCGplayer has no price for that card in ${it.cond || "this condition"}`); });
   } else if (cfOn(it) && !(it.mktHi > 0) && it.tcgId) priceHi(it).then(() => { store(); snap(); if (!detail && !editing) render(); });
   fillPrices();
 }
