@@ -2049,7 +2049,7 @@ function rowHTML(x) {
   if (editing === x.id) return `<div class="pr" data-id="${x.id}">${form(x)}</div>`;
   return `<div class="pr${selMode ? " selm" : ""}${selMode && selIds.has(x.id) ? " sel" : ""}" data-id="${x.id}"><button class="prx" type="button" data-trash="${x.id}" tabindex="-1" aria-label="Remove ${esc(x.name)}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button><div class="prc">${selMode ? `<span class="pr-ck" role="checkbox" aria-checked="${selIds.has(x.id)}" aria-label="Select ${esc(x.name)}"></span>` : ""}${thumb(x)}<div class="pm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b> ${condBadge(x)}
   <div class="mu">${meta}${view === "all" && x.pf ? ` · <i>${esc(x.pf)}</i>` : ""}</div>
-  <div class="mu">${view === "watch" ? "" : x.qty + " × "}${x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x)) + (view !== "watch" && x.qty > 1 ? " = " + money(line) : "")}${x.ovr > 0 ? ` <span title="Your own price, set in Collectr or here">(your price)</span>` : x.mkt == null ? (pfq.includes(x) || pfRunning ? " (looking up price…)" : " (no price)") : x.mktV !== 2 && !isGraded(x) ? ` <span title="Collectr's price until TCGplayer's is found">(Collectr${pfq.includes(x) || (pfRunning && !x.pTry) ? " · looking up TCGplayer…" : x.pWhy ? " · " + esc(x.pWhy) : ""})</span>` : cfOn(x) ? ` <span title="Between TCGplayer's ${esc(x.cond)} and ${esc(cfHi(x.cond))} prices">(est.${x.mktHi > 0 ? "" : " · looking up " + COND_CODE[cfHi(x.cond)] + " price"})</span>` : x.mktEst ? ` <span title="No recent ${esc(x.cond || "")} sales on TCGplayer, so this is the Near Mint price with the usual discount for this condition">(est.)</span>` : ""}</div>${gain != null ? `<div class="mu pr-g">vs. ${money(x.cost)} paid · <span style="color:var(${gain >= 0 ? "--up" : "--dn"});font-weight:600;white-space:nowrap">${gain >= 0 ? "+" : "−"}${money(Math.abs(gain))} (${gain >= 0 ? "+" : "−"}${Math.abs((gain / (x.cost * x.qty)) * 100).toFixed(1)}%)</span></div>` : ""}
+  <div class="mu">${view === "watch" ? "" : x.qty + " × "}${x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x)) + (view !== "watch" && x.qty > 1 ? " = " + money(line) : "")}${x.ovr > 0 ? ` <span title="Your own price, set in Collectr or here">(your price)</span>` : x.mkt == null ? (pfq.includes(x) || pfRunning ? " (looking up price…)" : " (no price)") : x.mktSrc === "ebay" && !isGraded(x) ? ` <span title="The middle eBay asking price when you added it (TCGplayer sells no Chinese cards)">(eBay asking price)</span>` : x.mktV !== 2 && !isGraded(x) ? ` <span title="Collectr's price until TCGplayer's is found">(Collectr${pfq.includes(x) || (pfRunning && !x.pTry) ? " · looking up TCGplayer…" : x.pWhy ? " · " + esc(x.pWhy) : ""})</span>` : cfOn(x) ? ` <span title="Between TCGplayer's ${esc(x.cond)} and ${esc(cfHi(x.cond))} prices">(est.${x.mktHi > 0 ? "" : " · looking up " + COND_CODE[cfHi(x.cond)] + " price"})</span>` : x.mktEst ? ` <span title="No recent ${esc(x.cond || "")} sales on TCGplayer, so this is the Near Mint price with the usual discount for this condition">(est.)</span>` : ""}</div>${gain != null ? `<div class="mu pr-g">vs. ${money(x.cost)} paid · <span style="color:var(${gain >= 0 ? "--up" : "--dn"});font-weight:600;white-space:nowrap">${gain >= 0 ? "+" : "−"}${money(Math.abs(gain))} (${gain >= 0 ? "+" : "−"}${Math.abs((gain / (x.cost * x.qty)) * 100).toFixed(1)}%)</span></div>` : ""}
   ${x.notes ? `<div class="mu">${esc(x.notes)}</div>` : ""}</div>
   <div class="pv"><div class="pv-t"><b>${x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x))}</b>${selMode ? "" : `<button class="alb" type="button" data-alx="${x.id}" aria-label="Set alert for ${esc(x.name)}" title="Set alert"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></button>`}</div>${selMode ? "" : `<div><button class="pill sm2" type="button" data-cmp="${x.id}">Comp</button><button class="pill sm2" type="button" data-ed="${x.id}">Edit</button>${view !== "watch" && x.qty > 0 ? `<button class="pill sm2 trb" type="button" data-trd="${x.id}" aria-label="Add ${esc(x.name)} to the trade" title="Add to trade">⇄</button>` : ""}</div>`}</div></div></div>`;
 }
@@ -2571,6 +2571,62 @@ window.ppAddFromTcg = async (c, print, conds) => {
     { label: "View", run: () => { const b = $("tb").querySelector('[data-t="pf"]'); if (b) b.click(); view = pf || "all"; findTxt = ""; render(); scrollTo({ top: 0, behavior: "smooth" }); } });
 };
 
+
+/* ---------- a Chinese card from the search bar (TCGdex; TCGplayer sells no Chinese cards) ---------- */
+// Its picture, name (Chinese and English), set and number; a price estimate from eBay listings (asking prices, not
+// sales) that you can change; links to eBay sold listings and PriceCharting; and Add to portfolio or ⇄ Trade.
+window.ppCnCard = async (c0) => {
+  const old = $("ppcn"); if (old) old.remove();
+  const ov = document.createElement("div"); ov.className = "ppm-ov"; ov.id = "ppcn";
+  let c = { ...c0 }, est = undefined, cond = "Near Mint", px = "", busy = false;
+  const close = () => { removeEventListener("keydown", key); ov.remove(); }, key = (e) => { if (e.key === "Escape") close(); };
+  const label = () => (c.en ? `${c.en} (CN)` : c.name);
+  const paint = () => {
+    const pm = ov.querySelector(".ppm"), top = pm ? pm.scrollTop : 0, typed = ov.querySelector("#cn-px"); if (typed) px = typed.value;
+    ov.innerHTML = `<div class="ppm" role="dialog" aria-modal="true" aria-labelledby="cn-t">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div style="min-width:0"><h3 id="cn-t" style="margin:0">${esc(c.name)}</h3>${c.en ? `<div style="font-weight:700">${esc(c.en)}</div>` : ""}
+        <div class="mu" style="font-size:13px">${esc([c.set, c.setCode, c.numberText ? "#" + c.numberText : ""].filter(Boolean).join(" · "))}</div><div class="mu" style="font-size:12.5px">${esc(c.langName || "Chinese")}${c.rarity && c.rarity !== c.langName ? " · " + esc(c.rarity) : ""}</div></div>
+        <button type="button" class="pill" data-cnx="1">Close</button></div>
+      ${c.big || c.image ? `<img src="${esc(c.big || c.image)}" alt="" style="display:block;width:62%;max-width:250px;margin:12px auto;border-radius:10px" onerror="this.remove()">` : ""}
+      <div class="cs" style="margin-top:8px;font-size:13.5px">${est === undefined ? `<span class="mu">Checking eBay listings for a price…</span>`
+        : !est || est.price == null ? `<span class="mu">No eBay listings found for this card. Set your own price below.</span>`
+        : `<div>eBay asking price <b style="font-size:17px">${money(est.price)}</b></div><div class="mu" style="font-size:12.5px">Middle of ${est.n} listing${est.n === 1 ? "" : "s"}${est.n > 1 ? ` (${money(est.low)}–${money(est.high)})` : ""}. Asking prices, not sales: TCGplayer sells no Chinese cards.</div>`}
+        ${est ? `<div style="display:flex;gap:14px;margin-top:6px;flex-wrap:wrap"><a href="${esc(est.soldUrl)}" target="_blank" rel="noopener" style="color:var(--link);font-weight:700">eBay sold listings ↗</a><a href="${esc(est.pcUrl)}" target="_blank" rel="noopener" style="color:var(--link);font-weight:700">PriceCharting ↗</a></div>` : ""}</div>
+      <div class="pg" style="margin-top:10px"><label>Condition<select id="cn-cond">${CONDS.map((k) => `<option ${k === cond ? "selected" : ""}>${k}</option>`).join("")}</select></label>
+        <label>Price each ($)<input id="cn-px" type="number" min="0" step="any" inputmode="decimal" value="${esc(px)}" placeholder="${est && est.price != null ? money(est.price) : "Your price"}"></label></div>
+      <div class="ppm-b" style="margin-top:12px"><button type="button" class="ppm-x primary" data-cnadd="1" ${busy ? "disabled" : ""}>Add to portfolio</button><button type="button" class="ppm-x" data-cntr="1" ${busy ? "disabled" : ""}>⇄ Trade</button></div></div>`;
+    const npm = ov.querySelector(".ppm"); if (npm) npm.scrollTop = top;
+  };
+  const price = () => { const v = num(($("cn-px") || {}).value); return v > 0 ? v : est && est.price > 0 ? est.price : null; };
+  ov.addEventListener("change", (e) => { if (e.target.id === "cn-cond") cond = e.target.value; });
+  ov.addEventListener("click", async (e) => {
+    if (e.target === ov || e.target.closest("[data-cnx]")) return close();
+    if (e.target.closest("[data-cnadd]")) {
+      const folders = [...new Set(P.items.filter((x) => x.qty > 0 && x.pf).map((x) => x.pf))].sort();
+      let pf = folders[0] || "";
+      if (folders.length > 1) { pf = await modal({ title: "Add to which portfolio?", text: `${esc(label())} · ${esc(c.set || "")}`, buttons: [...folders.map((f, i) => ({ label: f, value: f, kind: i === 0 ? "primary" : "" })), { label: "Cancel", value: null, kind: "plain" }] }); if (pf == null) return; }
+      const typed = num(($("cn-px") || {}).value), e0 = est && est.price > 0 ? est.price : null;
+      const x = { id: uid(), pf, cat: "Pokemon", set: `${c.set || c.setCode || "Chinese"} (${c.langName || "Chinese"})`, name: label(), num: c.numberText || c.number || "", rarity: c.rarity || "", var: "", grade: "Ungraded", cond, cost: 0, qty: 1,
+        mkt: e0, ...(e0 ? { mktSrc: "ebay", pT: Date.now() } : {}), ovr: typed > 0 && typed !== e0 ? typed : 0, watch: false, added: today(), notes: c.en ? c.name : "", src: "tcgdex", tdId: c.tdId,
+        img: c.image || null, big: c.big || null, imgT: Date.now() };
+      const same = P.items.find((y) => y.qty > 0 && keyOf(y) === keyOf(x));
+      if (same) same.qty += 1; else P.items.push(x);
+      store(); snap(); render(); close();
+      toast(same ? `Added another ${label()} (now ${same.qty})` : `Added ${label()} to ${pf || "your portfolio"}`, { label: "View", run: () => { const b = $("tb").querySelector('[data-t="pf"]'); if (b) b.click(); view = pf || "all"; findTxt = ""; render(); scrollTo({ top: 0, behavior: "smooth" }); } });
+    } else if (e.target.closest("[data-cntr]")) {
+      const side = await trPickSide(1); if (!side) return;
+      const r = trAddAny({ name: label(), set: `${c.set || c.setCode || "Chinese"} (${c.langName || "Chinese"})`, num: c.numberText || c.number || "", var: "", cond, grade: "", img: c.image || "", qty: 1, px: price() }, side);
+      trSave(); if (!tradeOpen) render(); else trDraw(); close();
+      if (r === "full") toast("Already in the trade at the full quantity you own", { label: "Open trade", run: trGoOpen }); else trAddedToast(1, side, 0);
+    }
+  });
+  addEventListener("keydown", key); document.body.appendChild(ov); paint();
+  // the full card (for its English name), then eBay's listings for it
+  try { const j = await getJSON("/api/cncard?" + new URLSearchParams({ lang: c.lang, id: c.tdId })); c = { ...c, ...j }; } catch {}
+  if (document.body.contains(ov)) paint();
+  try { est = await getJSON("/api/cnprice?" + new URLSearchParams({ en: c.en || "", code: c.setCode || "", n: c.numberText || c.number || "" })); } catch { est = null; }
+  if (document.body.contains(ov)) paint();
+};
 /* ---------- swipe a card left to show the trash can ---------- */
 let sw = null, swJust = 0;
 // fingers on the screen: a second finger means a pinch (zoom), so any swipe in progress is dropped

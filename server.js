@@ -651,7 +651,13 @@ async function sugByNumber(name, num, tot, lines) {
   return list;
 }
 app.get("/api/suggest", async (req, res) => {
-  const tj = takeJp(String(req.query.q || "")), q = tj.q.replace(/\s+/g, " ").trim().slice(0, 80);
+  const rawQ = String(req.query.q || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  // Chinese cards (the Refine language, a Chinese name, or "chinese"/"(CN)" in the search) come from TCGdex instead
+  if (req.query.lang === "cn" || cnIntent(rawQ)) {
+    if (+req.query.page > 0) return res.json({ items: [], more: false, page: +req.query.page });
+    try { return res.json({ items: await cnSearch(rawQ), more: false, page: 0, cn: true }); } catch (e) { return res.status(502).json({ error: "The Chinese card list didn't answer. Try again in a minute." }); }
+  }
+  const tj = takeJp(rawQ), q = tj.q.replace(/\s+/g, " ").trim().slice(0, 80);
   if (q.length < 3) return res.json({ items: [] });
   const R = { type: ["cards", "sealed"].includes(req.query.type) ? req.query.type : "", lang: ["en", "jp"].includes(req.query.lang) ? req.query.lang : tj.jp ? "jp" : "",
     set: norm(String(req.query.set || "").slice(0, 60)).trim(), rarity: String(req.query.rarity || "").toLowerCase().slice(0, 40).trim(),
@@ -1825,6 +1831,118 @@ app.post("/api/coll/:code/request", express.json({ limit: "64kb" }), async (req,
   } catch (e) { console.error("notify failed:", e.message); }
 });
 app.get("/c/:code", (req, res) => res.sendFile("c.html", { root: "public" }));
+
+/* Chinese cards. TCGplayer sells none, so they come from TCGdex (api.tcgdex.net: free, no key), which has the
+   Traditional Chinese (zh-tw: Taiwan, Hong Kong) and Simplified Chinese (zh-cn: mainland) cards with pictures.
+   The search bar finds them by the code and number printed on the card ("CSV2C 050", "SV2a 050/128 chinese"),
+   by the number with its set total, or by the Chinese name. There's no free price feed for Chinese cards, so a
+   card's price is estimated from eBay listings for it (asking prices) when it's opened, and you can set your own. */
+const TD = "https://api.tcgdex.net/v2/", tdCache = new Map();
+async function tdGet(path, hours = 24) {
+  const hit = tdCache.get(path); if (hit && hit.exp > Date.now()) return hit.p;
+  const p = fetch(TD + path, { signal: AbortSignal.timeout(15000) }).then(async (r) => { if (r.status === 404) return null; if (!r.ok) throw new Error("TCGdex returned " + r.status); return r.json(); });
+  tdCache.set(path, { exp: Date.now() + hours * 3600e3, p }); if (tdCache.size > 800) tdCache.delete(tdCache.keys().next().value);
+  try { return await p; } catch (e) { tdCache.delete(path); throw e; }
+}
+const CN_LANGS = { "zh-tw": "Traditional Chinese", "zh-cn": "Simplified Chinese" };
+const CJK = /[㐀-鿿]/;
+const CN_WORDS = /\(\s*(?:cn|sc|tc|chinese)\s*\)|\b(?:chinese|cn|zh|zh-?tw|zh-?cn|simplified|traditional|s-?chinese|t-?chinese)\b/gi;
+// a code starting with CS is a Simplified Chinese set (CSV2C, CS4aC…)
+const cnIntent = (q) => CJK.test(q) || /(?:^|\s)cs[a-z0-9]{1,6}(?:\s|$)/i.test(q) || /\(\s*(?:cn|sc|tc|chinese)\s*\)|\b(?:chinese|cn|simplified chinese|traditional chinese|s-?chinese|t-?chinese)\b/i.test(q);
+const tdImg = (u, q) => (u ? `${u}/${q}.webp` : null);
+const tdKey = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+// "CSV2C 050/128 Pikachu chinese" -> { langs, code: "csv2c", n: "50", d: "128", words: ["pikachu"] }
+function cnParse(q) {
+  const langs = /traditional|zh-?tw|t-?chinese|\(\s*tc\s*\)|taiwan|hong ?kong/i.test(q) ? ["zh-tw"] : /simplified|zh-?cn|s-?chinese|\(\s*sc\s*\)|mainland/i.test(q) ? ["zh-cn"] : ["zh-tw", "zh-cn"];
+  let rest = q.replace(CN_WORDS, " ").replace(/\b(?:pokemon|pok[eé]mon|card|taiwan|hong ?kong|mainland)\b/gi, " ");
+  let n = "", d = "";
+  const m = /#?\b([a-z]{0,4}\d{1,4}[a-z]?)\s*\/\s*([a-z]{0,4}\d{1,4}[a-z]?)\b/i.exec(rest);
+  if (m) { n = m[1]; d = m[2]; rest = rest.replace(m[0], " "); }
+  const toks = rest.split(/\s+/).filter(Boolean); let code = "";
+  for (const t of toks) if (!code && /^[a-z]{1,5}\d{1,3}[a-z]{0,3}$/i.test(t) && !/^\d+$/.test(t)) code = t;
+  const left = toks.filter((t) => t !== code);
+  if (!n) { const i = left.findIndex((t) => /^#?\d{1,4}[a-z]?$/i.test(t)); if (i >= 0) { n = left[i].replace(/^#/, ""); left.splice(i, 1); } }
+  return { langs, code: tdKey(code), n: n ? cardNo(n) : "", d: d ? String(+d.replace(/\D/g, "") || d) : "", words: left.map((w) => w.toLowerCase()) };
+}
+async function cnSearch(q) {
+  const P = cnParse(q), out = [];
+  if (!P.code && !P.n && !P.words.length) return out;
+  await Promise.all(P.langs.map(async (lang) => {
+    const sets = (await tdGet(`${lang}/sets`).catch(() => null)) || [];
+    let pick = [];
+    if (P.code) pick = sets.filter((s) => tdKey(s.id) === P.code || tdKey(s.name).includes(P.code) || (s.abbreviation && Object.values(s.abbreviation).some((a) => tdKey(a) === P.code)));
+    if (!pick.length && P.n && P.d) pick = sets.filter((s) => String((s.cardCount || {}).official) === P.d);
+    pick = pick.slice(0, 6);
+    if (pick.length) {
+      for (const s of await Promise.all(pick.map((s) => tdGet(`${lang}/sets/${encodeURIComponent(s.id)}`).catch(() => null)))) {
+        if (!s) continue;
+        for (const c of s.cards || []) {
+          if (P.n && cardNo(c.localId) !== P.n) continue;
+          if (!P.n && P.words.length && !P.words.every((w) => String(c.name || "").toLowerCase().includes(w))) continue;
+          out.push({ cn: true, lang, langName: CN_LANGS[lang], tdId: c.id, name: c.name, set: s.name, setCode: s.id, number: String(c.localId), printedTotal: (s.cardCount || {}).official || "",
+            numberText: `${c.localId}${(s.cardCount || {}).official ? "/" + String((s.cardCount || {}).official).padStart(String(c.localId).length, "0") : ""}`, image: tdImg(c.image, "low"), big: tdImg(c.image, "high"), rarity: CN_LANGS[lang] });
+        }
+      }
+    } else if (P.words.some((w) => CJK.test(w))) {
+      // a Chinese name with no set: TCGdex's name search
+      const name = P.words.filter((w) => CJK.test(w)).join(" ");
+      for (const c of ((await tdGet(`${lang}/cards?name=${encodeURIComponent(name)}`, 6).catch(() => null)) || []).slice(0, 30)) {
+        if (P.n && cardNo(c.localId) !== P.n) continue;
+        out.push({ cn: true, lang, langName: CN_LANGS[lang], tdId: c.id, name: c.name, set: "", setCode: String(c.id).split("-").slice(0, -1).join("-"), number: String(c.localId), numberText: String(c.localId), image: tdImg(c.image, "low"), big: tdImg(c.image, "high"), rarity: CN_LANGS[lang] });
+      }
+    }
+  }));
+  return out.slice(0, 60);
+}
+app.get("/api/cnsearch", async (req, res) => {
+  const q = String(req.query.q || "").trim().slice(0, 80); if (!q) return res.json({ items: [] });
+  try { res.json({ items: await cnSearch(q) }); } catch (e) { res.status(502).json({ error: "The Chinese card list didn't answer. Try again in a minute." }); }
+});
+// one Chinese card in full, with its English name (from its Pokédex number, so eBay searches find it)
+const pokeNames = new Map();
+async function enPokemon(dex) {
+  if (pokeNames.has(dex)) return pokeNames.get(dex);
+  const p = fetch(`https://pokeapi.co/api/v2/pokemon-species/${dex}`, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.json() : null))
+    .then((j) => { const n = j && (j.names || []).find((x) => x.language && x.language.name === "en"); return n ? n.name : j ? j.name.replace(/(^|-)([a-z])/g, (m, a, b) => (a ? " " : "") + b.toUpperCase()) : ""; }).catch(() => "");
+  pokeNames.set(dex, p); return p;
+}
+app.get("/api/cncard", async (req, res) => {
+  const lang = CN_LANGS[req.query.lang] ? req.query.lang : "", id = String(req.query.id || "").slice(0, 60);
+  if (!lang || !id) return res.status(400).json({ error: "Missing card" });
+  try {
+    const c = await tdGet(`${lang}/cards/${encodeURIComponent(id)}`, 72); if (!c) return res.status(404).json({ error: "Card not found" });
+    const dex = Array.isArray(c.dexId) ? c.dexId[0] : null, base = dex ? await enPokemon(dex) : "";
+    // the card's own tag, which stays in Latin letters on Chinese cards: ex, EX, V, VMAX, VSTAR, GX, BREAK…
+    const tag = (/(?:^|[^a-z])(ex|EX|GX|V|VMAX|VSTAR|BREAK|LV\.?X|δ)\s*$/.exec(String(c.name || "")) || [])[1] || "";
+    const s = c.set || {}, tot = (s.cardCount || {}).official || "";
+    res.json({ cn: true, lang, langName: CN_LANGS[lang], tdId: c.id, name: c.name, en: base ? [base, tag].filter(Boolean).join(" ") : "", set: s.name || "", setCode: s.id || "",
+      number: String(c.localId || ""), numberText: `${c.localId}${tot ? "/" + String(tot).padStart(String(c.localId).length, "0") : ""}`, rarity: c.rarity || "", image: tdImg(c.image, "low"), big: tdImg(c.image, "high"),
+      variants: c.variants || {} });
+  } catch (e) { res.status(502).json({ error: "The Chinese card list didn't answer. Try again in a minute." }); }
+});
+// an estimate from eBay listings for a Chinese card: the middle asking price of raw copies (not a sale price)
+const cnPxCache = new Map();
+app.get("/api/cnprice", async (req, res) => {
+  const en = String(req.query.en || "").replace(/[^\w\s.'-]/g, " ").trim().slice(0, 40), code = String(req.query.code || "").replace(/[^\w-]/g, "").slice(0, 12);
+  const n = String(req.query.n || "").replace(/[^\w/]/g, "").slice(0, 12);
+  if (!en && !code) return res.status(400).json({ error: "Missing card" });
+  const key = [en, code, n].join("|").toLowerCase(), hit = cnPxCache.get(key); if (hit && hit.exp > Date.now()) return res.json(hit.data);
+  const num = n.split("/")[0], tries = [[ "pokemon chinese", en, code, num ], [ "pokemon chinese", en, num ], [ "pokemon chinese", code, num ]].map((a) => a.filter(Boolean).join(" ")).filter((q, i, A) => q.split(" ").length > 2 && A.indexOf(q) === i);
+  try {
+    let used = "", rows = [];
+    for (const q of tries) {
+      const got = (await active(q)).filter((x) => !parseGrade(x.title).grader && /chinese|\bcn\b|中文|简体|繁體|繁体/i.test(x.title) && (!num || new RegExp("\\b0*" + String(+num || num).replace(/\W/g, "") + "\\b").test(x.title)));
+      if (got.length) { used = q; rows = got; break; }
+    }
+    const ps = rows.map((x) => x.price + (x.ship || 0)).filter((p) => p > 0).sort((a, b) => a - b);
+    const mid = ps.length ? (ps.length % 2 ? ps[(ps.length - 1) / 2] : (ps[ps.length / 2 - 1] + ps[ps.length / 2]) / 2) : null;
+    const data = { price: mid != null ? +mid.toFixed(2) : null, n: ps.length, low: ps[0] ?? null, high: ps[ps.length - 1] ?? null, q: used || tries[0] || "",
+      soldUrl: "https://www.ebay.com/sch/i.html?" + new URLSearchParams({ _nkw: used || tries[0] || "", LH_Sold: "1", LH_Complete: "1" }),
+      pcUrl: "https://www.pricecharting.com/search-products?" + new URLSearchParams({ q: ["pokemon chinese", en || "", num].filter(Boolean).join(" "), type: "prices" }) };
+    cnPxCache.set(key, { exp: Date.now() + 6 * 3600e3, data }); if (cnPxCache.size > 3000) cnPxCache.delete(cnPxCache.keys().next().value);
+    res.json(data);
+  } catch (e) { res.status(502).json({ error: e.message }); }
+});
 
 /* Telling the other side about a new message.
    Push: standard Web Push (RFC 8291 encryption, VAPID sign-in), done with Node's own crypto so nothing extra is

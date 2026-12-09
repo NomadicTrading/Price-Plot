@@ -832,7 +832,7 @@ $("zr").onclick=()=>{view=null;draw()};
    Picking one fills in the card's name and number and searches; the TCGplayer tab opens on that printing. */
 let sugT=0,sugCtl=null,sugItems=[],sugAt=-1,sugQ="",sugMore=false,sugPage=0,sugBusy=false,sugPs=null;
 /* Refine: narrows the search suggestions (cards or sealed, language, set, rarity, printing, kind of sealed product). Remembered. */
-const RF_OPTS={type:[["","Cards & sealed"],["cards","Cards"],["sealed","Sealed"]],lang:[["","Any language"],["en","English"],["jp","Japanese"]],
+const RF_OPTS={type:[["","Cards & sealed"],["cards","Cards"],["sealed","Sealed"]],lang:[["","Any language"],["en","English"],["jp","Japanese"],["cn","Chinese"]],
  rarity:[["","Any rarity"],...["Common","Uncommon","Rare","Holo Rare","Double Rare","Ultra Rare","Illustration Rare","Special Illustration Rare","Hyper Rare","Secret Rare","Shiny Rare","ACE SPEC Rare","Promo"].map(x=>[x,x])],
  print:[["","Any printing"],...["Normal","Holofoil","Reverse Holofoil","1st Edition Holofoil","1st Edition","Unlimited Holofoil","Unlimited"].map(x=>[x,x])],
  stype:[["","Any sealed"],["box","Booster Box"],["etb","Elite Trainer Box"],["bundle","Booster Bundle"],["tin","Tin"],["collection","Collection / Premium"],["pack","Pack / Blister"],["case","Case"]]};
@@ -866,12 +866,15 @@ async function sugMoreLoad(){if(!sugMore||sugBusy||!sugPs)return;const ps=sugPs;
  catch{}finally{sugBusy=false;if(ps===sugPs&&!sugEl.hidden)sugRender()}}
 sugEl.addEventListener("scroll",()=>{if(sugEl.scrollTop+sugEl.clientHeight>sugEl.scrollHeight-120)sugMoreLoad()},{passive:true});
 function sugRender(){
+ if(!sugItems.length&&sugPs&&(sugPs.lang==="cn"||/[\u3400-\u9fff]|chinese|\(cn\)|\bcn\b/i.test(sugPs.q||"")))return sugShow(`<div class="sug-n">No Chinese cards found. Try the code and number printed at the bottom of the card, like “CSV2C 050/128” or “SV2a 050 chinese”.</div>`);
  if(!sugItems.length)return sugShow(`<div class="sug-n">No TCGplayer matches${rfOn().length?" with your Refine settings ("+esc(rfOn().map(([k,v])=>rfLabel(k,v)).join(", "))+")":""}. Press Search to look on eBay anyway.</div>`);
  sugShow(sugItems.map((c,i)=>{const num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):"");
   return `<button type="button" class="sug-r" role="option" id="sug-${i}" data-si="${i}" aria-selected="${i===sugAt}">${c.image?`<img src="${esc(safeUrl(c.image)||"")}" alt="" loading="lazy">`:'<span class="ph"></span>'}
   <span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+num:"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed?`<i class="sug-p">Sealed</i>`:c.print?`<i class="sug-p">${esc(c.print)}</i>`:c.rarity?`<i class="sug-p">${esc(c.rarity)}</i>`:""}${c.near?` <i class="sug-p sug-near">Close number</i>`:""}</span>
   <span class="sug-v">${c.nm!=null?pf(c.nm):"–"}<small>${c.sealed?"sealed":c.overall?"market":"NM"}</small></span></button>`}).join("")+(sugMore?`<button type="button" class="sug-more" data-smore="1">${sugBusy?"Loading more…":"Show more"}</button>`:""))}
 function sugPick(i){const c=sugItems[i];if(!c)return;
+ // a Chinese card (TCGplayer has none): its own card sheet, from TCGdex, with an eBay price estimate
+ if(c.cn){sugHide();if(window.ppCnCard)window.ppCnCard(c);return}
  const num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):"");
  // the search bar gets the name and number as eBay titles write them ("Gengar 085/202"), never with a #, so the eBay tab finds it too
  $("q").value=[c.name,String(num).replace(/^#+\s*/,"")].filter(Boolean).join(" ").replace(/\s+#\s*(?=\w)/g," ");sugQ=$("q").value;sugHide();
@@ -1390,6 +1393,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=193"></script>
+<script src="/portfolio.js?v=194"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>
