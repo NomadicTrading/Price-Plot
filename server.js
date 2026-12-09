@@ -1249,11 +1249,56 @@ const imgWords = (t) => norm(t).replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter
 const sameWords = (a, b) => { const A = imgWords(a), B = new Set(imgWords(b)); if (!A.length || !B.size) return 0; return A.filter((w) => B.has(w)).length / Math.max(A.length, B.size); };
 const cardNo = (n) => { const m = /^\s*([a-z]*)0*(\d+)([a-z]*)/i.exec(String(n || "").split("/")[0]); return m ? (m[1] + m[2] + m[3]).toLowerCase() : String(n || "").toLowerCase().trim(); };
 const TP_LINES = { pokemon: null, yugioh: "yugioh", "one piece": "one-piece-card-game", "magic: the gathering": "magic" };
+// A card's language from its name, set and category, the way Collectr marks them: "Charizard (JP)", "Base Set (Japanese)",
+// "Pokemon Japan", "(CN)", "Simplified Chinese", "Korean"… "" means English (or not stated).
+function cardLang(name, set, cat) {
+  const t = [name, set, cat].join(" ");
+  if (/\(jp\)|japan|japanese/i.test(t)) return "jp";
+  if (/\(cn\)|\(sc\)|\(tc\)|chinese|china|\bs-?chinese\b|\bt-?chinese\b/i.test(t)) return "cn";
+  if (/\(kr\)|korean|korea/i.test(t)) return "kr";
+  if (/\((?:de|fr|it|es|pt|th|id)\)|german|french|italian|spanish|portuguese|thai|indonesian/i.test(t)) return "other";
+  return "";
+}
+// the name and set without the language marks, so they match TCGplayer's Japanese products
+const langClean = (s) => String(s || "").replace(/\s*\((?:jp|japanese|japan|cn|kr)\)\s*/gi, " ").replace(/\b(?:japanese|japan)\b/gi, " ").replace(/\s+/g, " ").trim();
+async function tpFind(q, lines) {
+  const j = await tpPost("https://mp-search-api.tcgplayer.com/v1/search/request?" + new URLSearchParams({ q: q.slice(0, 120), isList: "false" }), {
+    algorithm: "sales_synonym_v2", from: 0, size: 24,
+    filters: { term: lines ? { productLineName: lines } : {}, range: {}, match: {} },
+    listingSearch: { context: { cart: {} }, filters: { term: { sellerStatus: "Live", channelId: 0 }, range: { quantity: { gte: 1 } }, exclude: { channelExclusion: 0 } } },
+    context: { cart: {}, shippingCountry: "US", userProfile: {} }, settings: { useFuzzySearch: true, didYouMean: {} }, sort: {},
+  });
+  return ((j.results || [])[0] || {}).results || [];
+}
+// Japanese cards: only TCGplayer's Japanese products, searched a few ways (Collectr's Japanese set names often differ
+// from TCGplayer's, e.g. "Base Set (Japanese)" is TCGplayer's "Expansion Pack"), so the card number and name decide.
+// With a number, the number has to match (or, when TCGplayer has none, the set): a wrong picture or price is worse than none.
+async function imgFromTcgplayerJp(name, set, num) {
+  const nm = langClean(name).replace(/\s*\(\d+\)\s*$/, ""), st = langClean(set), n = cardNo(num), seen = new Map();
+  for (const q of [`${nm} ${st}`, n ? `${nm} ${n}` : "", nm]) {
+    if (!q) continue;
+    for (const r of await tpFind(q, ["pokemon-japan"]).catch(() => [])) { const id = String(Math.round(Number(r.productId) || 0)); if (id !== "0" && !seen.has(id)) seen.set(id, r); }
+    if (seen.size >= 24) break;
+  }
+  let best = null, bs = 0;
+  for (const [id, r] of seen) {
+    const rn = r.customAttributes?.number || (/\s-\s([\w/]+)$/.exec(r.productName || "") || [])[1] || "";
+    const nameSc = sameWords(nm, String(r.productName || "").replace(/\s-\s[\w/]+$/, ""));
+    if (nameSc < 0.5) continue;
+    // old Japanese cards often have no number on TCGplayer: then the set has to match instead
+    const setSc = sameWords(st, r.setName || "");
+    if (n && rn && cardNo(rn) !== n) continue;
+    if (n && !rn && setSc < 0.5) continue;
+    const sc = nameSc * 3 + setSc * 2 + (n && rn ? 4 : 0);
+    if (sc > bs) { bs = sc; best = { id, market: Number(r.marketPrice) > 0 ? Number(r.marketPrice) : null }; }
+  }
+  return best && bs >= 3 ? { img: `https://tcgplayer-cdn.tcgplayer.com/product/${best.id}_200w.jpg`, big: `https://tcgplayer-cdn.tcgplayer.com/product/${best.id}_400w.jpg`, tcgId: best.id, market: best.market, jp: true } : null;
+}
 async function imgFromTcgplayer(name, set, num, cat) {
   const line = TP_LINES[String(cat || "").toLowerCase()];
   const j = await tpPost("https://mp-search-api.tcgplayer.com/v1/search/request?" + new URLSearchParams({ q: `${name} ${set}`.slice(0, 120), isList: "false" }), {
     algorithm: "sales_synonym_v2", from: 0, size: 24,
-    filters: { term: line ? { productLineName: [line] } : {}, range: {}, match: {} },
+    filters: { term: line ? { productLineName: [line] } : /pokemon/i.test(cat || "pokemon") ? { productLineName: ["pokemon"] } : {}, range: {}, match: {} }, // English Pokémon cards: never a Japanese product
     listingSearch: { context: { cart: {} }, filters: { term: { sellerStatus: "Live", channelId: 0 }, range: { quantity: { gte: 1 } }, exclude: { channelExclusion: 0 } } },
     context: { cart: {}, shippingCountry: "US", userProfile: {} }, settings: { useFuzzySearch: true, didYouMean: {} }, sort: {},
   });
@@ -1285,13 +1330,20 @@ app.get("/api/cardimg", async (req, res) => {
   const name = String(req.query.name || "").trim().slice(0, 100), set = String(req.query.set || "").trim().slice(0, 100);
   const num = String(req.query.num || "").trim().slice(0, 20), cat = String(req.query.cat || "").trim().slice(0, 40);
   if (!name) return res.status(400).json({ error: "Missing name" });
-  const key = "img:" + [cat, set, name, num].map((x) => norm(x)).join("|");
+  // Japanese, Chinese, Korean and other-language cards never fall back to an English card: pokemontcg.io only has
+  // English cards, and an English picture (and price) for a Japanese card is wrong. TCGplayer sells Japanese cards
+  // but no Chinese or Korean ones, so those keep the picture Collectr gave them, or none.
+  const lang = cardLang(name, set, cat);
+  const key = (lang ? "img3:" + lang + ":" : "img:") + [cat, set, name, num].map((x) => norm(x)).join("|");
   const hit = imgCache.get(key) || (await kv.get(key));
   if (hit) return imgCache.set(key, hit), res.json(hit);
   let found = null;
-  try { found = await imgFromTcgplayer(name, set, num, cat); } catch (e) { console.error("card picture (TCGplayer):", e.message); }
-  if (!found && /pokemon/i.test(cat || "pokemon")) { try { found = await imgFromPokemonTcg(name, set, num); } catch (e) { console.error("card picture (pokemontcg):", e.message); } }
-  const out = found || { img: null };
+  if (lang === "jp") { try { found = await imgFromTcgplayerJp(name, set, num); } catch (e) { console.error("card picture (TCGplayer Japan):", e.message); } }
+  else if (!lang) {
+    try { found = await imgFromTcgplayer(name, set, num, cat); } catch (e) { console.error("card picture (TCGplayer):", e.message); }
+    if (!found && /pokemon/i.test(cat || "pokemon")) { try { found = await imgFromPokemonTcg(name, set, num); } catch (e) { console.error("card picture (pokemontcg):", e.message); } }
+  }
+  const out = found || { img: null, ...(lang ? { lang } : {}) };
   imgCache.set(key, out); if (imgCache.size > 5000) imgCache.delete(imgCache.keys().next().value);
   await kv.set(key, out, found ? 30 * 864e2 : 864e2);
   res.json(out);
@@ -1649,12 +1701,12 @@ const collCode = (s) => (/^[a-z2-9]{6}$/.test(String(s || "")) ? String(s) : "")
 const collGet = async (code) => { if (kv.on) return kv.get("coll:" + code); const x = collMem.get(code); return x && x.exp > Date.now() ? x : null; };
 const collPut = async (x) => { const ttl = (x.exp - Date.now()) / 1000; if (ttl <= 0) return collDel(x.code); if (kv.on) await kv.set("coll:" + x.code, x, ttl); else collMem.set(x.code, x); };
 const collDel = async (code) => { if (kv.on) await kv.del("coll:" + code); else collMem.delete(code); };
-// one card, kept short so a big collection fits: [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind (r raw, g graded, s sealed), picture]
+// one card, kept short so a big collection fits: [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind (r raw, g graded, s sealed), picture, language ("" English, jp, other)]
 function collCards(a) {
   return (Array.isArray(a) ? a : []).slice(0, COLL_MAX).map((c) => {
     c = c && typeof c === "object" ? c : {};
     const tcg = /^\d{1,9}$/.test(String(c.tcg || "")) ? String(c.tcg) : "", img = !tcg && /^https:\/\/[^\s"'<>]{4,400}$/.test(String(c.img || "")) ? String(c.img) : "";
-    return [str(c.id, 24), str(c.name, 80), str(c.set, 60), str(c.num, 20), str(c.cond, 20), str(c.var, 30), Math.max(1, Math.min(9999, Math.round(+c.qty || 1))), numIn(c.px, 0, 1e7) || 0, tcg, ["r", "g", "s"].includes(c.k) ? c.k : "r", img];
+    return [str(c.id, 24), str(c.name, 80), str(c.set, 60), str(c.num, 20), str(c.cond, 20), str(c.var, 30), Math.max(1, Math.min(9999, Math.round(+c.qty || 1))), numIn(c.px, 0, 1e7) || 0, tcg, ["r", "g", "s"].includes(c.k) ? c.k : "r", img, ["jp", "other"].includes(c.l) ? c.l : ""];
   }).filter((c) => c[0] && c[1]);
 }
 function collOpts(o, old = {}) {

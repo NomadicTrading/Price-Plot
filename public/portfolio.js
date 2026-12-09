@@ -934,7 +934,7 @@ function clItems(scope) {
 }
 function clPayload(scope) {
   return clItems(scope).map((x) => ({ id: x.id, name: x.name, set: x.set || "", num: x.num || "", cond: isSealed(x) ? "Sealed" : condLabel(x), var: x.var && x.var !== "Normal" ? x.var : "", qty: x.qty,
-    px: x.mkt == null && !(x.ovr > 0) ? 0 : Math.round(unit(x) * 100) / 100, ...(x.tcgId ? { tcg: String(x.tcgId) } : {}), k: isSealed(x) ? "s" : isGraded(x) ? "g" : "r", img: x.img || "" }));
+    px: x.mkt == null && !(x.ovr > 0) ? 0 : Math.round(unit(x) * 100) / 100, ...(x.tcgId ? { tcg: String(x.tcgId) } : {}), k: isSealed(x) ? "s" : isGraded(x) ? "g" : "r", img: x.img || "", l: langOf(x) === "en" ? "" : langOf(x) }));
 }
 const clHash = (a) => { let h = 0; const s = JSON.stringify(a); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
 async function clApi(method, body, path = "") {
@@ -1727,7 +1727,24 @@ const PFF_OPTS = {
   lang: [["", "Any language"], ["en", "English"], ["jp", "Japanese"], ["other", "Other languages"]] };
 const PFF_NAMES = { kind: "Kind", cond: "Condition", lang: "Language", set: "Set", vmin: "Value from", vmax: "Value to" };
 // a card's language from its set, category or name (Collectr marks Japanese cards in the set or category)
-const langOf = (x) => { const t = [x.set, x.cat, x.name].join(" "); return /japan|\(jp\)/i.test(t) ? "jp" : /chinese|korean|korea|china|\(cn\)|\(kr\)|german|french|italian|spanish|portuguese/i.test(t) ? "other" : "en"; };
+const langOf = (x) => { const t = [x.set, x.cat, x.name].join(" "); return /japan|\(jp\)/i.test(t) ? "jp" : /chinese|korean|korea|china|\((?:cn|sc|tc|kr|de|fr|it|es|pt|th|id)\)|german|french|italian|spanish|portuguese|thai|indonesian/i.test(t) ? "other" : "en"; };
+// One-time fix for Japanese, Chinese and other-language cards: their pictures used to fall back to English cards
+// (pokemontcg.io), and non-Japanese ones could pick up an English TCGplayer product and price. TCGplayer sells no
+// Chinese, Korean or European-language cards, so those lose any TCGplayer match; Japanese cards with an English
+// card's picture look theirs up again (now only among TCGplayer's Japanese products).
+(() => {
+  try { if (localStorage.getItem("pp_langfix") === "1") return; } catch { return; }
+  let n = 0;
+  for (const x of P.items) {
+    const l = langOf(x); if (l === "en") continue;
+    const ptcg = /pokemontcg\.io/i.test(String(x.img || "") + String(x.big || ""));
+    if (l === "other" && x.tcgId && x.src !== "collectr-link") { x.tcgId = null; if (/tcgplayer-cdn/i.test(String(x.img || ""))) { x.img = undefined; x.big = undefined; }
+      if (x.mktV === 2 && x.mktSrc !== "collectr") { x.mkt = null; x.mktV = 0; } n++; }
+    if (ptcg) { x.img = undefined; x.big = undefined; delete x.imgT; n++; }
+  }
+  if (n) store();
+  try { localStorage.setItem("pp_langfix", "1"); } catch {}
+})();
 const pffOn = () => Object.entries(PFF).filter(([, v]) => v !== "" && v != null);
 const pffLabel = (k, v) => k === "set" ? v : k === "vmin" ? `≥ ${money(+v)} each` : k === "vmax" ? `≤ ${money(+v)} each` : ((PFF_OPTS[k] || []).find((o) => o[0] === v) || [, v])[1];
 const isSealedX = (x) => isSealed(x);
@@ -2575,6 +2592,7 @@ function pfProgress() {
   if (b) { b.hidden = !on; b.setAttribute("aria-valuemax", pfTotal); b.setAttribute("aria-valuenow", pfDone); b.firstElementChild.style.width = (on ? Math.min(100, (pfDone / pfTotal) * 100) : 0).toFixed(1) + "%"; }
 }
 async function priceOne(x) {
+  if (langOf(x) === "other") { x.pWhy = "TCGplayer doesn't sell cards in this language"; return false; }
   if (!x.tcgId) { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: x.name, set: x.set || "", num: x.num || "", cat: x.cat || "" })).catch(() => null);
     if (j && j.tcgId) { x.tcgId = j.tcgId; if (!x.img && j.img) { x.img = j.img; x.big = j.big; x.imgT = Date.now(); } } }
   if (!x.tcgId) { x.pWhy = "not found on TCGplayer"; return false; }
@@ -2644,10 +2662,11 @@ function mapCollectr(o) {
     tcgId: tid && /^\d+$/.test(String(tid)) ? String(tid) : null, img: /^https:\/\//.test(String(img || "")) ? String(img) : undefined, src: "collectr-link",
     ...jpPrice(o, name, f) };
 }
-// Japanese cards: TCGplayer seldom has comps for them, so they keep the price Collectr lists
+// Japanese, Chinese and other-language cards keep the price Collectr lists (TCGplayer seldom has comps for Japanese
+// cards and sells no Chinese, Korean or European-language ones)
 function jpPrice(o, name, f) {
   const set = String(pick(f, /^(catalog_?group(_?name)?|group_?name|set_?name)$/) || ""), mp = parseFloat(o.market_price);
-  return (/japan/i.test(set) || /\(jp\)/i.test(String(name))) && mp > 0 ? { mkt: +mp.toFixed(2), mktSrc: "collectr" } : {};
+  return langOf({ set, name, cat: pick(f, /^(product_?line(_?name)?|category(_?name)?)$/) || "" }) !== "en" && mp > 0 ? { mkt: +mp.toFixed(2), mktSrc: "collectr" } : {};
 }
 function cimpReceive(d) {
   const items = (d.items || []).map(mapCollectr).filter(Boolean);

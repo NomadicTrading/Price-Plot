@@ -152,8 +152,8 @@ function contactHTML(c, label) {
   if (c.other) out.push(`<span>${esc(c.other)}</span>`);
   return out.length ? `${label ? `<div style="font-size:13px;font-weight:700;margin-top:10px">${label}</div>` : ""}<div class="ct">${out.join("")}</div>` : "";
 }
-// [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind, picture]
-const card = (a) => ({ id: a[0], name: a[1], set: a[2], num: a[3], cond: a[4], var: a[5], qty: a[6], px: a[7], tcg: a[8], k: a[9], img: a[8] ? `https://tcgplayer-cdn.tcgplayer.com/product/${a[8]}_200w.jpg` : a[10] });
+// [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind, picture, language]
+const card = (a) => ({ id: a[0], name: a[1], set: a[2], num: a[3], cond: a[4], var: a[5], qty: a[6], px: a[7], tcg: a[8], k: a[9], l: a[11] || "", img: a[8] ? `https://tcgplayer-cdn.tcgplayer.com/product/${a[8]}_200w.jpg` : a[10] });
 const who = () => (D && D.name ? D.name : "the vendor");
 const pic = (c) => `<div class="im">${c.img ? `<img src="${esc(c.img)}" alt="" loading="lazy" onerror="this.remove()">` : ""}`;
 
@@ -238,7 +238,7 @@ async function sales(c) {
   if (!salesCache.has(c.tcg)) salesCache.set(c.tcg, fetch("/api/tcgplayer?id=" + c.tcg).then((r) => (r.ok ? r.json() : null)).catch(() => null));
   const j = await salesCache.get(c.tcg); if (!j) return null;
   const base = String(c.cond).replace(/[+−-]$/, ""), want = c.k === "s" ? "" : CONDN[base] || "", v = String(c.var || "").toLowerCase();
-  const rows = (j.sold || []).filter((x) => (!x.lang || /english/i.test(x.lang)) && (c.k === "s" ? !Object.values(CONDN).includes(x.cond) : x.cond === want)
+  const rows = (j.sold || []).filter((x) => (!x.lang || (c.l === "jp" ? /japan/i.test(x.lang) : /english/i.test(x.lang))) && (c.k === "s" ? !Object.values(CONDN).includes(x.cond) : x.cond === want)
     && (v ? String(x.print).toLowerCase() === v : !/reverse/i.test(x.print || ""))).map((x) => ({ t: +new Date(x.date), p: +x.price })).filter((x) => x.p > 0 && x.t).sort((a, b) => a.t - b.t);
   return { rows, url: j.url, want: want || "Sealed" };
 }
@@ -256,7 +256,7 @@ function detail(c) {
   const paint = () => {
     const on = !!SEL[c.id], meta = [c.set, c.num ? "#" + c.num : "", c.var].filter(Boolean).join(" · ");
     let sl = "";
-    if (c.tcg && c.k !== "g") {
+    if (c.tcg && c.k !== "g" && c.l !== "other") {
       if (S === undefined) sl = `<p class="mu" style="font-size:13px">Loading TCGplayer sales…</p>`;
       else if (!S || !S.rows.length) sl = `<p class="mu" style="font-size:13px">No recent TCGplayer sales in this condition.</p>`;
       else { const r = S.rows, last = r[r.length - 1], m30 = r.filter((x) => x.t > Date.now() - 30 * 864e5), r90 = r.filter((x) => x.t > Date.now() - 90 * 864e5), use = r90.length ? r90 : r;
@@ -270,8 +270,8 @@ function detail(c) {
       <h3 id="dtn">${esc(c.name)}</h3><div class="mu" style="font-size:13px">${esc(meta)}</div>
       <div class="kv"><div><span>Condition</span><b>${esc(c.cond)}</b></div><div><span>${c.k === "g" ? "Price" : "Market price"}</span><b>${c.px > 0 ? money(c.px) : "—"}</b></div>
         <div><span>Available</span><b>${c.qty}</b></div><div><span>Type</span><b>${{ r: "Raw card", g: "Graded card", s: "Sealed" }[c.k]}</b></div></div>
-      ${c.tcg && c.k !== "g" ? `<h4>TCGplayer sales · ${esc(S && S.want ? S.want : CONDN[String(c.cond).replace(/[+−-]$/, "")] || c.cond)}</h4>${sl}` : ""}
-      ${c.tcg ? `<p style="margin:12px 0 0"><a href="https://www.tcgplayer.com/product/${c.tcg}" target="_blank" rel="noopener" style="color:var(--link);font-weight:700;font-size:13.5px">See it on TCGplayer ↗</a></p>` : ""}
+      ${c.tcg && c.k !== "g" && c.l !== "other" ? `<h4>TCGplayer sales · ${esc(S && S.want ? S.want : CONDN[String(c.cond).replace(/[+−-]$/, "")] || c.cond)}</h4>${sl}` : ""}
+      ${c.tcg && c.l !== "other" ? `<p style="margin:12px 0 0"><a href="https://www.tcgplayer.com/product/${c.tcg}" target="_blank" rel="noopener" style="color:var(--link);font-weight:700;font-size:13.5px">See it on TCGplayer ↗</a></p>` : ""}
       ${c.qty > 1 ? `<div class="qs" style="justify-content:center;margin-top:14px"><button type="button" data-dq="1" aria-label="One fewer">−</button><span style="min-width:70px;text-align:center;font-size:14px">${q} of ${c.qty}</span><button type="button" data-iq="1" aria-label="One more">+</button></div>` : ""}
       <button type="button" class="btn" data-add="1">${on ? (c.qty > 1 && SEL[c.id] !== q ? "Update request" : "In your request ✓") : "Add to request"}</button>
       ${on ? `<button type="button" class="lnk" data-rm="1" style="display:block;margin:8px auto 0">Remove from request</button>` : ""}</div>`;
@@ -287,7 +287,7 @@ function detail(c) {
     saveSel(); drawList(); foot(); close();
   });
   addEventListener("keydown", key); document.body.appendChild(ov); paint();
-  if (c.tcg && c.k !== "g") sales(c).then((r) => { S = r; if (document.body.contains(ov)) paint(); });
+  if (c.tcg && c.k !== "g" && c.l !== "other") sales(c).then((r) => { S = r; if (document.body.contains(ov)) paint(); });
 }
 
 /* ---------- the request: the picked cards, trade or buy, who they are, a note ---------- */
