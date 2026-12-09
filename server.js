@@ -1298,7 +1298,10 @@ async function imgFromTcgplayerJp(name, set, num) {
   // Old Japanese sets have no set numbers: Collectr lists their Pokédex number instead (Metapod 011, Exeggcute 102),
   // which TCGplayer doesn't use. So for the vintage sets (the ones TCGplayer names differently) the number is ignored
   // and the name and set decide.
-  const useN = alias ? "" : n;
+  const useN = alias ? "" : n, tot = (/\/\s*0*([a-z0-9]+)/i.exec(String(num || "")) || [])[1] || "";
+  // set names compared loosely: "Miracle Twins" is TCGplayer's "SM11: Miracle Twin" (set codes and plurals don't count)
+  const sw = (t) => imgWords(t).filter((w) => !/^[a-z]{1,4}\d{1,3}[a-z]?$/.test(w)).map((w) => w.replace(/s$/, ""));
+  const setSim = (a, b) => { const A = sw(a), B = new Set(sw(b)); if (!A.length || !B.size) return 0; return A.filter((w) => B.has(w)).length / Math.max(A.length, B.size); };
   let best = null, bs = 0; const byName = [];
   for (const [id, r] of seen) {
     const rn = r.customAttributes?.number || (/\s-\s([\w/]+)$/.exec(r.productName || "") || [])[1] || "";
@@ -1306,8 +1309,11 @@ async function imgFromTcgplayerJp(name, set, num) {
     if (nameSc < 0.5) continue;
     // the set has to match too (by its name or TCGplayer's name for it): a Charizard numbered 006 from another
     // Japanese set is a different card
-    const setSc = Math.max(sameWords(st, r.setName || ""), alias ? sameWords(alias, r.setName || "") : 0);
-    if (st && setSc < 0.34) continue;
+    const setSc = Math.max(setSim(st, r.setName || ""), alias ? setSim(alias, r.setName || "") : 0);
+    // a full number with its set total (063/101) is specific enough on its own: Collectr's English names for newer
+    // Japanese sets often aren't TCGplayer's ("Mask of Change" is TCGplayer's "SV6: Transformation Mask")
+    const rt = (/\/\s*0*([a-z0-9]+)/i.exec(rn) || [])[1] || "", full = !!(useN && tot && rn && cardNo(rn) === useN && rt.toLowerCase() === tot.toLowerCase());
+    if (st && setSc < 0.34 && !full) continue;
     if (nameSc === 1 && setSc >= 0.5) byName.push({ id, r });
     if (useN && rn && cardNo(rn) !== useN) continue;
     if (useN && !rn && setSc < 0.5) continue;
@@ -1359,7 +1365,7 @@ app.get("/api/cardimg", async (req, res) => {
   // English cards, and an English picture (and price) for a Japanese card is wrong. TCGplayer sells Japanese cards
   // but no Chinese or Korean ones, so those keep the picture Collectr gave them, or none.
   const lang = cardLang(name, set, cat);
-  const key = (lang ? "img6:" + lang + ":" : "img:") + [cat, set, name, num].map((x) => norm(x)).join("|");
+  const key = (lang ? "img7:" + lang + ":" : "img:") + [cat, set, name, num].map((x) => norm(x)).join("|");
   const hit = imgCache.get(key) || (await kv.get(key));
   if (hit) return imgCache.set(key, hit), res.json(hit);
   let found = null;
