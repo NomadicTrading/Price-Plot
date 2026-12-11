@@ -650,6 +650,27 @@ async function sugByNumber(name, num, tot, lines) {
   numCache.set(key, { exp: Date.now() + 6 * 3600e3, list }); if (numCache.size > 2000) numCache.delete(numCache.keys().next().value);
   return list;
 }
+// "Charizard 1st", "pikachu reverse holo", "blastoise 1st ed holo": TCGplayer's product names never carry the printing
+// (it's a variant of the product), so these words come out of the search and pick the printings shown instead
+const PRINT_WORDS = [
+  ["first", /\b(?:1st|first)(?:\s*ed(?:ition|\.)?)?(?=\s|$)/gi],
+  ["unl", /\bunlimited\b/gi],
+  ["rev", /\b(?:reverse|rev)(?:\s*holo(?:foil|graphic)?)?(?=\s|$)/gi],
+  ["non", /\bnon[\s-]?holo(?:foil)?\b/gi],
+  ["holo", /\bholo(?:foil|graphic)?\b/gi],
+];
+const takePrint = (q) => {
+  const f = {};
+  for (const [k, re] of PRINT_WORDS) { if (re.test(q)) { f[k] = true; re.lastIndex = 0; q = q.replace(re, " "); } re.lastIndex = 0; }
+  q = q.replace(/\s+/g, " ").trim();
+  let prints = null;
+  if (f.rev) prints = ["reverse holofoil"];
+  else if (f.first) prints = f.holo ? ["1st edition holofoil"] : f.non ? ["1st edition"] : ["1st edition", "1st edition holofoil"];
+  else if (f.unl) prints = f.holo ? ["unlimited holofoil"] : f.non ? ["unlimited"] : ["unlimited", "unlimited holofoil"];
+  else if (f.non) prints = ["normal", "1st edition", "unlimited"];
+  else if (f.holo) prints = ["holofoil", "1st edition holofoil", "unlimited holofoil"];
+  return { q, prints };
+};
 app.get("/api/suggest", async (req, res) => {
   const rawQ = String(req.query.q || "").replace(/\s+/g, " ").trim().slice(0, 80);
   // Chinese cards (the Refine language, a Chinese name, or "chinese"/"(CN)" in the search) come from TCGdex instead
@@ -657,33 +678,40 @@ app.get("/api/suggest", async (req, res) => {
     if (+req.query.page > 0) return res.json({ items: [], more: false, page: +req.query.page });
     try { return res.json({ items: await cnSearch(rawQ), more: false, page: 0, cn: true }); } catch (e) { return res.status(502).json({ error: "The Chinese card list didn't answer. Try again in a minute." }); }
   }
-  const tj = takeJp(rawQ), q = tj.q.replace(/\s+/g, " ").trim().slice(0, 80);
+  const tj = takeJp(rawQ), tp = takePrint(tj.q), q = tp.q.slice(0, 80);
   if (q.length < 3) return res.json({ items: [] });
   const R = { type: ["cards", "sealed"].includes(req.query.type) ? req.query.type : "", lang: ["en", "jp"].includes(req.query.lang) ? req.query.lang : tj.jp ? "jp" : "",
     set: norm(String(req.query.set || "").slice(0, 60)).trim(), rarity: String(req.query.rarity || "").toLowerCase().slice(0, 40).trim(),
-    print: String(req.query.print || "").toLowerCase().slice(0, 30).trim(), stype: STYPE[req.query.stype] ? req.query.stype : "" };
+    print: String(req.query.print || "").toLowerCase().slice(0, 30).trim() || (tp.prints || []).join(","), stype: STYPE[req.query.stype] ? req.query.stype : "" };
   if (R.stype) R.type = "sealed";
   // pages of 12 TCGplayer results: the list loads the next page as you scroll
-  const page = Math.max(0, Math.min(40, Math.floor(+req.query.page || 0))), PER = 12;
-  const key = [q.toLowerCase(), R.type, R.lang, R.set, R.rarity, R.print, R.stype, page].join("|"), hit = sugCache.get(key);
+  const page0 = Math.max(0, Math.min(40, Math.floor(+req.query.page || 0))), PER = 12;
+  const wantP = R.print ? R.print.split(",") : null;
+  const key = [q.toLowerCase(), R.type, R.lang, R.set, R.rarity, R.print, R.stype, page0].join("|"), hit = sugCache.get(key);
   if (hit && hit.exp > Date.now()) return res.json(hit.data);
   // the kind of sealed product is added to the search when it isn't in it already, so TCGplayer returns those first
   const sq = R.stype && !STYPE[R.stype][0].test(q) ? `${q} ${STYPE[R.stype][1]}` : R.set && !norm(q).includes(R.set) ? `${q} ${R.set}` : q;
   const fits = (c) => (R.type !== "cards" || !c.sealed) && (R.type !== "sealed" || c.sealed) && (!R.lang || (R.lang === "jp" ? c.jp : !c.jp)) &&
     (!R.set || norm(c.set).includes(R.set)) && (!R.rarity || String(c.rarity || "").toLowerCase() === R.rarity) && (!R.stype || STYPE[R.stype][0].test(c.name));
-  let prods; const raw = {}, lines = R.lang === "en" ? ["pokemon"] : R.lang === "jp" ? ["pokemon-japan"] : undefined;
+  const lines = R.lang === "en" ? ["pokemon"] : R.lang === "jp" ? ["pokemon-japan"] : undefined;
+  // a wanted printing (Refine, or "1st"/"reverse holo" typed) can be missing from a whole page of results (1st Edition
+  // cards are a few old ones among many newer), so up to 4 pages are read until one has a match
+  let page = page0 - 1, items = [], more = false;
+  for (let tries = 0; tries < (wantP ? 4 : 1); tries++) {
+  page++;
+  let prods; const raw = {};
   // a card number at the end ("Gengar 85", "gengar #085", "Gengar 85/202"): TCGplayer's search doesn't match 85 to
   // 085/202, so the name alone is searched several pages deep and the cards with that number come first
   const nm = /^(.*[a-z].*?)\s+#?([a-z]{0,4}\d{1,4}[a-z]?)(?:\s*\/\s*([a-z]{0,4}\d{1,4}))?$/i.exec(q);
   const numJob = nm && page === 0 && R.type !== "sealed" ? sugByNumber(nm[1].trim(), nm[2], nm[3], lines).catch(() => []) : Promise.resolve([]);
   try { prods = (await tcgScan(sq, { sealed: R.type !== "cards", lines, from: page * PER, size: PER, raw })).filter(fits); } catch (e) { if (!nm) return res.status(502).json({ error: e.message }); prods = []; raw.n = 0; }
   { const byNum = (await numJob).filter(fits); if (byNum.length) { const ids = new Set(byNum.map((c) => c.tcgId)); prods = [...byNum, ...prods.filter((c) => !ids.has(c.tcgId))]; } }
-  const more = raw.n >= PER;
+  more = raw.n >= PER;
   const ORDER = ["normal", "holofoil", "reverse holofoil", "1st edition", "1st edition holofoil", "unlimited", "unlimited holofoil"];
   const rank = (p) => { const i = ORDER.indexOf(p.toLowerCase()); return i < 0 ? 99 : i; };
   // price histories for the first 6 cards, together, giving up after 6 seconds (the card's overall price is used instead)
   const hist = await Promise.all(prods.map((c, i) => i < PER ? Promise.race([tpLatest(c.tcgId).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), 6000))]) : null));
-  const items = [];
+  items = [];
   prods.forEach((c, i) => {
     const base = { ...(c.near ? { near: true } : {}), tcgId: c.tcgId, name: c.name, numberText: c.raw || "", number: c.number, printedTotal: c.printedTotal, set: c.set, image: c.image, rarity: c.rarity, jp: c.jp, ...(c.sealed ? { sealed: true } : {}) };
     // sealed products have no condition on TCGplayer (they're listed as unopened)
@@ -693,7 +721,10 @@ app.get("/api/suggest", async (req, res) => {
     if (prints.length) for (const r of prints) items.push({ ...base, print: r.print, nm: r.m });
     else items.push({ ...base, print: "", nm: c.market, overall: true });
   });
-  const data = { items: R.print ? items.filter((x) => String(x.print || "").toLowerCase() === R.print) : items, more, page };
+  if (wantP) items = items.filter((x) => wantP.includes(String(x.print || "").toLowerCase()));
+  if (items.length || !more) break;
+  }
+  const data = { items, more, page };
   if (items.length || more) { sugCache.set(key, { exp: Date.now() + 6 * 3600e3, data }); if (sugCache.size > 3000) sugCache.delete(sugCache.keys().next().value); }
   res.json(data);
 });
