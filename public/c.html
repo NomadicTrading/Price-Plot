@@ -62,6 +62,7 @@ body:not(.sel) .cd:not([aria-pressed="true"]) .ck,body:not(.sel) .rw:not([aria-p
 @media(min-width:600px){.grid.c4{grid-template-columns:repeat(6,minmax(0,1fr))}}@media(min-width:860px){.grid.c4{grid-template-columns:repeat(8,minmax(0,1fr))}}
 .cd{display:block;width:100%;padding:0;border:0;border-radius:6px;background:transparent;text-align:left;cursor:pointer;position:relative}
 .c4 .cd{padding:0}
+.cd,.rw,.cd img,.rw img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .cd[aria-pressed="true"] .im{box-shadow:0 0 0 3px var(--blue)}
 .im{position:relative;aspect-ratio:63/88;border-radius:6px;background:var(--soft) center/28px no-repeat url("/brand/icon-small.svg");overflow:hidden}
 .im img{width:100%;height:100%;object-fit:contain;display:block;background:var(--soft)}
@@ -177,7 +178,7 @@ function cardHTML(c) {
 }
 function drawList() {
   const a = list(), box = $("cl"); if (!box) return;
-  $("cnt").textContent = `${a.length === cards.length ? "Showing all " + a.length.toLocaleString() : a.length.toLocaleString() + " of " + cards.length.toLocaleString()} · ${selMode ? "tap cards to pick several" : "tap a card for details"}`;
+  $("cnt").textContent = `${a.length === cards.length ? "Showing all " + a.length.toLocaleString() : a.length.toLocaleString() + " of " + cards.length.toLocaleString()} · ${selMode ? "tap cards to pick several" : "tap a card for details, hold to select"}`;
   $("slb").setAttribute("aria-pressed", String(selMode)); $("slb").textContent = selMode ? "Done" : "Select"; document.body.classList.toggle("sel", selMode);
   box.className = view === "list" ? "list" : "grid" + (view === "c4" ? " c4" : "");
   box.innerHTML = a.length ? a.slice(0, shown).map(cardHTML).join("") : `<div class="empty mu" style="grid-column:1/-1;padding:30px 0">No cards match.</div>`;
@@ -343,7 +344,23 @@ function sheet() {
   addEventListener("keydown", key); document.body.appendChild(ov); paint();
 }
 
+// hold a card to start Select with that card picked
+let lpT = 0, lpXY = null, lpDone = 0;
+const lpEnd = () => { clearTimeout(lpT); lpT = 0; lpXY = null; };
+app.addEventListener("pointerdown", (e) => {
+  const c = e.target.closest("[data-id]"); if (!c || selMode || e.button > 0 || e.target.closest("a")) return;
+  lpXY = [e.clientX, e.clientY];
+  lpT = setTimeout(() => { lpT = 0; lpXY = null; const id = c.dataset.id; if (!cards.some((y) => y.id === id)) return;
+    selMode = true; SEL[id] = SEL[id] || 1; saveSel(); lpDone = Date.now();
+    try { navigator.vibrate && navigator.vibrate(15); } catch {}
+    drawList(); foot(); }, 450);
+});
+app.addEventListener("pointermove", (e) => { if (lpXY && Math.hypot(e.clientX - lpXY[0], e.clientY - lpXY[1]) > 10) lpEnd(); });
+["pointerup", "pointercancel", "pointerleave"].forEach((t) => app.addEventListener(t, lpEnd));
+addEventListener("scroll", lpEnd, { passive: true });
+app.addEventListener("contextmenu", (e) => { if (e.target.closest("[data-id]")) e.preventDefault(); });
 app.addEventListener("click", (e) => {
+  if (Date.now() - lpDone < 700) { lpDone = 0; return; } // the click that ends a hold
   const c = e.target.closest("[data-id]");
   if (c && !e.target.closest("a")) { const id = c.dataset.id, x = cards.find((y) => y.id === id); if (!x) return;
     if (!selMode) return detail(x);
