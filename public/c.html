@@ -118,6 +118,15 @@ body:not(.sel) .cd:not([aria-pressed="true"]) .ck,body:not(.sel) .rw:not([aria-p
 .btn{display:block;width:100%;border:0;border-radius:999px;padding:14px 16px;font-weight:700;cursor:pointer;background:var(--blue);color:var(--onb);font-size:15px;margin-top:14px}
 .btn:disabled{opacity:.5}
 .tot{display:flex;justify-content:space-between;padding:10px 0 0;font-size:15px}
+.osum{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--soft)}
+.ln{display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:14px}.ln.big{font-size:16px;border-top:1px solid var(--line);margin-top:4px;padding-top:7px}.ln.ok b{color:var(--up)}.ln.no b{color:var(--dn)}
+.seg2{display:flex;gap:4px;padding:4px;border-radius:14px;background:var(--soft);margin:2px 0 6px}.seg2 button{flex:1;height:38px;border:0;border-radius:10px;background:transparent;font-weight:700;font-size:15px;cursor:pointer;color:var(--mut)}.seg2 button[aria-pressed="true"]{background:var(--navy);color:#fff}
+.oh{margin:14px 0 2px;font-size:14px}
+.ofi{display:inline-flex;align-items:center;gap:2px;border:1px solid var(--bd);border-radius:8px;padding:0 6px;background:var(--bg)}.ofi span{color:var(--mut);font-size:14px}.ofi input{width:68px;border:0;background:transparent;outline:none;font-size:16px;font-weight:700;padding:5px 0;text-align:right}
+.ofs{height:30px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);font-size:13px;padding:0 4px;margin-right:4px}
+.sld{margin-top:12px}.sld input[type=range]{width:100%;accent-color:var(--blue);margin:6px 0 2px}
+.osb{display:flex;align-items:center;gap:8px;height:42px;padding:0 12px;border:1px solid var(--bd);border-radius:21px;background:var(--soft);margin-top:6px}.osb input{border:0;background:transparent;outline:none;font-size:16px;flex:1;min-width:0}
+.sr{display:flex;align-items:center;gap:10px;width:100%;padding:7px 0;border:0;border-bottom:1px solid var(--line);background:transparent;text-align:left;cursor:pointer}.sr .im{width:30px;height:42px;flex:none;aspect-ratio:auto;border-radius:3px;background-size:12px}.sr b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sr small{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -125,7 +134,7 @@ body:not(.sel) .cd:not([aria-pressed="true"]) .ck,body:not(.sel) .rw:not([aria-p
   <div class="top"><a class="brand" href="/" aria-label="Price Plot"><img src="/brand/icon-small.svg" width="26" height="26" alt="">Price<span class="d">·</span>Plot</a><div class="seg" id="thm" role="group" aria-label="Light or dark mode"><button type="button" data-th="light">Light</button><button type="button" data-th="dark">Dark</button></div></div>
   <main id="app"><div class="empty mu">Loading the collection…</div></main>
 </div>
-<div class="foot" id="foot" hidden><div><div><span class="mu" id="fn">0 selected</span><b id="ft">$0.00</b></div><button type="button" class="go" id="fgo">Send request <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+<div class="foot" id="foot" hidden><div><div><span class="mu" id="fn">0 selected</span><b id="ft">$0.00</b></div><button type="button" class="go" id="fgo">Offer <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
 <script>
 const code = (location.pathname.match(/\/c\/([a-z2-9]{6})/) || [])[1] || "", me = new URLSearchParams(location.search).get("me") === "1";
 const $ = (id) => document.getElementById(id), app = $("app");
@@ -304,55 +313,139 @@ function detail(c) {
   if (c.tcg && c.k !== "g" && c.l !== "other") sales(c).then((r) => { S = r; if (document.body.contains(ov)) paint(); });
 }
 
-/* ---------- the request: the picked cards, trade or buy, who they are, a note ---------- */
+/* ---------- the offer: trade (their own cards, a trade %, cash) or buy (an amount per card, or one % for all) ---------- */
+const r2 = (n) => Math.round((+n || 0) * 100) / 100;
+const OFFC = ["NM", "LP", "MP", "HP", "DMG"];
+const OF = ls.get("pp_coffer_" + code, null) || {}; // the offer in progress, kept for this collection on this phone
+const O = { kind: OF.kind === "buy" ? "buy" : "trade", bpct: +OF.bpct || 100, off: OF.off || {}, tpct: +OF.tpct || 80, mine: Array.isArray(OF.mine) ? OF.mine : [], cash: +OF.cash || 0 };
+const saveO = () => ls.set("pp_coffer_" + code, { kind: O.kind, bpct: O.bpct, off: O.off, tpct: O.tpct, mine: O.mine.map(({ busy, ...m }) => m), cash: O.cash });
+const offOf = (c) => (O.off[c.id] != null ? O.off[c.id] : r2(c.px * O.bpct / 100));
 function sheet() {
   const ov = document.createElement("div"); ov.className = "ov";
-  const me0 = ls.get("pp_cme", { name: "", contact: "" });
-  let kind = "trade", busy = false, err = "", done = null;
+  const me0 = ls.get("pp_cme", { name: "", contact: "" }), F2 = { name: me0.name || "", contact: me0.contact || "", note: "" };
+  let busy = false, err = "", done = null, sq = "", sres = [], sBusy = false, sT = 0, sN = 0;
   const close = () => { ov.remove(); removeEventListener("keydown", key); }, key = (e) => { if (e.key === "Escape") close(); };
+  const W = () => (who()[0].toUpperCase() + who().slice(1));
+  const picked = () => Object.keys(SEL).filter((id) => cards.some((c) => c.id === id)).map((id) => cards.find((c) => c.id === id));
+  const math = () => {
+    const pk = picked(), mkt = pk.reduce((a, c) => a + c.px * SEL[c.id], 0), offer = pk.reduce((a, c) => a + offOf(c) * SEL[c.id], 0);
+    const mine = O.mine.reduce((a, m) => a + (+m.px || 0) * m.q, 0), credit = mine * O.tpct / 100, bal = credit + O.cash - mkt;
+    return { pk, mkt, offer, mine, credit, bal, need: O.tpct > 0 ? Math.max(0, mkt - O.cash) / (O.tpct / 100) : 0 };
+  };
+  const vendorRows = (pk) => pk.map((c) => `<div class="pk">${pic(c)}</div><div style="min-width:0"><div class="nm" style="margin:0">${esc(c.name)}</div><div class="ss">${esc([c.set, c.num ? "#" + c.num : "", c.cond].filter(Boolean).join(" · "))}</div>
+      ${c.qty > 1 ? `<div class="qs"><button type="button" data-dq="${esc(c.id)}" aria-label="One fewer">−</button><span style="min-width:44px;text-align:center;font-size:13px">${SEL[c.id]} of ${c.qty}</span><button type="button" data-iq="${esc(c.id)}" aria-label="One more">+</button></div>` : ""}</div>
+      <div style="text-align:right">${O.kind === "buy"
+        ? `<div class="ofi"><span>$</span><input inputmode="decimal" data-off="${esc(c.id)}" value="${offOf(c) ? offOf(c).toFixed(2) : ""}" placeholder="0.00" aria-label="Your offer for ${esc(c.name)}${c.qty > 1 ? ", each" : ""}"></div><div class="mu" style="font-size:11px;margin-top:2px">${c.px > 0 ? "mkt " + money(c.px) : "no market price"}${SEL[c.id] > 1 ? " · each" : ""}</div>`
+        : `<div class="px" style="font-size:14px">${c.px > 0 ? money(c.px * SEL[c.id]) : "—"}</div>`}<button type="button" class="lnk" data-rm="${esc(c.id)}">Remove</button></div></div>`).join("");
+  const mineRows = () => O.mine.map((m, i) => `<div class="pk">${pic(m)}</div><div style="min-width:0"><div class="nm" style="margin:0">${esc(m.name)}</div><div class="ss">${esc([m.set, m.num ? "#" + m.num : "", m.var].filter(Boolean).join(" · "))}</div>
+      <div class="qs"><select data-mc="${i}" aria-label="Condition" class="ofs">${OFFC.map((k) => `<option ${k === m.cond ? "selected" : ""}>${k}</option>`).join("")}</select><button type="button" data-mdq="${i}" aria-label="One fewer">−</button><span style="min-width:22px;text-align:center;font-size:13px">${m.q}</span><button type="button" data-miq="${i}" aria-label="One more">+</button></div></div>
+      <div style="text-align:right"><div class="ofi"><span>$</span><input inputmode="decimal" data-mpx="${i}" value="${m.px > 0 ? (+m.px).toFixed(2) : ""}" placeholder="${m.busy ? "…" : "0.00"}" aria-label="Value of ${esc(m.name)}, each"></div><div class="mu" style="font-size:11px;margin-top:2px">${m.busy ? "getting price…" : m.man ? "your value" : m.px > 0 ? "market" + (m.q > 1 ? " · each" : "") : "no price, type one"}</div><button type="button" class="lnk" data-mrm="${i}">Remove</button></div></div>`).join("");
+  const resHTML = () => sBusy && !sres.length ? `<div class="mu" style="font-size:13px;padding:8px 0">Searching…</div>`
+    : sq.trim().length >= 3 && !sres.length ? `<div class="mu" style="font-size:13px;padding:8px 0">No cards found. Try the name and number, like “charizard 4/102”.</div>`
+    : sres.slice(0, 12).map((s, i) => `<button type="button" class="sr" data-add="${i}"><span class="im">${s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span><span style="min-width:0;flex:1"><b>${esc(s.name)}</b><small class="mu">${esc([s.set, s.numberText || s.number, s.print].filter(Boolean).join(" · "))}</small></span><span class="px" style="font-size:13px">${s.nm > 0 ? money(s.nm) : ""}</span></button>`).join("");
+  // the numbers that change while typing, updated in place so the box being typed in keeps its place
+  const upd = () => {
+    const m = math(), q = (s) => ov.querySelector(s), set = (s, h) => { const el = q(s); if (el) el.innerHTML = h; };
+    if (O.kind === "buy") {
+      set("#osum", `<div class="ln"><span>Market value</span><b>${money(m.mkt)}</b></div><div class="ln big"><span>Your offer</span><b>${money(m.offer)}</b></div>${m.mkt > 0 ? `<div class="mu" style="font-size:12px;text-align:right">${Math.round(m.offer / m.mkt * 100)}% of market</div>` : ""}`);
+      const n = q("#bpn"); if (n) n.textContent = O.bpct + "%";
+    } else {
+      set("#osum", `<div class="ln"><span>${esc(W())}'s cards</span><b>${money(m.mkt)}</b></div>
+        <div class="ln"><span>Your cards <small class="mu">${money(m.mine)} market</small></span><b>${money(m.credit)}</b></div>
+        ${O.cash > 0 ? `<div class="ln"><span>Cash you add</span><b>${money(O.cash)}</b></div>` : ""}
+        <div class="ln big ${m.bal >= -0.005 ? "ok" : "no"}"><span>${m.bal >= -0.005 ? (m.bal > 0.005 ? "Your side is ahead by" : "Even trade") : "Short by"}</span><b>${Math.abs(m.bal) > 0.005 ? money(Math.abs(m.bal)) : "✓"}</b></div>
+        ${m.bal < -0.005 ? `<p class="mu" style="font-size:12.5px;margin:4px 0 0">Add ${money(-m.bal)} cash or more cards. At ${O.tpct}%, you'd need ${money(m.need)} in cards${O.cash > 0 ? " with that cash" : ""} to even it out.</p>` : ""}`);
+      const n = q("#tpn"); if (n) n.textContent = O.tpct + "%";
+    }
+    const b = q("[data-send]"); if (b) b.disabled = busy || !m.pk.length || (O.kind === "buy" && !(m.offer > 0)) || (O.kind === "trade" && !O.mine.length && !(O.cash > 0));
+    saveO();
+  };
   const paint = () => {
     if (done) {
-      ov.innerHTML = `<div class="sh" role="dialog" aria-modal="true" aria-label="Request sent"><div class="shh"><h3>Request sent</h3><button type="button" class="lnk" data-x="1">Close</button></div>
-        <p style="margin:4px 0 0">${esc(who()[0].toUpperCase() + who().slice(1))} will see the cards you picked${done.contact ? " and how to reach you" : ""}.${done.contact ? "" : " You didn't leave a way to reach you, so reach out to them:"}</p>${contactHTML(D.contact, done.contact ? `Other ways to reach ${esc(who())}` : "")}
+      ov.innerHTML = `<div class="sh" role="dialog" aria-modal="true" aria-label="Offer sent"><div class="shh"><h3>Offer sent</h3><button type="button" class="lnk" data-x="1">Close</button></div>
+        <p style="margin:4px 0 0">${esc(W())} will see your offer${done.contact ? " and how to reach you" : ""}.${done.contact ? "" : " You didn't leave a way to reach you, so reach out to them:"}</p>${contactHTML(D.contact, done.contact ? `Other ways to reach ${esc(who())}` : "")}
         <button type="button" class="btn" data-x="1">Back to the collection</button></div>`;
       return;
     }
-    const ids = Object.keys(SEL).filter((id) => cards.some((c) => c.id === id)), pk = ids.map((id) => cards.find((c) => c.id === id));
-    const tot = pk.reduce((a, c) => a + c.px * SEL[c.id], 0);
-    const fm = ov.querySelector(".fm"), keep = fm ? { name: fm.querySelector("#rn").value, contact: fm.querySelector("#rc").value, note: fm.querySelector("#rnote").value } : { ...me0, note: "" };
-    ov.innerHTML = `<div class="sh" role="dialog" aria-modal="true" aria-labelledby="rt"><div class="shh"><h3 id="rt">Send a request to ${esc(who())}</h3><button type="button" class="lnk" data-x="1">Close</button></div>
-      ${pk.map((c) => `<div class="pk">${pic(c)}</div><div style="min-width:0"><div class="nm" style="margin:0">${esc(c.name)}</div><div class="ss">${esc([c.set, c.num ? "#" + c.num : "", c.cond].filter(Boolean).join(" · "))}</div>
-        ${c.qty > 1 ? `<div class="qs"><button type="button" data-dq="${esc(c.id)}" aria-label="One fewer">−</button><span style="min-width:44px;text-align:center;font-size:13px">${SEL[c.id]} of ${c.qty}</span><button type="button" data-iq="${esc(c.id)}" aria-label="One more">+</button></div>` : ""}</div>
-        <div style="text-align:right"><div class="px" style="font-size:14px">${c.px > 0 ? money(c.px * SEL[c.id]) : "—"}</div><button type="button" class="lnk" data-rm="${esc(c.id)}">Remove</button></div></div>`).join("")}
-      <div class="tot"><span>Market value</span><b>${money(tot)}</b></div>
-      <div class="fm"><label>I'd like to</label><div class="kd"><button type="button" class="chip" data-k="trade" aria-pressed="${kind === "trade"}">Trade for these</button><button type="button" class="chip" data-k="buy" aria-pressed="${kind === "buy"}">Buy these</button></div>
-        <label for="rn">Your name <span class="mu">(optional)</span></label><input id="rn" maxlength="40" autocomplete="name" value="${esc(keep.name)}">
-        <label for="rc">How to reach you <span class="mu">(optional)</span></label><input id="rc" maxlength="120" placeholder="Phone, @instagram or email" value="${esc(keep.contact)}">
-        <label for="rnote">Note <span class="mu">(optional)</span></label><textarea id="rnote" rows="3" maxlength="500" placeholder="${kind === "trade" ? "What you'd bring to trade, when you can meet…" : "Your offer, when you can meet…"}">${esc(keep.note)}</textarea></div>
+    const m = math(), y = ov.querySelector(".sh") ? ov.querySelector(".sh").scrollTop : 0;
+    ov.innerHTML = `<div class="sh" role="dialog" aria-modal="true" aria-labelledby="rt"><div class="shh"><h3 id="rt">Make an offer</h3><button type="button" class="lnk" data-x="1">Close</button></div>
+      <div class="seg2" role="tablist"><button type="button" role="tab" data-k="trade" aria-pressed="${O.kind === "trade"}">Trade</button><button type="button" role="tab" data-k="buy" aria-pressed="${O.kind === "buy"}">Buy</button></div>
+      <h4 class="oh">${O.kind === "buy" ? "Cards you're buying" : `${esc(W())}'s cards`}</h4>${vendorRows(m.pk)}
+      ${O.kind === "buy" ? `
+        <div class="sld"><div class="ln"><span>Offer on all cards</span><b id="bpn">${O.bpct}%</b></div><input type="range" min="30" max="100" step="1" value="${O.bpct}" data-bp="1" aria-label="Offer as a percent of market on all cards">
+          <div class="mu" style="font-size:11.5px;display:flex;justify-content:space-between"><span>30%</span><span>of market price</span><span>100%</span></div>
+          ${Object.keys(O.off).length ? `<button type="button" class="lnk" data-offreset="1">Set every card to ${O.bpct}% again</button>` : `<div class="mu" style="font-size:12px;margin-top:4px">Or type an amount on any card.</div>`}</div>`
+      : `
+        <h4 class="oh">Your cards</h4>
+        <div class="osb"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--mut)" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="osq" type="search" placeholder="Add a card you'd trade, e.g. umbreon 215" value="${esc(sq)}" autocomplete="off" aria-label="Search for a card to add"></div>
+        <div id="ores">${resHTML()}</div>${mineRows()}
+        <div class="sld"><div class="ln"><span>Trade value on your cards</span><b id="tpn">${O.tpct}%</b></div><input type="range" min="40" max="100" step="1" value="${O.tpct}" data-tp="1" aria-label="Trade percent on your cards">
+          <div class="mu" style="font-size:11.5px;display:flex;justify-content:space-between"><span>40%</span><span>of market price</span><span>100%</span></div></div>
+        <div class="ln" style="align-items:center;margin-top:10px"><span>Cash you'd add <small class="mu">(optional)</small></span><span class="ofi"><span>$</span><input inputmode="decimal" data-cash="1" value="${O.cash > 0 ? O.cash.toFixed(2) : ""}" placeholder="0.00" aria-label="Cash you'd add"></span></div>`}
+      <div class="osum" id="osum"></div>
+      <div class="fm">
+        <label for="rn">Your name <span class="mu">(optional)</span></label><input id="rn" maxlength="40" autocomplete="name" value="${esc(F2.name)}">
+        <label for="rc">How to reach you <span class="mu">(optional)</span></label><input id="rc" maxlength="120" placeholder="Phone, @instagram or email" value="${esc(F2.contact)}">
+        <label for="rnote">Note <span class="mu">(optional)</span></label><textarea id="rnote" rows="2" maxlength="500" placeholder="When you can meet…">${esc(F2.note)}</textarea></div>
       <div class="err" role="alert">${esc(err)}</div>
-      <button type="button" class="btn" data-send="1" ${busy || !pk.length ? "disabled" : ""}>${busy ? "Sending…" : "Send request"}</button>
-      <p class="mu" style="font-size:12px;text-align:center;margin:8px 0 0">Prices are market values, not a final offer. ${esc(who()[0].toUpperCase() + who().slice(1))} will follow up with you.</p></div>`;
+      <button type="button" class="btn" data-send="1">${busy ? "Sending…" : O.kind === "buy" ? "Send offer" : "Send trade offer"}</button>
+      <p class="mu" style="font-size:12px;text-align:center;margin:8px 0 0">${esc(W())} will look it over and follow up with you.</p></div>`;
+    const sh = ov.querySelector(".sh"); if (sh) sh.scrollTop = y;
+    upd();
+  };
+  const price = async (mm) => {
+    if (!mm.tcg) return; mm.busy = true; paint();
+    try { const r = await fetch("/api/tcgprice?" + new URLSearchParams({ id: mm.tcg, cond: CONDN[mm.cond] || "Near Mint", print: mm.var || "", jp: mm.jp ? "1" : "" })), j = await r.json().catch(() => ({}));
+      if (!mm.man) mm.px = j.market > 0 ? j.market : 0; } catch {}
+    mm.busy = false; if (document.body.contains(ov)) paint();
+  };
+  const search = () => {
+    clearTimeout(sT); const q = sq.trim(); if (q.length < 3) { sres = []; sBusy = false; const el = ov.querySelector("#ores"); if (el) el.innerHTML = ""; return; }
+    sT = setTimeout(async () => { const n = ++sN; sBusy = true; const el = ov.querySelector("#ores"); if (el) el.innerHTML = resHTML();
+      try { const r = await fetch("/api/suggest?" + new URLSearchParams({ q })), j = await r.json().catch(() => ({})); if (n !== sN) return; sres = j.items || []; } catch { if (n === sN) sres = []; }
+      sBusy = false; const e2 = ov.querySelector("#ores"); if (e2) e2.innerHTML = resHTML(); }, 350);
   };
   ov.addEventListener("click", async (e) => {
     const t = e.target; if (t === ov) return close();
     const b = t.closest("button"); if (!b) return; const d = b.dataset;
     if (d.x) { close(); if (done) { draw(); } return; }
-    if (d.k) { kind = d.k; return paint(); }
+    if (d.k) { O.kind = d.k; return paint(); }
     if (d.rm || d.dq || d.iq) { const id = d.rm || d.dq || d.iq, c = cards.find((y) => y.id === id);
       if (d.rm || (d.dq && SEL[id] <= 1)) delete SEL[id]; else if (d.dq) SEL[id]--; else if (c) SEL[id] = Math.min(c.qty, SEL[id] + 1);
       saveSel(); foot(); drawList(); if (!Object.keys(SEL).length) return close(); return paint(); }
+    if (d.offreset) { O.off = {}; return paint(); }
+    if (d.add != null) { const s = sres[+d.add]; if (!s) return;
+      const have = O.mine.find((m) => m.tcg && m.tcg === String(s.tcgId) && m.var === (s.print || "") && m.cond === "NM");
+      if (have) have.q = Math.min(99, have.q + 1);
+      else O.mine.push({ name: s.name, set: s.set || "", num: s.numberText || String(s.number || ""), var: s.print || "", tcg: s.tcgId ? String(s.tcgId) : "", img: s.image || "", jp: !!s.jp, cond: "NM", q: 1, px: s.nm > 0 && !s.overall ? s.nm : 0, man: false });
+      sq = ""; sres = []; const nw = O.mine[O.mine.length - 1]; paint(); if (!have && !(nw.px > 0)) price(nw); return; }
+    if (d.mrm != null) { O.mine.splice(+d.mrm, 1); return paint(); }
+    if (d.mdq != null || d.miq != null) { const mm = O.mine[+(d.mdq ?? d.miq)]; if (!mm) return; if (d.mdq != null) { if (mm.q <= 1) O.mine.splice(+d.mdq, 1); else mm.q--; } else mm.q = Math.min(99, mm.q + 1); return paint(); }
     if (d.send) {
-      const name = ov.querySelector("#rn").value.trim(), contact = ov.querySelector("#rc").value.trim(), note = ov.querySelector("#rnote").value.trim();
-      busy = true; err = ""; paint(); ov.querySelector("#rn").value = name; ov.querySelector("#rc").value = contact; ov.querySelector("#rnote").value = note;
+      const m = math(); busy = true; err = ""; paint();
       try {
-        ls.set("pp_cme", { name, contact });
-        const r = await fetch(`/api/coll/${code}/request`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: Object.entries(SEL), kind, name, contact, note }) });
+        ls.set("pp_cme", { name: F2.name.trim(), contact: F2.contact.trim() });
+        const body = { kind: O.kind, name: F2.name.trim(), contact: F2.contact.trim(), note: F2.note.trim(),
+          ids: m.pk.map((c) => O.kind === "buy" ? [c.id, SEL[c.id], r2(offOf(c))] : [c.id, SEL[c.id]]),
+          ...(O.kind === "trade" ? { pct: O.tpct, cash: r2(O.cash), theirs: O.mine.map((x) => ({ name: x.name, set: x.set, num: x.num, var: x.var, cond: x.cond, tcg: x.tcg, img: x.img, q: x.q, px: r2(x.px) })) } : { pct: O.bpct }) };
+        const r = await fetch(`/api/coll/${code}/request`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
         const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Couldn't send. Try again.");
-        done = { contact }; SEL = {}; saveSel(); foot();
+        done = { contact: F2.contact.trim() }; SEL = {}; saveSel(); O.off = {}; O.mine = []; O.cash = 0; saveO(); foot();
       } catch (er) { err = er.message; }
       busy = false; paint();
     }
   });
+  ov.addEventListener("input", (e) => {
+    const t = e.target, d = t.dataset;
+    if (t.id === "rn") F2.name = t.value; else if (t.id === "rc") F2.contact = t.value; else if (t.id === "rnote") F2.note = t.value;
+    else if (t.id === "osq") { sq = t.value; search(); }
+    else if (d.bp) { O.bpct = +t.value; O.off = {}; ov.querySelectorAll("[data-off]").forEach((i) => { const c = cards.find((y) => y.id === i.dataset.off); if (c) i.value = offOf(c) ? offOf(c).toFixed(2) : ""; }); upd(); }
+    else if (d.tp) { O.tpct = +t.value; upd(); }
+    else if (d.off) { const v = parseFloat(t.value.replace(/[^\d.]/g, "")); O.off[d.off] = v >= 0 ? r2(v) : 0; upd(); }
+    else if (d.cash) { const v = parseFloat(t.value.replace(/[^\d.]/g, "")); O.cash = v > 0 ? r2(v) : 0; upd(); }
+    else if (d.mpx != null) { const mm = O.mine[+d.mpx]; if (!mm) return; const v = parseFloat(t.value.replace(/[^\d.]/g, "")); mm.px = v > 0 ? r2(v) : 0; mm.man = true; upd(); }
+  });
+  ov.addEventListener("change", (e) => { const t = e.target; if (t.dataset.mc != null) { const mm = O.mine[+t.dataset.mc]; if (!mm) return; mm.cond = t.value; mm.man = false; price(mm); } else if (t.dataset.off || t.dataset.mpx != null || t.dataset.cash) { const v = parseFloat(t.value.replace(/[^\d.]/g, "")); t.value = v > 0 ? v.toFixed(2) : ""; } }); // no repaint here: it would swallow a tap on Send
   addEventListener("keydown", key); document.body.appendChild(ov); paint();
 }
 

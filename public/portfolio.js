@@ -985,20 +985,39 @@ async function clLoad(r) {
     const have = TRD.give.find((t) => t.pid === x.id), q = Math.min(x.qty, c.q);
     if (have) have.qty = Math.min(x.qty, have.qty + q); else TRD.give.push(trCard({ ...x, pid: x.id, qty: q, max: x.qty, grade: isGraded(x) ? x.grade : "" }, "give"));
     added++; }
+  // their side of a trade offer: their cards (priced fresh from TCGplayer; a value they typed stays when there's no TCGplayer match), the % they asked for and their cash
+  const FULL = { NM: "Near Mint", LP: "Lightly Played", MP: "Moderately Played", HP: "Heavily Played", DMG: "Damaged" }, th = r.theirs || [];
+  for (const c of th) { const t = trCard({ name: c.name, set: c.set, num: c.num, var: c.var, cond: FULL[c.cond] || "Near Mint", img: c.img, tcgId: c.tcg || null, qty: c.q, px: c.tcg ? null : c.px > 0 ? c.px : null }, "get"); TRD.get.push(t); if (t.px == null) trPrice(t); }
+  if (r.kind === "trade" && r.pct && th.length) TRD.pct = r.pct;
+  // their cash (or a buy offer) goes in the cash box, locked so it doesn't refill itself to even the deal
+  const cashAdd = (r.cash || 0) + (r.kind === "buy" && r.offer != null ? r.offer : 0);
+  if (cashAdd > 0) { if (trCashAuto()) { TRD.cashIn = 0; TRD.cashOut = 0; } TRD.cashIn = Math.round(((+TRD.cashIn || 0) + cashAdd) * 100) / 100; TRD.cashAuto = false; }
   trSave(); tradeOpen = true; editing = null; detail = null;
   const b = $("tb") && $("tb").querySelector('[data-t="pf"]'); if (b && tab !== "pf") b.click();
   render(); scrollTo(0, 0);
-  toast(`Added ${added} card${added === 1 ? "" : "s"} to your side${gone ? ` · ${gone} no longer in your portfolio` : ""}${r.kind === "trade" ? ". Add their cards to finish the trade." : ""}`);
+  toast(`Added ${added} card${added === 1 ? "" : "s"} to your side${gone ? ` · ${gone} no longer in your portfolio` : ""}${r.kind === "buy" && r.offer != null ? `. Their ${money(r.offer)} offer is in as cash` : r.kind === "trade" ? (th.length ? `, plus their ${th.length} card${th.length === 1 ? "" : "s"} at ${r.pct || TRD.pct}%${r.cash ? " and their cash" : ""}` : ". Add their cards to finish the trade.") : ""}`);
   return true;
 }
 const clWhen = (ms) => new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 function clReqHTML(r, hi) {
-  const n = r.cards.reduce((a, c) => a + c.q, 0), v = r.cards.reduce((a, c) => a + c.q * c.px, 0);
-  return `<div class="sh-co${r.at > hi && !r.done ? " new" : ""}"${r.done ? ' style="opacity:.6"' : ""}><div class="sh-coh"><b>${esc(r.name || "Someone")} wants to ${r.kind === "buy" ? "buy" : "trade for"} ${n} card${n === 1 ? "" : "s"}</b><span class="mu">${clWhen(r.at)}</span></div>
+  const n = r.cards.reduce((a, c) => a + c.q, 0), v = r.cards.reduce((a, c) => a + c.q * c.px, 0), buy = r.kind === "buy", th = r.theirs || [];
+  const row = (l, rt) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${l}</span>${rt}</div>`;
+  const tm = th.reduce((a, c) => a + c.q * c.px, 0), cr = r.pct ? tm * r.pct / 100 : tm, bal = cr + (r.cash || 0) - v;
+  const head = buy ? (r.offer != null ? `${esc(r.name || "Someone")} offers ${money(r.offer)} for ${n} card${n === 1 ? "" : "s"}` : `${esc(r.name || "Someone")} wants to buy ${n} card${n === 1 ? "" : "s"}`)
+    : th.length || r.cash ? `${esc(r.name || "Someone")} offers a trade for ${n} card${n === 1 ? "" : "s"}` : `${esc(r.name || "Someone")} wants to trade for ${n} card${n === 1 ? "" : "s"}`;
+  return `<div class="sh-co${r.at > hi && !r.done ? " new" : ""}"${r.done ? ' style="opacity:.6"' : ""}><div class="sh-coh"><b>${head}</b><span class="mu">${clWhen(r.at)}</span></div>
     ${r.contact ? `<div class="mu" style="font-size:12.5px">Reach them: <b style="color:var(--fg)">${esc(r.contact)}</b></div>` : ""}
     ${r.note ? `<div class="sh-q">“${esc(r.note)}”</div>` : ""}
-    <div style="margin-top:6px;font-size:13px">${r.cards.map((c) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.q > 1 ? c.q + " × " : ""}${esc(c.name)} <span class="mu">${esc([c.set, c.num, c.cond, c.pf].filter(Boolean).join(" · "))}</span></span><b>${c.px > 0 ? money(c.px * c.q) : "—"}</b></div>`).join("")}
-    <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>Total</span><b>${money(v)}</b></div></div>
+    <div style="margin-top:6px;font-size:13px">${th.length ? `<div class="mu" style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em">Your cards</div>` : ""}
+    ${r.cards.map((c) => row(`${c.q > 1 ? c.q + " × " : ""}${esc(c.name)} <span class="mu">${esc([c.set, c.num, c.cond, c.pf].filter(Boolean).join(" · "))}</span>`,
+      buy && c.off != null ? `<span style="text-align:right;white-space:nowrap"><b>${money(c.off * c.q)}</b> <span class="mu" style="font-size:11.5px">of ${c.px > 0 ? money(c.px * c.q) : "—"}</span></span>` : `<b>${c.px > 0 ? money(c.px * c.q) : "—"}</b>`)).join("")}
+    <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>Market value</span><b>${money(v)}</b></div>
+    ${buy && r.offer != null ? `<div style="display:flex;justify-content:space-between;padding-top:2px"><span>Their offer${v > 0 ? ` <span class="mu">(${Math.round(r.offer / v * 100)}%)</span>` : ""}</span><b>${money(r.offer)}</b></div>` : ""}
+    ${th.length ? `<div class="mu" style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-top:10px">Their cards</div>
+      ${th.map((c) => row(`${c.q > 1 ? c.q + " × " : ""}${esc(c.name)} <span class="mu">${esc([c.set, c.num, c.var, c.cond].filter(Boolean).join(" · "))}</span>`, `<b>${c.px > 0 ? money(c.px * c.q) : "—"}</b>`)).join("")}
+      <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>Their market value <span class="mu">(their numbers)</span></span><b>${money(tm)}</b></div>` : ""}
+    ${!buy && (th.length || r.cash) ? `${r.pct && th.length ? row(`Trade % they asked for`, `<b>${r.pct}% · ${money(cr)}</b>`) : ""}${r.cash ? row("Cash they'd add", `<b>${money(r.cash)}</b>`) : ""}
+      ${row(`<b>${Math.abs(bal) < 0.005 ? "Even" : bal > 0 ? "In your favor" : "Short for you"}</b>`, `<b style="color:${bal < -0.005 ? "var(--dn, #d92d20)" : "var(--up, #1a7f37)"}">${Math.abs(bal) < 0.005 ? "✓" : money(Math.abs(bal))}</b>`)}` : ""}</div>
     <button type="button" class="ppm-x primary" data-clload="${r.id}" style="width:100%;margin-top:10px">Load into trade analyzer</button>
     <div style="display:flex;gap:8px;margin-top:8px">${r.done ? "" : `<button type="button" class="ppm-x" data-cldone="${r.id}" style="flex:1">Mark done</button>`}<button type="button" class="ppm-x plain" data-cldrop="${r.id}" style="flex:1">Remove</button></div></div>`;
 }

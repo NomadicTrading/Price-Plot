@@ -1844,21 +1844,30 @@ app.post("/api/coll/:code/request", express.json({ limit: "64kb" }), async (req,
   if (!x) return res.status(404).json({ error: GONE_MSG });
   if (x.opts.paused) return res.status(403).json({ error: "This collection is paused right now." });
   const b = req.body || {}, have = new Map(x.cards.map((c) => [c[0], c])), picks = [];
-  for (const p of Array.isArray(b.ids) ? b.ids.slice(0, 300) : []) { const id = str(Array.isArray(p) ? p[0] : p, 24), c = have.get(id); if (c && !picks.some((q) => q[0] === id)) picks.push([id, Math.max(1, Math.min(c[6], Math.round(+(Array.isArray(p) ? p[1] : 1) || 1)))]); }
+  for (const p of Array.isArray(b.ids) ? b.ids.slice(0, 300) : []) { const id = str(Array.isArray(p) ? p[0] : p, 24), c = have.get(id); if (c && !picks.some((q) => q[0] === id)) picks.push([id, Math.max(1, Math.min(c[6], Math.round(+(Array.isArray(p) ? p[1] : 1) || 1))), Array.isArray(p) && p[2] != null ? numIn(p[2], 0, 1e7) || 0 : null]); }
   if (!picks.length) return res.status(400).json({ error: "Pick at least one card." });
   const last = x.reqs[x.reqs.length - 1]; if (last && Date.now() - last.at < 5000) return res.status(429).json({ error: "Slow down a little." });
   if (x.reqs.length >= COLL_REQ_MAX) x.reqs = x.reqs.filter((r) => !r.done).slice(-(COLL_REQ_MAX - 1));
   if (x.reqs.length >= COLL_REQ_MAX) return res.status(429).json({ error: "The vendor has a lot of requests waiting. Reach them another way." });
   const kind = ["trade", "buy"].includes(b.kind) ? b.kind : "trade";
   // the cards as they were when asked for, so a request still makes sense if the collection changes later
-  const cards = picks.map(([id, q]) => { const c = have.get(id); return { id, q, name: c[1], set: c[2], num: c[3], cond: c[4], px: c[7], pf: c[12] || "" }; });
-  const r = { id: crypto.randomBytes(4).toString("hex"), at: Date.now(), kind, name: str(b.name, 40), contact: str(b.contact, 120), note: str(b.note, 500), cards };
+  const cards = picks.map(([id, q, off]) => { const c = have.get(id); return { id, q, name: c[1], set: c[2], num: c[3], cond: c[4], px: c[7], pf: c[12] || "", ...(kind === "buy" && off != null ? { off } : {}) }; });
+  // a trade offer: the customer's own cards (with the values they gave), the trade % they asked for, and cash they'd add
+  const theirs = kind !== "trade" ? [] : (Array.isArray(b.theirs) ? b.theirs : []).slice(0, 60).map((c) => { c = c && typeof c === "object" ? c : {};
+    return { name: str(c.name, 80), set: str(c.set, 60), num: str(c.num, 20), var: str(c.var, 30), cond: ["NM", "LP", "MP", "HP", "DMG"].includes(c.cond) ? c.cond : "NM",
+      tcg: /^\d{1,9}$/.test(String(c.tcg || "")) ? String(c.tcg) : "", img: /^https:\/\/[^\s"'<>]{4,400}$/.test(String(c.img || "")) ? String(c.img) : "", q: Math.max(1, Math.min(99, Math.round(+c.q || 1))), px: numIn(c.px, 0, 1e7) || 0 }; }).filter((c) => c.name);
+  const pct = Math.max(1, Math.min(100, Math.round(+b.pct || 0))) || null, cash = kind === "trade" ? numIn(b.cash, 0, 1e7) || 0 : 0;
+  const offer = kind === "buy" && cards.some((c) => c.off != null) ? Math.round(cards.reduce((a, c) => a + (c.off != null ? c.off : c.px) * c.q, 0) * 100) / 100 : null;
+  const r = { id: crypto.randomBytes(4).toString("hex"), at: Date.now(), kind, name: str(b.name, 40), contact: str(b.contact, 120), note: str(b.note, 500), cards,
+    ...(pct ? { pct } : {}), ...(offer != null ? { offer } : {}), ...(theirs.length ? { theirs } : {}), ...(cash ? { cash } : {}) };
   x.reqs.push(r); collEv(x, "request"); await collPut(x);
   res.json({ ok: true, contact: x.opts.contact || {}, name: x.opts.name });
   try {
     const n = cards.reduce((a, c) => a + c.q, 0), v = cards.reduce((a, c) => a + c.q * c.px, 0), keep = [];
-    const body = `${r.name || "Someone"} wants to ${kind === "buy" ? "buy" : "trade for"} ${n} card${n === 1 ? "" : "s"}${v > 0 ? " ($" + v.toFixed(2) + ")" : ""}${r.note ? " · " + r.note : ""}`;
-    for (const s of x.subs || []) if (!(await pushSend(s, { title: "Collection request", body: body.slice(0, 180), url: "/?coll=" + x.code, tag: "pp-c-" + x.code })).gone) keep.push(s);
+    const tn = theirs.reduce((a, c) => a + c.q, 0);
+    const body = kind === "buy" && offer != null ? `${r.name || "Someone"} offers $${offer.toFixed(2)} for ${n} card${n === 1 ? "" : "s"}${v > 0 ? " ($" + v.toFixed(2) + " market)" : ""}${r.note ? " · " + r.note : ""}`
+      : `${r.name || "Someone"} wants to ${kind === "buy" ? "buy" : "trade for"} ${n} card${n === 1 ? "" : "s"}${v > 0 ? " ($" + v.toFixed(2) + ")" : ""}${tn ? ` · offering ${tn} card${tn === 1 ? "" : "s"}${pct ? " at " + pct + "%" : ""}` : ""}${cash ? ` + $${cash.toFixed(2)}` : ""}${r.note ? " · " + r.note : ""}`;
+    for (const s of x.subs || []) if (!(await pushSend(s, { title: kind === "buy" ? "New offer" : "New trade offer", body: body.slice(0, 180), url: "/?coll=" + x.code, tag: "pp-c-" + x.code })).gone) keep.push(s);
     if (keep.length !== (x.subs || []).length) { const y = await collGet(x.code); if (y) { y.subs = keep; await collPut(y); } }
   } catch (e) { console.error("notify failed:", e.message); }
 });
