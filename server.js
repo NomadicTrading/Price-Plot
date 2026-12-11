@@ -522,7 +522,7 @@ const SEALED_RE = /\b(code card|booster|box|bundle|tin|deck|pack|blister|elite t
 async function tcgScan(q, opts = {}) {
   const j = await tpPost("https://mp-search-api.tcgplayer.com/v1/search/request?" + new URLSearchParams({ q: q.slice(0, 120), isList: "false" }), {
     algorithm: "sales_synonym_v2", from: opts.from || 0, size: opts.size || 24,
-    filters: { term: { productLineName: opts.lines || ["pokemon", "pokemon-japan"] }, range: {}, match: {} },
+    filters: { term: { productLineName: opts.lines || ["pokemon", "pokemon-japan"], ...(opts.sets ? { setName: opts.sets } : {}) }, range: {}, match: {} },
     listingSearch: { context: { cart: {} }, filters: { term: { sellerStatus: "Live", channelId: 0 }, range: { quantity: { gte: 1 } }, exclude: { channelExclusion: 0 } } },
     context: { cart: {}, shippingCountry: "US", userProfile: {} }, settings: { useFuzzySearch: true, didYouMean: {} }, sort: {},
   });
@@ -681,7 +681,10 @@ app.get("/api/suggest", async (req, res) => {
     if (+req.query.page > 0) return res.json({ items: [], more: false, page: +req.query.page });
     try { return res.json({ items: await cnSearch(rawQ), more: false, page: 0, cn: true }); } catch (e) { return res.status(502).json({ error: "The Chinese card list didn't answer. Try again in a minute." }); }
   }
-  const tj = takeJp(rawQ), tp = takePrint(tj.q), q = tp.q.slice(0, 80);
+  const tj = takeJp(rawQ), tp = takePrint(tj.q);
+  // "deck exclusive(s)" typed: only TCGplayer's Deck Exclusives set (its cards are named like "Entei (SM Lost Thunder)",
+  // so the words "deck exclusive" match nothing in the name and only pull up decks)
+  const DX = /\bdeck[\s-]*exclusives?\b/i.test(tp.q), q = (DX ? tp.q.replace(/\bdeck[\s-]*exclusives?\b/gi, " ").replace(/\s+/g, " ").trim() : tp.q).slice(0, 80);
   if (q.length < 3) return res.json({ items: [] });
   const R = { type: ["cards", "sealed"].includes(req.query.type) ? req.query.type : "", lang: ["en", "jp"].includes(req.query.lang) ? req.query.lang : tj.jp ? "jp" : "",
     set: norm(String(req.query.set || "").slice(0, 60)).trim(), rarity: String(req.query.rarity || "").toLowerCase().slice(0, 40).trim(),
@@ -698,7 +701,7 @@ app.get("/api/suggest", async (req, res) => {
   // a wanted printing (Refine, or "1st"/"reverse holo" typed) can be missing from a whole page of results (1st Edition
   // cards are a few old ones among many newer), so up to 4 pages are read until one has a match
   const run = async (p0) => {
-  const key = [q.toLowerCase(), R.type, R.lang, R.set, R.rarity, R.print, R.stype, p0].join("|"), hit = sugCache.get(key);
+  const key = [q.toLowerCase(), R.type, R.lang, R.set, R.rarity, R.print, R.stype, DX ? "dx" : "", p0].join("|"), hit = sugCache.get(key);
   if (hit && hit.exp > Date.now()) return hit.data;
   let page = p0 - 1, items = [], more = false;
   for (let tries = 0; tries < (wantP ? 4 : 1); tries++) {
@@ -709,12 +712,15 @@ app.get("/api/suggest", async (req, res) => {
   const nm = /^(.*[a-z].*?)\s+#?([a-z]{0,4}\d{1,4}[a-z]?)(?:\s*\/\s*([a-z]{0,4}\d{1,4}))?$/i.exec(q);
   const numJob = nm && page === 0 && R.type !== "sealed" ? sugByNumber(nm[1].trim(), nm[2], nm[3], lines).catch(() => []) : Promise.resolve([]);
   // Deck Exclusive cards sell little, so a plain name search ranks them far down or leaves them out: the first page also
-  // searches the name with "deck exclusive" and adds the cards marked Deck Exclusive whose name has every word typed
+  // searches TCGplayer's Deck Exclusives set for the name and adds its cards whose name has every word typed
   const words = norm(nm ? nm[1] : q).split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !/^\d+$/.test(w));
-  const dxJob = !nm && page === 0 && R.type !== "sealed" && words.length && !/deck/i.test(q)
-    ? tcgScan(`${nm ? nm[1].trim() : q} deck exclusive`, { sealed: false, lines, size: 24 }).then((a) => a.filter((c) => fits(c) && /deck[\s-]*exclusive/i.test(c.name + " " + c.set + " " + c.rarity) && words.every((w) => norm(c.name).includes(w)))).catch(() => [])
+  const isDx = (c) => /deck[\s-]*exclusive/i.test(c.name + " " + c.set + " " + c.rarity);
+  const dxJob = !DX && !nm && page === 0 && R.type !== "sealed" && words.length
+    ? tcgScan(q, { sealed: false, lines: ["pokemon"], sets: ["deck-exclusives"], size: 24 }).then((a) => a.filter((c) => fits(c) && isDx(c) && words.every((w) => norm(c.name).includes(w)))).catch(() => [])
     : Promise.resolve([]);
-  try { prods = (await tcgScan(sq, { sealed: R.type !== "cards", lines, from: page * PER, size: PER, raw })).filter(fits); } catch (e) { if (!nm) throw e; prods = []; raw.n = 0; }
+  try { prods = (await tcgScan(sq, { sealed: !DX && R.type !== "cards", lines, ...(DX ? { sets: ["deck-exclusives"] } : {}), from: page * PER, size: PER, raw })).filter((c) => fits(c) && (!DX || isDx(c))); } catch (e) { if (!nm && !DX) throw e; prods = []; raw.n = 0; }
+  // the set filter found nothing (or TCGplayer didn't take it): search the name and keep the cards marked Deck Exclusive
+  if (DX && !prods.length && page === 0) { try { prods = (await tcgScan(sq, { sealed: false, lines, size: 48 })).filter((c) => fits(c) && isDx(c)); } catch {} raw.n = 0; }
   { const byNum = (await numJob).filter(fits); if (byNum.length) { const ids = new Set(byNum.map((c) => c.tcgId)); prods = [...byNum, ...prods.filter((c) => !ids.has(c.tcgId))]; } }
   { const dx = await dxJob; if (dx.length) { const ids = new Set(prods.map((c) => c.tcgId)); const add = dx.filter((c) => !ids.has(c.tcgId)); prods = [...prods.slice(0, PER), ...add, ...prods.slice(PER)]; } }
   more = raw.n >= PER;
