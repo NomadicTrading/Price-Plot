@@ -1002,12 +1002,12 @@ function clReqHTML(r, hi) {
     <button type="button" class="ppm-x primary" data-clload="${r.id}" style="width:100%;margin-top:10px">Load into trade analyzer</button>
     <div style="display:flex;gap:8px;margin-top:8px">${r.done ? "" : `<button type="button" class="ppm-x" data-cldone="${r.id}" style="flex:1">Mark done</button>`}<button type="button" class="ppm-x plain" data-cldrop="${r.id}" style="flex:1">Remove</button></div></div>`;
 }
-// the panel: make a link, or (once there is one) Requests and Link & settings
+// the panel: make a link, or (once there is one) Link & settings and Requests
 function clPanel(tab) {
   const old = $("ppcoll"); if (old) old.remove();
   const ov = document.createElement("div"); ov.className = "ppm-ov"; ov.id = "ppcoll";
   let busy = false, draft = { scope: "all", total: true, days: 30, name: shName };
-  tab = tab || "req";
+  tab = tab || "link";
   const close = () => { removeEventListener("keydown", key); ov.remove(); clBtnSync(); }, key = (e) => { if (e.key === "Escape") close(); };
   const opt = (sel, k, v, label) => `<button type="button" class="sh-chip" data-cld="${k}" data-v="${v}" aria-pressed="${sel === v}">${label}</button>`;
   const scopeSel = (cur) => `<label class="sh-opt"><span>What to share</span><select data-clscope="1" style="font:inherit;font-size:15px;max-width:60%;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:var(--bg);color:var(--fg)">${clScopes().map(([k, l]) => `<option value="${esc(k)}" ${k === cur ? "selected" : ""}>${esc(l)} (${clItems(k).reduce((a, x) => a + (+x.qty || 0), 0).toLocaleString()} ${k === "raw" || k === "graded" ? "cards" : "items"})</option>`).join("")}</select></label>`;
@@ -1052,7 +1052,7 @@ function clPanel(tab) {
     const pm = ov.querySelector(".ppm"), top = pm ? pm.scrollTop : 0;
     ov.innerHTML = `<div class="ppm sh" role="dialog" aria-modal="true" aria-label="Shared collection">
       <div class="sh-hd"><div style="min-width:0"><h3>Shared collection${paused ? ` <span class="sh-tag">Paused</span>` : ""}</h3><div class="mu" style="font-size:12.5px">${esc((clScopes().find((s) => s[0] === (o.scope || "all")) || ["", "All cards"])[1])}</div></div><button type="button" class="pill" data-clx="1">Done</button></div>
-      <div class="sh-tabs" role="tablist"><button type="button" role="tab" data-cltab="req" aria-selected="${tab === "req"}">Requests${nNew ? ` <span class="sh-dot">${nNew}</span>` : ""}</button><button type="button" role="tab" data-cltab="link" aria-selected="${tab === "link"}">Link & settings</button></div>
+      <div class="sh-tabs" role="tablist"><button type="button" role="tab" data-cltab="link" aria-selected="${tab === "link"}">Link & settings</button><button type="button" role="tab" data-cltab="req" aria-selected="${tab === "req"}">Requests${nNew ? ` <span class="sh-dot">${nNew}</span>` : ""}</button></div>
       ${tab === "req" ? reqTab : linkTab}</div>`;
     const npm = ov.querySelector(".ppm"); if (npm) npm.scrollTop = top;
   };
@@ -3952,7 +3952,7 @@ document.addEventListener("click", (e) => {
   else if (d.pa === "clink") cimpSetup();
   else if (d.cx2) cimpAction(d.cx2);
   else if (d.pa === "add") { editing = "new"; render(); }
-  else if (d.pa === "coll") clPanel(CL ? "req" : "");
+  else if (d.pa === "coll") clPanel("link");
   else if (d.pa === "trade") { tradeOpen = true; editing = null; render(); scrollTo(0, 0); }
   else if (d.pa === "more") { shown += PAGE; render(); }
   else if (d.pa === "export") exportCSV();
