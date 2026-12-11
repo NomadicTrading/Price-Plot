@@ -945,7 +945,7 @@ async function clApi(method, body, path = "") {
   return j;
 }
 // your portfolio changed: send the shared copy again a few seconds later (only if what's shared actually changed)
-function clSoon() { clearTimeout(clT); clT = setTimeout(clSync, 4000); }
+function clSoon() { clearTimeout(clT); clT = setTimeout(clSync, 1500); } // soon after a change, so open shared pages follow it
 async function clSync() {
   if (!CL) return;
   if (clBusy) return clSoon(); // still sending the last change: send this one right after, instead of dropping it

@@ -244,14 +244,18 @@ function drawGone(j) {
   app.innerHTML = `<div class="empty"><h2>This link has expired.</h2><p class="mu">Ask ${nm} for a new link.</p>${c}</div>`;
   document.title = "Link expired · Price Plot"; $("foot").hidden = true;
 }
-async function loadIt() {
+async function loadIt(re) {
   try {
-    const r = await fetch(`/api/coll/${code}/view${me ? "?me=1" : ""}`, { cache: "no-store" }), j = await r.json().catch(() => ({}));
+    const r = await fetch(`/api/coll/${code}/view${me ? "?me=1" : re ? "?re=1" : ""}`, { cache: "no-store" }), j = await r.json().catch(() => ({}));
     if (!r.ok) { if (j.gone || r.status === 404) return drawGone(j); throw new Error(j.error || "Couldn't load the collection."); }
-    D = j; cards = (j.cards || []).map(card);
+    const was = D; D = j; cards = (j.cards || []).map(card);
     for (const id of Object.keys(SEL)) { const c = cards.find((y) => y.id === id); if (!c) delete SEL[id]; else SEL[id] = Math.min(SEL[id], c.qty); } saveSel();
-    if (D.paused) drawPaused(); else draw();
-  } catch (e) { app.innerHTML = `<div class="empty"><h2>Couldn't load the collection</h2><p class="mu">${esc(e.message)}</p><button type="button" class="more" onclick="loadIt()">Try again</button></div>`; }
+    if (D.paused) drawPaused();
+    // a live update while someone is typing in the search box: only the list changes, so the box keeps its place
+    else if (re && was && !was.paused && document.activeElement && document.activeElement.id === "fq") { drawList(); foot(); }
+    else { const y = scrollY; draw(); if (re) scrollTo(0, y); }
+  } catch (e) { if (re) return; // a missed live update: the next check tries again
+ app.innerHTML = `<div class="empty"><h2>Couldn't load the collection</h2><p class="mu">${esc(e.message)}</p><button type="button" class="more" onclick="loadIt()">Try again</button></div>`; }
 }
 
 /* ---------- one card: picture, details, its recent TCGplayer sales in this condition, add to the request ---------- */
@@ -489,7 +493,16 @@ $("thm").onclick = (e) => { const t = e.target.closest("[data-th]"); if (t) setT
 setTheme(document.documentElement.dataset.theme);
 if (code) loadIt(); else drawGone(null);
 // the vendor's prices move as their portfolio updates: check again when the page comes back into view
-document.addEventListener("visibilitychange", () => { if (!document.hidden && D && !document.querySelector(".ov")) { const y = scrollY; loadIt().then(() => scrollTo(0, y)); } });
+// live: every few seconds while the page is open, ask whether the vendor's collection changed, and reload it if so
+let liveBusy = false;
+async function live() {
+  if (document.hidden || liveBusy || !D || !D.v) return; liveBusy = true;
+  try { const r = await fetch(`/api/coll/${code}/ver`, { cache: "no-store" }), j = await r.json().catch(() => ({}));
+    if (r.status === 404 && j.gone) await loadIt(true); else if (r.ok && j.v && j.v !== D.v) await loadIt(true); } catch {}
+  liveBusy = false;
+}
+setInterval(live, 6000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) live(); });
 </script>
 </body>
 </html>

@@ -1778,8 +1778,12 @@ const COLL_DAYS = [7, 30, 90], COLL_MAX = 4000, COLL_REQ_MAX = 60;
 const collMem = new Map();
 const collCode = (s) => (/^[a-z2-9]{6}$/.test(String(s || "")) ? String(s) : "");
 const collGet = async (code) => { if (kv.on) return kv.get("coll:" + code); const x = collMem.get(code); return x && x.exp > Date.now() ? x : null; };
-const collPut = async (x) => { const ttl = (x.exp - Date.now()) / 1000; if (ttl <= 0) return collDel(x.code); if (kv.on) await kv.set("coll:" + x.code, x, ttl); else collMem.set(x.code, x); };
-const collDel = async (code) => { if (kv.on) await kv.del("coll:" + code); else collMem.delete(code); };
+const collPut = async (x) => { const ttl = (x.exp - Date.now()) / 1000; if (ttl <= 0) return collDel(x.code); collVer.set(x.code, { v: collV(x), exp: x.exp }); if (kv.on) await kv.set("coll:" + x.code, x, ttl); else collMem.set(x.code, x); };
+const collDel = async (code) => { collVer.delete(code); if (kv.on) await kv.del("coll:" + code); else collMem.delete(code); };
+// a short version of what the customer's page shows (the cards and the settings), so an open page can check every few
+// seconds whether anything changed without reading the whole collection each time
+const collVer = new Map();
+const collV = (x) => crypto.createHash("sha1").update(String(x.upAt) + JSON.stringify(x.opts)).digest("base64url").slice(0, 12);
 // one card, kept short so a big collection fits: [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind (r raw, g graded, s sealed), picture, language ("" English, jp, other), portfolio name]
 function collCards(a) {
   return (Array.isArray(a) ? a : []).slice(0, COLL_MAX).map((c) => {
@@ -1834,8 +1838,9 @@ app.get("/api/coll/:code/view", async (req, res) => {
   seeHost(req);
   const code = collCode(req.params.code), x = code && (await collGet(code));
   if (!x) { const g = code && (await goneGet(code)); return res.status(404).json({ error: GONE_MSG, gone: true, name: g ? g.name : "", contact: g ? g.contact : {} }); }
-  if (req.query.me !== "1" && !x.opts.paused) { const last = [...x.events].reverse().find((e) => e.t === "open"); if (!last || Date.now() - last.at > 15 * 60e3) { collEv(x, "open"); await collPut(x); } }
-  res.set("Cache-Control", "no-store").json({ code: x.code, exp: x.exp, name: x.opts.name, contact: x.opts.contact || {}, paused: !!x.opts.paused, total: x.opts.total !== false, upAt: x.upAt, cards: x.opts.paused ? [] : x.opts.pfs === false ? x.cards.map((c) => c.slice(0, 12)) : x.cards });
+  if (req.query.me !== "1" && req.query.re !== "1" && !x.opts.paused) { const last = [...x.events].reverse().find((e) => e.t === "open"); if (!last || Date.now() - last.at > 15 * 60e3) { collEv(x, "open"); await collPut(x); } }
+  collVer.set(x.code, { v: collV(x), exp: x.exp });
+  res.set("Cache-Control", "no-store").json({ v: collV(x), code: x.code, exp: x.exp, name: x.opts.name, contact: x.opts.contact || {}, paused: !!x.opts.paused, total: x.opts.total !== false, upAt: x.upAt, cards: x.opts.paused ? [] : x.opts.pfs === false ? x.cards.map((c) => c.slice(0, 12)) : x.cards });
 });
 // a customer's trade request: the cards they picked (and how many), their name, how to reach them, a note
 app.post("/api/coll/:code/request", express.json({ limit: "64kb" }), async (req, res) => {
@@ -1870,6 +1875,14 @@ app.post("/api/coll/:code/request", express.json({ limit: "64kb" }), async (req,
     for (const s of x.subs || []) if (!(await pushSend(s, { title: kind === "buy" ? "New offer" : "New trade offer", body: body.slice(0, 180), url: "/?coll=" + x.code, tag: "pp-c-" + x.code })).gone) keep.push(s);
     if (keep.length !== (x.subs || []).length) { const y = await collGet(x.code); if (y) { y.subs = keep; await collPut(y); } }
   } catch (e) { console.error("notify failed:", e.message); }
+});
+// the open page asks this every few seconds: has the collection changed since it loaded?
+app.get("/api/coll/:code/ver", async (req, res) => {
+  const code = collCode(req.params.code); res.set("Cache-Control", "no-store");
+  if (!code) return res.status(404).json({ gone: true });
+  let h = collVer.get(code); if (h && h.exp <= Date.now()) { collVer.delete(code); h = null; }
+  if (!h) { const x = await collGet(code); if (!x) return res.status(404).json({ gone: true }); h = { v: collV(x), exp: x.exp }; collVer.set(code, h); }
+  res.json({ v: h.v });
 });
 app.get("/c/:code", (req, res) => res.sendFile("c.html", { root: "public" }));
 
