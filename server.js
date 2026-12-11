@@ -687,8 +687,6 @@ app.get("/api/suggest", async (req, res) => {
   // pages of 12 TCGplayer results: the list loads the next page as you scroll
   const page0 = Math.max(0, Math.min(40, Math.floor(+req.query.page || 0))), PER = 12;
   const wantP = R.print ? R.print.split(",") : null;
-  const key = [q.toLowerCase(), R.type, R.lang, R.set, R.rarity, R.print, R.stype, page0].join("|"), hit = sugCache.get(key);
-  if (hit && hit.exp > Date.now()) return res.json(hit.data);
   // the kind of sealed product is added to the search when it isn't in it already, so TCGplayer returns those first
   const sq = R.stype && !STYPE[R.stype][0].test(q) ? `${q} ${STYPE[R.stype][1]}` : R.set && !norm(q).includes(R.set) ? `${q} ${R.set}` : q;
   const fits = (c) => (R.type !== "cards" || !c.sealed) && (R.type !== "sealed" || c.sealed) && (!R.lang || (R.lang === "jp" ? c.jp : !c.jp)) &&
@@ -696,7 +694,10 @@ app.get("/api/suggest", async (req, res) => {
   const lines = R.lang === "en" ? ["pokemon"] : R.lang === "jp" ? ["pokemon-japan"] : undefined;
   // a wanted printing (Refine, or "1st"/"reverse holo" typed) can be missing from a whole page of results (1st Edition
   // cards are a few old ones among many newer), so up to 4 pages are read until one has a match
-  let page = page0 - 1, items = [], more = false;
+  const run = async (p0) => {
+  const key = [q.toLowerCase(), R.type, R.lang, R.set, R.rarity, R.print, R.stype, p0].join("|"), hit = sugCache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.data;
+  let page = p0 - 1, items = [], more = false;
   for (let tries = 0; tries < (wantP ? 4 : 1); tries++) {
   page++;
   let prods; const raw = {};
@@ -704,7 +705,7 @@ app.get("/api/suggest", async (req, res) => {
   // 085/202, so the name alone is searched several pages deep and the cards with that number come first
   const nm = /^(.*[a-z].*?)\s+#?([a-z]{0,4}\d{1,4}[a-z]?)(?:\s*\/\s*([a-z]{0,4}\d{1,4}))?$/i.exec(q);
   const numJob = nm && page === 0 && R.type !== "sealed" ? sugByNumber(nm[1].trim(), nm[2], nm[3], lines).catch(() => []) : Promise.resolve([]);
-  try { prods = (await tcgScan(sq, { sealed: R.type !== "cards", lines, from: page * PER, size: PER, raw })).filter(fits); } catch (e) { if (!nm) return res.status(502).json({ error: e.message }); prods = []; raw.n = 0; }
+  try { prods = (await tcgScan(sq, { sealed: R.type !== "cards", lines, from: page * PER, size: PER, raw })).filter(fits); } catch (e) { if (!nm) throw e; prods = []; raw.n = 0; }
   { const byNum = (await numJob).filter(fits); if (byNum.length) { const ids = new Set(byNum.map((c) => c.tcgId)); prods = [...byNum, ...prods.filter((c) => !ids.has(c.tcgId))]; } }
   more = raw.n >= PER;
   const ORDER = ["normal", "holofoil", "reverse holofoil", "1st edition", "1st edition holofoil", "unlimited", "unlimited holofoil"];
@@ -726,6 +727,16 @@ app.get("/api/suggest", async (req, res) => {
   }
   const data = { items, more, page };
   if (items.length || more) { sugCache.set(key, { exp: Date.now() + 6 * 3600e3, data }); if (sugCache.size > 3000) sugCache.delete(sugCache.keys().next().value); }
+  return data;
+  };
+  let data; try { data = await run(page0); } catch (e) { return res.status(502).json({ error: e.message }); }
+  // with a wanted printing ("1st", "reverse holo", Refine), TCGplayer having more results doesn't mean any of them is
+  // that printing: look at the next pages now, and only offer Show more when they hold another match (that page is then
+  // saved, so Show more opens it at once)
+  if (wantP && data.more && data.items.length && !data.checked) {
+    try { const nx = await run(data.page + 1); if (!nx.items.length) data.more = false; } catch {}
+    data.checked = true;
+  }
   res.json(data);
 });
 
