@@ -38,6 +38,11 @@ h1{margin:4px 0 6px;font-size:23px;letter-spacing:-.3px;color:var(--fg)}
 .fl{display:flex;gap:8px;padding:0 16px 12px;overflow-x:auto;scrollbar-width:none}.fl::-webkit-scrollbar{display:none}
 .chip{flex:none;height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--bd);background:var(--bg);font-size:13px;font-weight:600;cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
+.pft{display:flex;gap:6px;padding:0 16px 10px;overflow-x:auto;scrollbar-width:none}.pft::-webkit-scrollbar{display:none}
+.pft button{flex:none;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border:0;border-radius:10px;background:var(--soft);color:var(--fg);font-size:13px;font-weight:600;cursor:pointer}
+.pft button[aria-pressed="true"]{background:var(--navy);color:#fff}.pft small{font-weight:500;opacity:.7}
+.pfl{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--mut);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pfl svg{flex:none}
+.c4 .pfl{font-size:9px;margin-top:1px}.c4 .pfl svg{width:9px;height:9px}
 select.chip{appearance:none;-webkit-appearance:none;padding-right:28px;background:var(--bg) no-repeat right 10px center/10px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23707070' stroke-width='1.6' fill='none'/%3E%3C/svg%3E")}
 select.chip.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--soft)}
@@ -133,7 +138,7 @@ let selMode = false; // Select: taps pick cards instead of opening them
 let D = null, cards = [], shown = PAGE;
 // the layout each person picked last time (grid, 4 across or list), for every collection they open
 let view = ls.get("pp_cview", "grid"); if (!["grid", "c4", "list"].includes(view)) view = "grid";
-const F = { q: "", kind: "all", set: "", cond: "", sort: "high" };
+const F = { q: "", kind: "all", set: "", cond: "", sort: "high", pf: null }; // pf: null = all portfolios
 // picked cards, remembered for this collection on this phone: id -> how many
 let SEL = ls.get("pp_csel_" + code, {}) || {};
 const saveSel = () => ls.set("pp_csel_" + code, SEL);
@@ -144,6 +149,7 @@ const IC = {
   ck: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
   grid: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg>`,
   c4: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${[3, 8, 13, 18].map((y) => [3, 8, 13, 18].map((x) => `<rect x="${x}" y="${y}" width="3.6" height="3.6" rx=".7"/>`).join("")).join("")}</svg>`,
+  fd: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>`,
   list: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4.5" width="4" height="4" rx=".5"/><path d="M10 6.5h11"/><rect x="3" y="10" width="4" height="4" rx=".5"/><path d="M10 12h11"/><rect x="3" y="15.5" width="4" height="4" rx=".5"/><path d="M10 17.5h11"/></svg>`,
 };
 function contactHTML(c, label) {
@@ -154,15 +160,18 @@ function contactHTML(c, label) {
   if (c.other) out.push(`<span>${esc(c.other)}</span>`);
   return out.length ? `${label ? `<div style="font-size:13px;font-weight:700;margin-top:10px">${label}</div>` : ""}<div class="ct">${out.join("")}</div>` : "";
 }
-// [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind, picture, language]
-const card = (a) => ({ id: a[0], name: a[1], set: a[2], num: a[3], cond: a[4], var: a[5], qty: a[6], px: a[7], tcg: a[8], k: a[9], l: a[11] || "", img: a[8] ? `https://tcgplayer-cdn.tcgplayer.com/product/${a[8]}_200w.jpg` : a[10] });
+// [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind, picture, language, portfolio]
+const card = (a) => ({ pf: a.length > 12 ? a[12] || "Unsorted" : null, id: a[0], name: a[1], set: a[2], num: a[3], cond: a[4], var: a[5], qty: a[6], px: a[7], tcg: a[8], k: a[9], l: a[11] || "", img: a[8] ? `https://tcgplayer-cdn.tcgplayer.com/product/${a[8]}_200w.jpg` : a[10] });
+// the portfolios in this share (only when the vendor shows names and there is more than one)
+const pfList = () => { const a = [...new Set(cards.map((c) => c.pf).filter((p) => p != null))].sort((x, y) => (x === "Unsorted") - (y === "Unsorted") || x.localeCompare(y)); return a.length > 1 ? a : []; };
+const pfTag = (c) => (c.pf != null && pfList().length ? `<div class="pfl">${IC.fd}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.pf)}</span></div>` : "");
 const who = () => (D && D.name ? D.name : "the vendor");
 const pic = (c) => `<div class="im">${c.img ? `<img src="${esc(c.img)}" alt="" loading="lazy" onerror="this.remove()">` : ""}`;
 
 function list() {
   const q = F.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const a = cards.filter((c) => (F.kind === "all" || c.k === F.kind) && (!F.set || c.set === F.set) && (!F.cond || c.cond === F.cond)
-    && q.every((w) => (c.name + " " + c.set + " " + c.num + " " + c.cond + " " + c.var).toLowerCase().includes(w)));
+  const a = cards.filter((c) => (F.pf == null || c.pf === F.pf) && (F.kind === "all" || c.k === F.kind) && (!F.set || c.set === F.set) && (!F.cond || c.cond === F.cond)
+    && q.every((w) => (c.name + " " + c.set + " " + c.num + " " + c.cond + " " + c.var + " " + (c.pf || "")).toLowerCase().includes(w)));
   const S = { high: (x, y) => y.px - x.px, low: (x, y) => x.px - y.px, name: (x, y) => x.name.localeCompare(y.name), set: (x, y) => x.set.localeCompare(y.set) || String(x.num).localeCompare(String(y.num), undefined, { numeric: true }) };
   return a.sort(S[F.sort] || S.high);
 }
@@ -170,10 +179,10 @@ function cardHTML(c) {
   const on = !!SEL[c.id], g = c.k === "g", meta = [c.set, c.num ? "#" + c.num : "", c.var].filter(Boolean).join(" · ");
   const lbl = `${esc(c.name)}, ${esc(c.cond)}, ${c.px > 0 ? money(c.px) : "no price"}`;
   if (view === "list") return `<button type="button" class="rw" data-id="${esc(c.id)}" aria-pressed="${on}" aria-label="${lbl}">${pic(c)}</div>
-    <div class="tx"><div class="nm">${esc(c.name)}</div><div class="ss">${esc(meta)}</div><div class="tg"><span class="bd${g ? " g" : ""}">${esc(c.cond)}</span>${c.qty > 1 ? `<span>${c.qty} available</span>` : ""}</div></div>
+    <div class="tx"><div class="nm">${esc(c.name)}</div><div class="ss">${esc(meta)}</div>${pfTag(c)}<div class="tg"><span class="bd${g ? " g" : ""}">${esc(c.cond)}</span>${c.qty > 1 ? `<span>${c.qty} available</span>` : ""}</div></div>
     <div class="rt"><div class="px">${c.px > 0 ? money(c.px) : "—"}</div></div><span class="rk">${on ? IC.ck : ""}</span></button>`;
   return `<button type="button" class="cd" data-id="${esc(c.id)}" aria-pressed="${on}" aria-label="${lbl}">${pic(c)}<span class="ck">${on ? IC.ck : ""}</span>${c.qty > 1 ? `<span class="qb">×${c.qty}</span>` : ""}</div>
-    <div class="nm">${esc(c.name)}</div><div class="ss">${esc(meta)}</div>
+    <div class="nm">${esc(c.name)}</div><div class="ss">${esc(meta)}</div>${pfTag(c)}
     <div class="pr"><span class="bd${g ? " g" : ""}">${esc(c.cond)}</span><span class="px">${c.px > 0 ? (view === "c4" && c.px >= 1000 ? "$" + Math.round(c.px).toLocaleString() : money(c.px)) : "—"}</span></div></button>`;
 }
 function drawList() {
@@ -201,12 +210,15 @@ function foot() {
 function draw() {
   const kinds = ["r", "g", "s"].filter((k) => cards.some((c) => c.k === k)), sets = [...new Set(cards.map((c) => c.set).filter(Boolean))].sort();
   const conds = [...new Set(cards.map((c) => c.cond).filter(Boolean))].sort(), total = cards.reduce((a, c) => a + c.px * c.qty, 0), n = cards.reduce((a, c) => a + c.qty, 0);
-  const KN = { all: "All", r: "Raw", g: "Graded", s: "Sealed" };
+  const KN = { all: "All", r: "Raw", g: "Graded", s: "Sealed" }, pfs = pfList();
+  if (F.pf != null && !pfs.includes(F.pf)) F.pf = null;
+  const pfN = (p) => cards.filter((c) => p == null || c.pf === p).reduce((a, c) => a + c.qty, 0);
   document.title = (D.name ? D.name + "'s collection" : "Collection") + " · Price Plot";
   app.innerHTML = `<div class="hero"><div class="lbl">${D.name ? "Vendor collection" : "Shared collection"}</div><h1>${esc(D.name || "Card collection")}</h1>
     <div class="st"><span><b>${n.toLocaleString()}</b> ${kinds.includes("s") ? "item" : "card"}${n === 1 ? "" : "s"}</span>${D.total && total > 0 ? `<span><b>${money(total)}</b> market value</span>` : ""}<span><span class="lvd"></span>Prices updated ${when(D.upAt)}</span></div>
     ${contactHTML(D.contact)}</div>
     <div class="sb"><label><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--mut)" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="fq" type="search" placeholder="Search this collection" aria-label="Search this collection" value="${esc(F.q)}" autocomplete="off"></label></div>
+    ${pfs.length ? `<div class="pft" role="tablist" aria-label="Portfolios">${[null, ...pfs].map((p) => `<button type="button" role="tab" data-pf="${p == null ? "" : esc(p)}" aria-pressed="${F.pf === p}">${p == null ? "All portfolios" : IC.fd + esc(p)} <small>${pfN(p).toLocaleString()}</small></button>`).join("")}</div>` : ""}
     <div class="fl">${kinds.length > 1 ? ["all", ...kinds].map((k) => `<button type="button" class="chip" data-kind="${k}" aria-pressed="${F.kind === k}">${KN[k]}</button>`).join("") : ""}
       ${sets.length > 1 ? `<select class="chip${F.set ? " on" : ""}" id="fset" aria-label="Set"><option value="">All sets</option>${sets.map((s) => `<option ${s === F.set ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>` : ""}
       ${conds.length > 1 ? `<select class="chip${F.cond ? " on" : ""}" id="fcond" aria-label="Condition"><option value="">Any condition</option>${conds.map((s) => `<option ${s === F.cond ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>` : ""}</div>
@@ -269,7 +281,7 @@ function detail(c) {
     }
     ov.innerHTML = `<div class="sh dt" role="dialog" aria-modal="true" aria-labelledby="dtn"><div class="shh"><span></span><button type="button" class="lnk" data-x="1">Close</button></div>
       <div class="big">${big ? `<img src="${esc(big)}" alt="" onerror="this.remove()">` : ""}</div>
-      <h3 id="dtn">${esc(c.name)}</h3><div class="mu" style="font-size:13px">${esc(meta)}</div>
+      <h3 id="dtn">${esc(c.name)}</h3><div class="mu" style="font-size:13px">${esc(meta)}</div>${pfTag(c)}
       <div class="kv"><div><span>Condition</span><b>${esc(c.cond)}</b></div><div><span>${c.k === "g" ? "Price" : "Market price"}</span><b>${c.px > 0 ? money(c.px) : "—"}</b></div>
         <div><span>Available</span><b>${c.qty}</b></div><div><span>Type</span><b>${{ r: "Raw card", g: "Graded card", s: "Sealed" }[c.k]}</b></div></div>
       ${c.tcg && c.k !== "g" && c.l !== "other" ? `<h4>TCGplayer sales · ${esc(S && S.want ? S.want : CONDN[String(c.cond).replace(/[+−-]$/, "")] || c.cond)}</h4>${sl}` : ""}
@@ -368,6 +380,7 @@ app.addEventListener("click", (e) => {
     c.outerHTML = cardHTML(x); foot(); return; }
   if (e.target.id === "slb") { selMode = !selMode; drawList(); foot(); return; }
   const k = e.target.closest("[data-kind]"); if (k) { F.kind = k.dataset.kind; shown = PAGE; document.querySelectorAll("[data-kind]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.kind === F.kind))); return drawList(); }
+  const pt = e.target.closest("[data-pf]"); if (pt) { F.pf = pt.dataset.pf || null; shown = PAGE; document.querySelectorAll("[data-pf]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.pf || null) === F.pf))); return drawList(); }
   const v = e.target.closest("[data-v]"); if (v) { view = v.dataset.v; ls.set("pp_cview", view); return drawList(); }
   if (e.target.id === "more") { shown += PAGE; drawList(); }
 });

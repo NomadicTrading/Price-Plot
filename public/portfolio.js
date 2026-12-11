@@ -934,7 +934,7 @@ function clItems(scope) {
 }
 function clPayload(scope) {
   return clItems(scope).map((x) => ({ id: x.id, name: x.name, set: x.set || "", num: x.num || "", cond: isSealed(x) ? "Sealed" : condLabel(x), var: x.var && x.var !== "Normal" ? x.var : "", qty: x.qty,
-    px: x.mkt == null && !(x.ovr > 0) ? 0 : Math.round(unit(x) * 100) / 100, ...(x.tcgId ? { tcg: String(x.tcgId) } : {}), k: isSealed(x) ? "s" : isGraded(x) ? "g" : "r", img: x.img || "", l: langOf(x) === "en" ? "" : langOf(x) }));
+    px: x.mkt == null && !(x.ovr > 0) ? 0 : Math.round(unit(x) * 100) / 100, ...(x.tcgId ? { tcg: String(x.tcgId) } : {}), k: isSealed(x) ? "s" : isGraded(x) ? "g" : "r", img: x.img || "", l: langOf(x) === "en" ? "" : langOf(x), pf: x.pf || "" }));
 }
 const clHash = (a) => { let h = 0; const s = JSON.stringify(a); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
 async function clApi(method, body, path = "") {
@@ -997,7 +997,7 @@ function clReqHTML(r, hi) {
   return `<div class="sh-co${r.at > hi && !r.done ? " new" : ""}"${r.done ? ' style="opacity:.6"' : ""}><div class="sh-coh"><b>${esc(r.name || "Someone")} wants to ${r.kind === "buy" ? "buy" : "trade for"} ${n} card${n === 1 ? "" : "s"}</b><span class="mu">${clWhen(r.at)}</span></div>
     ${r.contact ? `<div class="mu" style="font-size:12.5px">Reach them: <b style="color:var(--fg)">${esc(r.contact)}</b></div>` : ""}
     ${r.note ? `<div class="sh-q">“${esc(r.note)}”</div>` : ""}
-    <div style="margin-top:6px;font-size:13px">${r.cards.map((c) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.q > 1 ? c.q + " × " : ""}${esc(c.name)} <span class="mu">${esc([c.set, c.num, c.cond].filter(Boolean).join(" · "))}</span></span><b>${c.px > 0 ? money(c.px * c.q) : "—"}</b></div>`).join("")}
+    <div style="margin-top:6px;font-size:13px">${r.cards.map((c) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${c.q > 1 ? c.q + " × " : ""}${esc(c.name)} <span class="mu">${esc([c.set, c.num, c.cond, c.pf].filter(Boolean).join(" · "))}</span></span><b>${c.px > 0 ? money(c.px * c.q) : "—"}</b></div>`).join("")}
     <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>Total</span><b>${money(v)}</b></div></div>
     <button type="button" class="ppm-x primary" data-clload="${r.id}" style="width:100%;margin-top:10px">Load into trade analyzer</button>
     <div style="display:flex;gap:8px;margin-top:8px">${r.done ? "" : `<button type="button" class="ppm-x" data-cldone="${r.id}" style="flex:1">Mark done</button>`}<button type="button" class="ppm-x plain" data-cldrop="${r.id}" style="flex:1">Remove</button></div></div>`;
@@ -1006,7 +1006,7 @@ function clReqHTML(r, hi) {
 function clPanel(tab) {
   const old = $("ppcoll"); if (old) old.remove();
   const ov = document.createElement("div"); ov.className = "ppm-ov"; ov.id = "ppcoll";
-  let busy = false, draft = { scope: "all", total: true, days: 30, name: shName };
+  let busy = false, draft = { scope: "all", total: true, pfs: true, days: 30, name: shName };
   tab = tab || "link";
   const close = () => { removeEventListener("keydown", key); ov.remove(); clBtnSync(); }, key = (e) => { if (e.key === "Escape") close(); };
   const opt = (sel, k, v, label) => `<button type="button" class="sh-chip" data-cld="${k}" data-v="${v}" aria-pressed="${sel === v}">${label}</button>`;
@@ -1017,7 +1017,7 @@ function clPanel(tab) {
       ov.innerHTML = `<div class="ppm sh" role="dialog" aria-modal="true" aria-label="Share your collection">
         <div class="sh-hd"><h3>Share your collection</h3><button type="button" class="pill" data-clx="1">Cancel</button></div>
         <p class="mu" style="font-size:13px;margin:8px 0 4px">Customers get a link (or scan a QR code) to flip through your cards, pick the ones they want and send you a trade request. They see names, conditions and prices only, never what you paid or your notes. The page updates as your portfolio changes.</p>
-        <div class="sh-set">${scopeSel(draft.scope)}${sw('data-cltotal="1"', draft.total, "Show total value")}
+        <div class="sh-set">${scopeSel(draft.scope)}${sw('data-cltotal="1"', draft.total, "Show total value")}${sw('data-clpfs="1"', draft.pfs, "Show portfolio names", "Customers can switch between your portfolios and see which one each card is in")}
           <label class="sh-opt"><span>Show as</span><input data-clname="1" value="${esc(draft.name)}" placeholder="Your name or shop" maxlength="40" autocomplete="off"></label>
           <div class="sh-opt sh-optw"><span>Link works for</span><span class="sh-chips">${opt(draft.days, "days", 7, "7 days")}${opt(draft.days, "days", 30, "30 days")}${opt(draft.days, "days", 90, "90 days")}</span></div></div>
         <button type="button" class="ppm-x primary" data-clmake="1" style="width:100%;margin-top:14px" ${busy ? "disabled" : ""}>${busy ? "Making link…" : "Make link"}</button></div>`;
@@ -1039,7 +1039,7 @@ function clPanel(tab) {
       <div class="sh-acts">${navigator.share ? `<button type="button" class="pill" data-clsend="1">Send…</button>` : ""}<a class="pill" href="${url}?me=1" target="_blank" rel="noopener">Preview their page</a></div>
       <div class="sh-qr" aria-label="QR code for the link">${typeof qrSVG === "function" ? qrSVG(url, 200) : ""}</div>
       <p class="mu" style="font-size:12.5px;text-align:center;margin:0 0 6px">Have them scan this with their phone camera</p>
-      <div class="sh-set">${scopeSel(o.scope || "all")}${sw('data-cltotal="1"', o.total !== false, "Show total value")}
+      <div class="sh-set">${scopeSel(o.scope || "all")}${sw('data-cltotal="1"', o.total !== false, "Show total value")}${sw('data-clpfs="1"', o.pfs !== false, "Show portfolio names", "Customers can switch between your portfolios and see which one each card is in")}
         <label class="sh-opt"><span>Show as</span><input data-clname="1" value="${esc(o.name || "")}" placeholder="Your name or shop" maxlength="40" autocomplete="off"></label>
         <div class="sh-opt sh-optw"><span>Link works for</span><span class="sh-chips">${opt(o.days, "days", 7, "7 days")}${opt(o.days, "days", 30, "30 days")}${opt(o.days, "days", 90, "90 days")}</span></div></div>
       <h4 class="sh-h4">Your contact info</h4>
@@ -1063,7 +1063,7 @@ function clPanel(tab) {
     busy = true; paint();
     try {
       shName = draft.name; try { localStorage.setItem("pp_share_name", shName); } catch {}
-      const r = await fetch("/api/coll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cards, opts: { name: draft.name, days: draft.days, total: draft.total, scope: draft.scope, contact: shContact }, ...(shPush ? { ownerSub: shPush } : {}) }) });
+      const r = await fetch("/api/coll", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cards, opts: { name: draft.name, days: draft.days, total: draft.total, pfs: draft.pfs, scope: draft.scope, contact: shContact }, ...(shPush ? { ownerSub: shPush } : {}) }) });
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Couldn't make the link. Try again.");
       CL = { code: j.code, key: j.key, exp: j.exp, last: j, hash: clHash(cards), seen: Date.now() }; clStore(); tab = "link";
     } catch (e) { toast(e.message); }
@@ -1090,6 +1090,7 @@ function clPanel(tab) {
   ov.addEventListener("change", (e) => {
     const t = e.target;
     if (t.dataset.clscope) { if (!CL) { draft.scope = t.value; paint(); } else { const cards = clPayload(t.value); if (!cards.length) { toast("There are no cards in that choice."); return paint(); } CL.hash = clHash(cards); save({ cards, opts: { ...CL.last.opts, scope: t.value } }); } }
+    else if (t.dataset.clpfs) { if (!CL) draft.pfs = t.checked; else save({ opts: { ...CL.last.opts, pfs: t.checked } }); }
     else if (t.dataset.cltotal) { if (!CL) draft.total = t.checked; else save({ opts: { ...CL.last.opts, total: t.checked } }); }
     else if (t.dataset.clname) { if (!CL) draft.name = t.value.trim(); else { shName = t.value.trim(); try { localStorage.setItem("pp_share_name", shName); } catch {} save({ opts: { ...CL.last.opts, name: shName } }); } }
     else if (t.dataset.clct && CL) { const c = { ...shContact }; ov.querySelectorAll("[data-clct]").forEach((i) => (c[i.dataset.clct] = i.value.trim())); shContact = c; try { localStorage.setItem(shContactKey, JSON.stringify(c)); } catch {} save({ opts: { ...CL.last.opts, contact: c } }); }

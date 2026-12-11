@@ -1770,7 +1770,7 @@ app.get("/t/:code", (req, res) => res.sendFile("t.html", { root: "public" }));
    one portfolio, raw only or graded only) under a 6-letter code. /c/CODE is a plain page where a customer flips through
    them (grid, 4-across or list), searches and filters, picks cards and sends you a trade request. No app, no account.
    The copy holds only what the customer sees: name, set, number, condition, printing, quantity and price. Never what
-   you paid, notes or portfolio names. Your app sends the cards again whenever your portfolio changes, so the page
+   you paid or notes. Portfolio names show (customers can switch portfolios) unless you turn that off. Your app sends the cards again whenever your portfolio changes, so the page
    follows your collection and its prices. Requests show in your Share collection panel, where Load into trade
    analyzer puts those cards on your side of a trade. Pause hides the cards but keeps the link; Stop sharing deletes
    the copy (your contact info stays, like an expired trade link). Only the phone that made the link holds its key. */
@@ -1780,19 +1780,19 @@ const collCode = (s) => (/^[a-z2-9]{6}$/.test(String(s || "")) ? String(s) : "")
 const collGet = async (code) => { if (kv.on) return kv.get("coll:" + code); const x = collMem.get(code); return x && x.exp > Date.now() ? x : null; };
 const collPut = async (x) => { const ttl = (x.exp - Date.now()) / 1000; if (ttl <= 0) return collDel(x.code); if (kv.on) await kv.set("coll:" + x.code, x, ttl); else collMem.set(x.code, x); };
 const collDel = async (code) => { if (kv.on) await kv.del("coll:" + code); else collMem.delete(code); };
-// one card, kept short so a big collection fits: [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind (r raw, g graded, s sealed), picture, language ("" English, jp, other)]
+// one card, kept short so a big collection fits: [id, name, set, number, condition, printing, qty, price, tcgplayer id, kind (r raw, g graded, s sealed), picture, language ("" English, jp, other), portfolio name]
 function collCards(a) {
   return (Array.isArray(a) ? a : []).slice(0, COLL_MAX).map((c) => {
     c = c && typeof c === "object" ? c : {};
     const tcg = /^\d{1,9}$/.test(String(c.tcg || "")) ? String(c.tcg) : "", img = !tcg && /^https:\/\/[^\s"'<>]{4,400}$/.test(String(c.img || "")) ? String(c.img) : "";
-    return [str(c.id, 24), str(c.name, 80), str(c.set, 60), str(c.num, 20), str(c.cond, 20), str(c.var, 30), Math.max(1, Math.min(9999, Math.round(+c.qty || 1))), numIn(c.px, 0, 1e7) || 0, tcg, ["r", "g", "s"].includes(c.k) ? c.k : "r", img, ["jp", "other"].includes(c.l) ? c.l : ""];
+    return [str(c.id, 24), str(c.name, 80), str(c.set, 60), str(c.num, 20), str(c.cond, 20), str(c.var, 30), Math.max(1, Math.min(9999, Math.round(+c.qty || 1))), numIn(c.px, 0, 1e7) || 0, tcg, ["r", "g", "s"].includes(c.k) ? c.k : "r", img, ["jp", "other"].includes(c.l) ? c.l : "", str(c.pf, 40)];
   }).filter((c) => c[0] && c[1]);
 }
 function collOpts(o, old = {}) {
   o = o && typeof o === "object" ? o : {};
   return { name: "name" in o ? str(o.name, 40) : old.name || "", days: COLL_DAYS.includes(+o.days) ? +o.days : old.days || 30,
     contact: "contact" in o ? shareContact(o.contact) : old.contact || shareContact({}), paused: "paused" in o ? !!o.paused : !!old.paused,
-    total: "total" in o ? !!o.total : old.total !== false, scope: "scope" in o ? str(o.scope, 60) : old.scope || "all" };
+    total: "total" in o ? !!o.total : old.total !== false, pfs: "pfs" in o ? !!o.pfs : old.pfs !== false, scope: "scope" in o ? str(o.scope, 60) : old.scope || "all" };
 }
 const collEv = (x, t) => { x.events.push({ t, at: Date.now() }); x.events = x.events.slice(-60); };
 const collOwner = (x) => ({ code: x.code, made: x.made, exp: x.exp, opts: x.opts, n: x.cards.reduce((a, c) => a + c[6], 0), upAt: x.upAt, events: x.events, reqs: x.reqs, push: (x.subs || []).length > 0, vapid: VAPID.pub });
@@ -1835,7 +1835,7 @@ app.get("/api/coll/:code/view", async (req, res) => {
   const code = collCode(req.params.code), x = code && (await collGet(code));
   if (!x) { const g = code && (await goneGet(code)); return res.status(404).json({ error: GONE_MSG, gone: true, name: g ? g.name : "", contact: g ? g.contact : {} }); }
   if (req.query.me !== "1" && !x.opts.paused) { const last = [...x.events].reverse().find((e) => e.t === "open"); if (!last || Date.now() - last.at > 15 * 60e3) { collEv(x, "open"); await collPut(x); } }
-  res.set("Cache-Control", "no-store").json({ code: x.code, exp: x.exp, name: x.opts.name, contact: x.opts.contact || {}, paused: !!x.opts.paused, total: x.opts.total !== false, upAt: x.upAt, cards: x.opts.paused ? [] : x.cards });
+  res.set("Cache-Control", "no-store").json({ code: x.code, exp: x.exp, name: x.opts.name, contact: x.opts.contact || {}, paused: !!x.opts.paused, total: x.opts.total !== false, upAt: x.upAt, cards: x.opts.paused ? [] : x.opts.pfs === false ? x.cards.map((c) => c.slice(0, 12)) : x.cards });
 });
 // a customer's trade request: the cards they picked (and how many), their name, how to reach them, a note
 app.post("/api/coll/:code/request", express.json({ limit: "64kb" }), async (req, res) => {
@@ -1851,7 +1851,7 @@ app.post("/api/coll/:code/request", express.json({ limit: "64kb" }), async (req,
   if (x.reqs.length >= COLL_REQ_MAX) return res.status(429).json({ error: "The vendor has a lot of requests waiting. Reach them another way." });
   const kind = ["trade", "buy"].includes(b.kind) ? b.kind : "trade";
   // the cards as they were when asked for, so a request still makes sense if the collection changes later
-  const cards = picks.map(([id, q]) => { const c = have.get(id); return { id, q, name: c[1], set: c[2], num: c[3], cond: c[4], px: c[7] }; });
+  const cards = picks.map(([id, q]) => { const c = have.get(id); return { id, q, name: c[1], set: c[2], num: c[3], cond: c[4], px: c[7], pf: c[12] || "" }; });
   const r = { id: crypto.randomBytes(4).toString("hex"), at: Date.now(), kind, name: str(b.name, 40), contact: str(b.contact, 120), note: str(b.note, 500), cards };
   x.reqs.push(r); collEv(x, "request"); await collPut(x);
   res.json({ ok: true, contact: x.opts.contact || {}, name: x.opts.name });
