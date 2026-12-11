@@ -1122,7 +1122,8 @@ const TPD=new Map();
 let tover=true,tship=true,tsold=true,tboll=true,tpts=[],tsel=null;
 const BBN=20,BBK=2; /* Bollinger bands: 20 daily market prices, 2 standard deviations */
 const tcN=c=>{if(tSeal)return"Sealed";c=String(c||"").toLowerCase();return c.startsWith("near mint")?"Near Mint":c.startsWith("lightly")?"Lightly Played":c.startsWith("moderately")?"Moderately Played":c.startsWith("heavily")?"Heavily Played":c.startsWith("damaged")?"Damaged":""};
-const tpPrintOk=x=>!x.print||!tprint||x.print.toLowerCase()===tprint.toLowerCase();
+/* sealed products have one printing on TCGplayer, and its sales and listings name it differently from the market price feed */
+const tpPrintOk=x=>tSeal||!x.print||!tprint||x.print.toLowerCase()===tprint.toLowerCase();
 const tpLangOk=x=>tSeal||!x.lang||/english/i.test(x.lang);
 /* sold cards (inside the chart's time range) and live listings, filtered to the chosen printing and conditions */
 /* [time, average, lower band, upper band] for each day that has BBN days of prices before it */
