@@ -527,8 +527,12 @@ async function tcgScan(q, opts = {}) {
     context: { cart: {}, shippingCountry: "US", userProfile: {} }, settings: { useFuzzySearch: true, didYouMean: {} }, sort: {},
   });
   if (opts.raw) opts.raw.n = (((j.results || [])[0] || {}).results || []).length;
-  const isSealed = (r) => /sealed/i.test(r.productTypeName || "") || (!r.customAttributes?.number && SEALED_RE.test(r.productName || ""));
-  return (((j.results || [])[0] || {}).results || []).filter((r) => r.productId && (opts.sealed || (!/sealed/i.test(r.productTypeName || "") && !/\b(code card|booster|box|bundle|tin|deck|pack|blister)\b/i.test(r.productName || "")))).map((r) => {
+  // a single card's name can hold sealed words: "Pikachu (Deck Exclusive)", "Charizard (Theme Deck Exclusive)" are cards,
+  // so that phrase is taken out before the name is checked, and a product TCGplayer files as Cards is always a card
+  const nameOf = (r) => String(r.productName || "").replace(/\b(?:theme\s+)?deck[\s-]+exclusives?\b/gi, " ");
+  const isCard = (r) => /^cards?$/i.test(String(r.productTypeName || "").trim());
+  const isSealed = (r) => !isCard(r) && (/sealed/i.test(r.productTypeName || "") || (!r.customAttributes?.number && SEALED_RE.test(nameOf(r))));
+  return (((j.results || [])[0] || {}).results || []).filter((r) => r.productId && (opts.sealed || isCard(r) || (!/sealed/i.test(r.productTypeName || "") && !/\b(code card|booster|box|bundle|tin|deck|pack|blister)\b/i.test(nameOf(r))))).map((r) => {
     const id = String(Math.round(Number(r.productId))), sealed = isSealed(r), raw = sealed ? "" : String(r.customAttributes?.number || (/\s-\s([\w/]+)$/.exec(r.productName || "") || [])[1] || "");
     const [num, tot] = raw.split("/");
     return { raw, sealed, market: Number(r.marketPrice) > 0 ? Number(r.marketPrice) : null, jp: /japan/i.test(r.productLineName || ""), id: "tcg-" + id, tcgId: id, name: String(r.productName || "").replace(/\s-\s[\w/]+$/, "").trim(), number: num || "", set: r.setName || "", printedTotal: tot ? +tot || tot : null, year: null,
