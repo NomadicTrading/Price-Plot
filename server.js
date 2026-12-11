@@ -527,8 +527,11 @@ async function tcgScan(q, opts = {}) {
     context: { cart: {}, shippingCountry: "US", userProfile: {} }, settings: { useFuzzySearch: true, didYouMean: {} }, sort: {},
   });
   if (opts.raw) opts.raw.n = (((j.results || [])[0] || {}).results || []).length;
-  const isSealed = (r) => /sealed/i.test(r.productTypeName || "") || (!r.customAttributes?.number && SEALED_RE.test(r.productName || ""));
-  return (((j.results || [])[0] || {}).results || []).filter((r) => r.productId && (opts.sealed || (!/sealed/i.test(r.productTypeName || "") && !/\b(code card|booster|box|bundle|tin|deck|pack|blister)\b/i.test(r.productName || "")))).map((r) => {
+  // a Deck Exclusive card (said in its name, like "Pikachu (Deck Exclusive)", its set, like TCGplayer's "Deck Exclusives",
+  // or its rarity) is a single card: the word "deck" in it doesn't make it a sealed deck
+  const deckX = (r) => /deck[\s-]*exclusive/i.test([r.productName, r.setName, r.rarity, r.customAttributes?.rarityDbName].join(" "));
+  const isSealed = (r) => !deckX(r) && (/sealed/i.test(r.productTypeName || "") || (!r.customAttributes?.number && SEALED_RE.test(r.productName || "")));
+  return (((j.results || [])[0] || {}).results || []).filter((r) => r.productId && (opts.sealed || deckX(r) || (!/sealed/i.test(r.productTypeName || "") && !/\b(code card|booster|box|bundle|tin|deck|pack|blister)\b/i.test(r.productName || "")))).map((r) => {
     const id = String(Math.round(Number(r.productId))), sealed = isSealed(r), raw = sealed ? "" : String(r.customAttributes?.number || (/\s-\s([\w/]+)$/.exec(r.productName || "") || [])[1] || "");
     const [num, tot] = raw.split("/");
     return { raw, sealed, market: Number(r.marketPrice) > 0 ? Number(r.marketPrice) : null, jp: /japan/i.test(r.productLineName || ""), id: "tcg-" + id, tcgId: id, name: String(r.productName || "").replace(/\s-\s[\w/]+$/, "").trim(), number: num || "", set: r.setName || "", printedTotal: tot ? +tot || tot : null, year: null,
@@ -705,8 +708,15 @@ app.get("/api/suggest", async (req, res) => {
   // 085/202, so the name alone is searched several pages deep and the cards with that number come first
   const nm = /^(.*[a-z].*?)\s+#?([a-z]{0,4}\d{1,4}[a-z]?)(?:\s*\/\s*([a-z]{0,4}\d{1,4}))?$/i.exec(q);
   const numJob = nm && page === 0 && R.type !== "sealed" ? sugByNumber(nm[1].trim(), nm[2], nm[3], lines).catch(() => []) : Promise.resolve([]);
+  // Deck Exclusive cards sell little, so a plain name search ranks them far down or leaves them out: the first page also
+  // searches the name with "deck exclusive" and adds the cards marked Deck Exclusive whose name has every word typed
+  const words = norm(nm ? nm[1] : q).split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !/^\d+$/.test(w));
+  const dxJob = !nm && page === 0 && R.type !== "sealed" && words.length && !/deck/i.test(q)
+    ? tcgScan(`${nm ? nm[1].trim() : q} deck exclusive`, { sealed: false, lines, size: 24 }).then((a) => a.filter((c) => fits(c) && /deck[\s-]*exclusive/i.test(c.name + " " + c.set + " " + c.rarity) && words.every((w) => norm(c.name).includes(w)))).catch(() => [])
+    : Promise.resolve([]);
   try { prods = (await tcgScan(sq, { sealed: R.type !== "cards", lines, from: page * PER, size: PER, raw })).filter(fits); } catch (e) { if (!nm) throw e; prods = []; raw.n = 0; }
   { const byNum = (await numJob).filter(fits); if (byNum.length) { const ids = new Set(byNum.map((c) => c.tcgId)); prods = [...byNum, ...prods.filter((c) => !ids.has(c.tcgId))]; } }
+  { const dx = await dxJob; if (dx.length) { const ids = new Set(prods.map((c) => c.tcgId)); const add = dx.filter((c) => !ids.has(c.tcgId)); prods = [...prods.slice(0, PER), ...add, ...prods.slice(PER)]; } }
   more = raw.n >= PER;
   const ORDER = ["normal", "holofoil", "reverse holofoil", "1st edition", "1st edition holofoil", "unlimited", "unlimited holofoil"];
   const rank = (p) => { const i = ORDER.indexOf(p.toLowerCase()); return i < 0 ? 99 : i; };
