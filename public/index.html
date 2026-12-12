@@ -1066,17 +1066,19 @@ ${tover&&tid?`<div class="lg"><span><i style="background:var(--mut)"></i>Sold</s
 /* Last sold: the latest TCGplayer sale for the selected conditions and printing, with the 5 before it in a dropdown
    and every sale in a window of its own */
 let tLsOpen=false;
-const tSoldList=d=>!d||d.loading||d.error?null:d.sold.map(x=>({...x,c2:tcN(x.cond),t:+new Date(x.date),tot:+(x.price+(x.ship>0?x.ship:0)).toFixed(2)})).filter(x=>tpPrintOk(x)&&tpLangOk(x)&&tconds.has(x.c2)&&!isNaN(x.t)).sort((a,b)=>b.t-a.t);
+/* sales in every language are listed; ones not in English have the language noted next to the condition */
+const tSoldList=d=>!d||d.loading||d.error?null:d.sold.map(x=>({...x,c2:tcN(x.cond),t:+new Date(x.date),tot:+(x.price+(x.ship>0?x.ship:0)).toFixed(2)})).filter(x=>tpPrintOk(x)&&tconds.has(x.c2)&&!isNaN(x.t)).sort((a,b)=>b.t-a.t);
+const tLang=l=>{l=String(l||"").trim();return!l||/^english$/i.test(l)?"":" ("+l+")"};
 const tDay=t=>new Date(t).toLocaleDateString(undefined,{month:"short",day:"numeric",...(Date.now()-t>300*864e5?{year:"numeric"}:{})});
 const tCode=n=>(TCOND.find(x=>x[0]===n)||[])[1]||"";
 const tShip=x=>x.ship==null?"":x.ship>0?"incl. "+pf(x.ship)+" ship":"free ship";
-const tSaleRow=(x,full)=>`<li><span style="white-space:nowrap">${tDay(x.t)}</span><span class="mu">${esc(tCode(x.c2))}${x.qty>1?" ×"+x.qty:""}</span><b>${pf(x.tot)}</b></li>`;
+const tSaleRow=(x,full)=>`<li><span style="white-space:nowrap">${tDay(x.t)}</span><span class="mu">${esc(tCode(x.c2)+tLang(x.lang))}${x.qty>1?" ×"+x.qty:""}</span><b>${pf(x.tot)}</b></li>`;
 function tcgLastSold(d){
  if(!d)return"";
  if(d.loading)return`<div class="tls mu">Last sold: loading…</div>`;
  if(d.error)return`<div class="tls mu">Last sold: unavailable right now</div>`;
  const L=tSoldList(d);if(!L.length)return`<div class="tls mu">No recent sales for ${tconds.size?"the selected condition"+(tconds.size>1?"s":""):"any condition"}</div>`;
- return`<details class="tls" id="tls"${tLsOpen?" open":""}><summary><span class="mu">Last sold</span> <b>${pf(L[0].tot)}</b><i class="sq-chev" aria-hidden="true"></i></summary>
+ return`<details class="tls" id="tls"${tLsOpen?" open":""}><summary><span class="mu">Last sold</span> <b>${pf((L.find(tpLangOk)||L[0]).tot)}</b><i class="sq-chev" aria-hidden="true"></i></summary>
   <div class="mu tls-n">${L.length} sale${L.length===1?"":"s"}, newest first · incl. shipping</div><ul class="sq-ls">${L.map(x=>tSaleRow(x)).join("")}</ul></details>`}
 /* Lowest listed: the cheapest live TCGplayer listing (price + shipping) for the selected conditions and printing,
    with every listing, cheapest first, in a dropdown; each row opens the card on TCGplayer at that condition */
@@ -1334,7 +1336,7 @@ function drawSealed(){
  const hasHist=hist.length>1,showCh=hasHist||(tover&&ok);
  $("tcg").innerHTML=`<div class="tc"><div style="flex:1;min-width:0"><b>${esc(s.name)}</b> <span class="mu">${esc(s.set||"")} · Sealed</span>
   <div class="tc-pr">${s.px==null&&s.nm==null?`<span class="mu">Looking up the price…</span>`:`<span class="tc-pv">${pf(s.px??s.nm)}</span><span class="mu tc-pl">market</span>`}</div>
-  ${ok?(sold.length?`<details class="tls"><summary><span class="mu">Last sold</span> <b>${money(tot(sold[0]))}</b><i class="sq-chev" aria-hidden="true"></i></summary><div class="mu tls-n">${sold.length} sale${sold.length===1?"":"s"}, newest first · incl. shipping</div><ul class="sq-ls">${sold.slice(0,50).map(x=>`<li><span>${esc(dt(x))}</span><span class="mu">${x.qty>1?"×"+x.qty:""}</span><b>${money(tot(x))}</b></li>`).join("")}</ul></details>`:`<div class="sm mu">No recent TCGplayer sales.</div>`)
+  ${ok?(sold.length?`<details class="tls"><summary><span class="mu">Last sold</span> <b>${money(tot(sold[0]))}</b><i class="sq-chev" aria-hidden="true"></i></summary><div class="mu tls-n">${sold.length} sale${sold.length===1?"":"s"}, newest first · incl. shipping</div><ul class="sq-ls">${sold.slice(0,50).map(x=>`<li><span>${esc(dt(x))}</span><span class="mu">${esc(tLang(x.lang).trim())}${x.qty>1?" ×"+x.qty:""}</span><b>${money(tot(x))}</b></li>`).join("")}</ul></details>`:`<div class="sm mu">No recent TCGplayer sales.</div>`)
    +(lst.length?`<div class="tls"><span class="mu">Lowest listed</span> <b>${money(tot(lst[0]))}</b></div>`:""):d&&d.error?`<div class="sm mu">TCGplayer sales unavailable right now.</div>`:`<div class="sm mu">Loading sales…</div>`}
  </div><div class="tc-r"><button type="button" class="tci-b" data-zoom="1" aria-label="Enlarge the picture"><img class="tci" id="tci" src="${esc(img)}" alt="${esc(s.name)}" data-alt="${esc(s.image||"")}"></button>
   <div class="tc-btns"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open TCGplayer</a><button class="btn o" type="button" data-addsealed="1">+ Add to portfolio</button><button class="btn o" type="button" data-addtr="1">⇄ Add to trade</button><button class="btn o" type="button" data-altcg="1">Set alert</button></div></div></div>
@@ -1419,6 +1421,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=199"></script>
+<script src="/portfolio.js?v=200"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>

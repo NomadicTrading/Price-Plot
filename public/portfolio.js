@@ -3178,6 +3178,8 @@ async function sqShadow(it, on) {
   it.shBusy = false; sqSave(); sqRow(it, true);
 }
 
+// " (Japanese)" after a sale's condition when it isn't an English sale; English (or no language given) adds nothing
+const langTag = (l) => { l = String(l || "").trim(); return !l || /^english$/i.test(l) ? "" : ` (${l})`; };
 // --- recent TCGplayer sales for a scanned card: a fold-out list, loaded only when opened ---
 const sqSalesData = new Map(), sqSalesJob = new Map(); // TCGplayer product id -> { sold, at } or { error }
 async function sqSalesLoad(it) {
@@ -3205,13 +3207,13 @@ function sqSalesHTML(it, c) {
   else if (d) {
     // the card's own condition and printing, in English unless it's a Japanese card
     const want = it.cond || "Near Mint", pr = String(it.print || "").toLowerCase(), jp = sqJp(it, c);
-    const langOk = (x) => !x.lang || (jp ? /japan/i.test(x.lang) : /english/i.test(x.lang));
-    const sorted = d.sold.filter(langOk).slice().sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+    // sales in every language are listed; anything not in English has its language noted after the condition
+    const sorted = d.sold.slice().sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
     const samePr = sorted.filter((x) => !pr || String(x.print || "").toLowerCase() === pr);
     // only the card's selected condition
     const list = samePr.filter((x) => tcCond(x.cond) === want).slice(0, 10), note = "";
     const day = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(Date.now() - Date.parse(t) > 300 * 864e5 ? { year: "numeric" } : {}) });
-    body = list.length ? `${note ? `<div class="mu sq-lsn">${esc(note)}</div>` : ""}<ul class="sq-ls">${list.map((x) => `<li><span>${day(x.date)}</span><span class="mu">${esc(COND_CODE[tcCond(x.cond)] || tcCond(x.cond) || "")}${x.qty > 1 ? " ×" + x.qty : ""}</span><b>${money(x.price)}</b></li>`).join("")}</ul>`
+    body = list.length ? `${note ? `<div class="mu sq-lsn">${esc(note)}</div>` : ""}<ul class="sq-ls">${list.map((x) => `<li><span>${day(x.date)}</span><span class="mu">${esc(COND_CODE[tcCond(x.cond)] || tcCond(x.cond) || "")}${esc(langTag(x.lang))}${x.qty > 1 ? " ×" + x.qty : ""}</span><b>${money(x.price)}</b></li>`).join("")}</ul>`
       : `<div class="mu">No recent ${esc(COND_CODE[want] || want)} sales on TCGplayer for this printing.</div>`;
   }
   return `<details class="sq-lsd" data-qls="${it.id}"${it.lsOpen ? " open" : ""}><summary>Last sold<i class="sq-chev" aria-hidden="true"></i></summary>${it.lsOpen ? body : ""}</details>`;
@@ -3418,7 +3420,7 @@ function sqRowHTML(it) {
     <label class="sq-ck"><input type="checkbox" data-qk="${it.id}" ${it.sel ? "checked" : ""} ${c && !(sqOwnMode() && it.notMine) ? "" : "disabled"} aria-label="Select this card"></label>
     <button type="button" class="sq-pics" data-qo="${it.id}" aria-label="Fix or change the match">${it.thumb ? `<img src="${it.thumb}" alt="">` : `<span class="sq-ph"></span>`}${c ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : busy ? `<span class="sq-spin" aria-hidden="true"></span>` : ""}</button>
     <div class="sq-t">
-      ${c ? `<b>${esc(c.name)}</b><div class="mu">${esc(c.set || "")} · ${esc(sqNum(c))}${a && a.language && a.language !== "English" ? " · " + esc(a.language) : ""}</div>` : `<b>${busy ? "Scanning…" : "No match yet"}</b>`}
+      ${c ? `<b class="ptn" data-ptn="sq:${it.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(c.name)}</b><div class="mu">${esc(c.set || "")} · ${esc(sqNum(c))}${a && a.language && a.language !== "English" ? " · " + esc(a.language) : ""}</div>` : `<b>${busy ? "Scanning…" : "No match yet"}</b>`}
       ${status ? `<div class="sq-st${it.st === "error" || it.err || it.unsure ? " warn" : ""}">${esc(status)}</div>` : ""}
       ${c && it.grade ? `<div class="mu sq-g">Graded: ${esc(it.grade)}</div>` : ""}
       ${sqPriceHTML(it, c)}
@@ -3698,10 +3700,15 @@ function exportCSV() {
 }
 // Tapping a card's name anywhere (portfolio list, card page, edit forms, trade, trade summary) opens the TCGplayer
 // tab on that card: its exact TCGplayer product, condition and printing when known. Graded cards open on Near Mint.
-function ptnFind(id) { return P.items.find((y) => y.id === id) || (preview && preview.id === id ? preview : null) || TRD.give.find((c) => c.id === id) || TRD.get.find((c) => c.id === id) || (/^h:/.test(id) ? TH.flatMap((r) => [...r.give, ...r.get]).find((c) => "h:" + c.id === id) : null) || null; }
+function ptnFind(id) {
+  // a scanned card that isn't in a trade or the portfolio yet: its matched TCGplayer product, printing and condition
+  if (/^sq:/.test(id)) { const it = sqItem(id.slice(3)); return it && it.pick >= 0 && it.cards[it.pick] ? sqToItem(it, "") : null; }
+  return P.items.find((y) => y.id === id) || (preview && preview.id === id ? preview : null) || TRD.give.find((c) => c.id === id) || TRD.get.find((c) => c.id === id) || (/^h:/.test(id) ? TH.flatMap((r) => [...r.give, ...r.get]).find((c) => "h:" + c.id === id) : null) || null; }
 async function openTcgFor(id) {
   const x = ptnFind(id); if (!x) return;
   if (ED) { await edClose(); if (ED) return; }
+  // from the scan list: close it (the scanned cards stay in the list; Scan opens it again where you left off)
+  if (/^sq:/.test(id)) { sqListMark(); const so = $("ppscan"); if (so) so.remove(); sqView = null; syncScrollLock(); }
   document.querySelectorAll(".ts-ov").forEach((o) => o.remove());
   if (detail) closeDetail(false, true);
   if (editing) { editing = null; render(); }
