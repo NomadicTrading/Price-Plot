@@ -2229,7 +2229,7 @@ function render() {
    ${view !== "watch" ? `<div class="pst"><span><b>${(V.n - V.sealed - V.graded).toLocaleString()}</b> raw card${V.n - V.sealed - V.graded === 1 ? "" : "s"}</span><span><b>${V.graded}</b> graded</span><span><b>${V.sealed}</b> sealed</span><span><b>${pfs.length}</b> portfolio${pfs.length === 1 ? "" : "s"}</span>${P.asOf ? `<span>Prices as of <b>${esc(P.asOf)}</b></span>` : ""}</div>` : ""}</div>
 ${P.items.length ? `
   <div class="tk" id="pfv">${[["all", "All"], ...pfs.map((p) => [p, p]), ...(w ? [["watch", "Watchlist (" + w + ")"]] : [])].map(([k, l]) => `<button class="pill" type="button" data-pv="${esc(k)}" aria-pressed="${k === view}">${esc(l)}${k !== "all" && k !== "watch" ? ` <span class="mu">${money(totals(o.filter((x) => (x.pf || "Unsorted") === k)).value)}</span>` : ""}</button>`).join("")}</div>
-` : ""}  <div class="bar"><span class="imp"><button class="pill on" type="button" data-pa="imp" aria-haspopup="true" aria-expanded="${impOpen}">Import portfolio ▾</button>
+` : ""}  <div class="bar pf-act"><span class="imp"><button class="pill on" type="button" data-pa="imp" aria-haspopup="true" aria-expanded="${impOpen}">Import portfolio ▾</button>
    <div class="imp-m" id="impm"${impOpen ? "" : " hidden"}><div class="imp-h">Import from</div>
     <label class="imp-i" for="pff">Collectr file <span>.xlsx or .csv export</span></label>
     <button class="imp-i" type="button" data-pa="clink">Collectr link <span>a shared portfolio link</span></button>
@@ -2237,7 +2237,7 @@ ${P.items.length ? `
     ${canUndo() ? `<button class="imp-i" type="button" data-pa="undo">Undo last import</button>` : ""}
     ${P.items.length ? `<div class="imp-sep"></div><button class="imp-i" type="button" data-pa="export">Export as CSV</button><button class="imp-i imp-dn" type="button" data-pa="clear">Clear all</button>` : ""}</div></span>
    <input id="pff" type="file" accept=".csv,.xlsx,.xls,text/csv" hidden><input id="pff2" type="file" accept=".csv,text/csv" hidden>
-   ${P.items.length ? `<button class="pill" style="margin-left:auto" type="button" data-pa="coll">${clBtnHTML()}</button>` : ""}<button class="pill" style="${P.items.length ? "" : "margin-left:auto"}" type="button" data-pa="trade">⇄ Trade${TRD.give.length + TRD.get.length ? ` (${TRD.give.length + TRD.get.length})` : ""}</button></div>
+   ${P.items.length ? `<button class="pill" style="margin-left:auto" type="button" data-pa="coll">${clBtnHTML()}</button>` : ""}<button class="pill" style="${P.items.length ? "" : "margin-left:auto"}" type="button" data-pa="trade">⇄ Trade${TRD.give.length + TRD.get.length ? ` <span class="tr-n">${Math.min(TRD.give.length + TRD.get.length, 99)}${TRD.give.length + TRD.get.length > 99 ? "+" : ""}</span>` : ""}</button></div>
   ${cimpPanel()}<div class="sm" id="pfs">${pfText()}</div>${pfBarHTML()}<div id="pfi" class="pbx" hidden></div>
   ${editing === "new" ? `<div class="pbx">${form({ qty: 1 })}</div>` : ""}
   ${P.items.length ? `
