@@ -405,11 +405,11 @@ function renderTrade(box) {
   ${trTopHTML()}${shBanner()}${TRD.savedId && !TRD.editOf ? `<div class="sv-on" id="sv-on" role="note">${svBanner()}</div>` : ""}${TRD.editOf ? (() => { const r = TH.find((x) => x.id === TRD.editOf); return `<div class="th-warn ed" role="note">Editing the trade from ${r ? thDate(r.at) : "your history"}. Change it, then Save changes, or Cancel edit to put it back as it was.</div>`; })() : ""}
   <div class="tr-bal" id="tr-bal">${trBalHTML()}</div>
   <div class="tr-sec tr-pctsec">
-    <div class="tr-cash"><label style="grid-column:${trMode() === "buy" ? "1/-1" : "span 2"}"><span id="tr-cdl">Cash ${trCashDir()} pay $</span><input id="tr-c1" data-dir="${trCashDir()}" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(trCashDir() === "you" ? TRD.cashOut : TRD.cashIn)}" placeholder="0"></label>${trMode() === "buy" ? "" : `<label>Cash offer %<input id="tr-cpct" type="number" min="0" step="any" inputmode="decimal" value="${TRD.cashPct}"></label>`}
+    <div class="tr-cash"><label style="grid-column:${trMode() === "trade" ? "span 2" : "1/-1"}"><span id="tr-cdl">Cash ${trCashDir()} pay $</span><input id="tr-c1" data-dir="${trCashDir()}" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(trCashDir() === "you" ? TRD.cashOut : TRD.cashIn)}" placeholder="0"></label>${trMode() === "trade" ? `<label>Cash offer %<input id="tr-cpct" type="number" min="0" step="any" inputmode="decimal" value="${TRD.cashPct}"></label>` : ""}
       <div class="tr-auto" id="tr-cnote">${trCashNote()}</div></div>
-    <div class="tr-h"><b>${trMode() === "buy" ? "Cash offer %" : "Their trade %"}</b><label class="sq-pn"><input id="tr-pct" type="number" min="0" step="any" inputmode="decimal" value="${trPct2(trAP())}" aria-label="${trMode() === "buy" ? "Cash offer percent" : "Trade percent"} for their cards">%</label></div>
+    ${trMode() === "sell" ? `<div class="mu" style="font-size:12.5px;margin-top:6px">A buyer's cash always counts at 100% of market value. Your trade % and cash % don't apply.</div></div>` : `<div class="tr-h"><b>${trMode() === "buy" ? "Cash offer %" : "Their trade %"}</b><label class="sq-pn"><input id="tr-pct" type="number" min="0" step="any" inputmode="decimal" value="${trPct2(trAP())}" aria-label="${trMode() === "buy" ? "Cash offer percent" : "Trade percent"} for their cards">%</label></div>
     <input type="range" class="sq-rg" id="tr-rg" min="0" max="100" step="1" value="${Math.min(100, Math.round(trAP()))}" aria-label="${trMode() === "buy" ? "Cash offer percent" : "Trade percent"} for their cards">
-    <div class="sq-pp" id="tr-pr">${SQ_PRESETS.map((x) => `<button type="button" class="sq-pb" data-tpp="${x}" aria-pressed="${trAP() === x}">${x}%</button>`).join("")}</div></div>
+    <div class="sq-pp" id="tr-pr">${SQ_PRESETS.map((x) => `<button type="button" class="sq-pb" data-tpp="${x}" aria-pressed="${trAP() === x}">${x}%</button>`).join("")}</div></div>`}
   <div class="tr-cols">
   <div class="tr-sec tr-you"><div class="tr-h"><b>Your cards</b><span class="tr-hc"><span class="mu">${TRD.give.length} card${TRD.give.length === 1 ? "" : "s"}</span><b id="tr-tg">${money(trMath().give)}</b></span></div>
     <div class="tr-srch"><div class="tr-add"><input id="tr-find" type="search" placeholder="Your portfolio…" value="${esc(trFind)}" autocomplete="off"><button type="button" class="pill tr-cam" data-tx="scang" aria-label="Scan your card">📷</button></div>
@@ -569,7 +569,9 @@ function trSumHTML(past) {
         ${line("Market total", money(m.getMk), "tot")}${cin > 0 ? line("Cash needed to complete trade", money(cin), "cash") : ""}</div>
     </div>
     <div class="ts-bal">
-      ${mine ? line(`${m.mode === "buy" ? "Cash offer" : "Trade credit"} for their cards at ${trPct2(trAP())}%${perCard ? " (some cards set separately)" : ""}`, money(m.credit))
+      ${mine && m.mode === "sell" ? line("Cash they pay (100% of market)", money(cin))
+        + `<div class="ts-pos" style="color:var(${up ? "--up" : "--dn"})"><span>My position</span><b>${up ? "+" : "−"}${money(Math.abs(m.pos))}</b></div>`
+      : mine ? line(`${m.mode === "buy" ? "Cash offer" : "Trade credit"} for their cards at ${trPct2(trAP())}%${perCard ? " (some cards set separately)" : ""}`, money(m.credit))
         + (m.need != null ? line(`Their cards needed at ${trPct2(TRD.pct)}%`, money(m.need)) : "")
         + `<div class="ts-pos" style="color:var(${up ? "--up" : "--dn"})"><span>My position</span><b>${up ? "+" : "−"}${money(Math.abs(m.pos))}</b></div>` : ""}
     </div>
@@ -686,9 +688,9 @@ function shCounterHTML(x, k, ci) {
   const credit = t.get.reduce((a, c) => a + v(c) * pc(c) / 100, 0), pos = credit + k.cashIn - give - k.cashOut, up = pos >= -0.005;
   return `<div class="sh-co${ci >= (x.seen || 0) ? " new" : ""}"><div class="sh-coh"><b>Counter-offer from ${esc(shThemL(x))}</b><span class="mu">${shWhen(k.at)}</span></div>
     ${k.note ? `<div class="sh-q">“${esc(k.note)}”</div>` : ""}
-    <div class="sh-kv"><span>Trade %</span><b>${k.pct}%${was(k.pct, t.pct, (z) => z + "%")}</b><span>Cash %</span><b>${k.cashPct}%${was(k.cashPct, t.cashPct, (z) => z + "%")}</b>
+    <div class="sh-kv">${t.get.length ? `<span>Trade %</span><b>${k.pct}%${was(k.pct, t.pct, (z) => z + "%")}</b><span>Cash %</span><b>${k.cashPct}%${was(k.cashPct, t.cashPct, (z) => z + "%")}</b>` : ""}
     ${k.cashIn || t.cashIn ? `<span>Cash they add</span><b>${money(k.cashIn)}${was(k.cashIn, t.cashIn, money)}</b>` : ""}${k.cashOut || t.cashOut ? `<span>Cash you add</span><b>${money(k.cashOut)}${was(k.cashOut, t.cashOut, money)}</b>` : ""}
-    <span>Credit for their cards</span><b>${money(credit)}</b><span>Your position at their numbers</span><b style="color:var(${up ? "--up" : "--dn"})">${up ? "+" : "−"}${money(Math.abs(pos))}</b></div>
+    ${t.get.length ? `<span>Credit for their cards</span><b>${money(credit)}</b>` : ""}<span>Your position at their numbers</span><b style="color:var(${up ? "--up" : "--dn"})">${up ? "+" : "−"}${money(Math.abs(pos))}</b></div>
     ${per ? `<div class="mu" style="font-size:12px;margin-top:4px">Card by card: ${t.get.map((c) => `${esc(c.name)} ${trPct2(pc(c))}%`).join(" · ")}</div>` : ""}
     <button type="button" class="ppm-x primary" data-shload="${ci}" style="width:100%;margin-top:10px">Load into trade analyzer</button></div>`;
 }

@@ -155,6 +155,8 @@ const title = () => (D.name ? `${esc(D.name)}${/s$/i.test(D.name) ? "'" : "'s"} 
 // the other side is "the vendor" when they didn't give a name
 const who = () => (D.name ? esc(D.name) : "the vendor"), Who = () => (D.name ? esc(D.name) : "The vendor");
 // a cash buy (the trader gives no cards): your cards are valued at the cash %, like the app's cash-buy mode
+// a cash sale (you give no cards, you're buying the vendor's cards): your cash counts at 100% of market, no %s apply
+const sale = () => !D.trade.get.length && D.trade.give.length > 0;
 const buy = () => !D.trade.give.length, baseK = () => (buy() ? "cashPct" : "pct");
 const pctOf = (c) => (C.per && C.cardPct[c.id] != null ? C.cardPct[c.id] : C[baseK()]);
 function math() {
@@ -163,7 +165,7 @@ function math() {
   // the vendor's cash in a trade buys the rest of your cards at the cash %, not the trade %
   const r = !buy() && mine > 0 && credit > 0 && C.cashPct > 0 ? (credit / mine) / (C.cashPct / 100) : 1;
   const bal = credit + C.cashIn - out - C.cashOut * r;
-  return { out, mine, credit, bal, need: !buy() && C.pct > 0 ? Math.max(0, out + C.cashOut * r - C.cashIn) / (C.pct / 100) : null, cash: mine * C.cashPct / 100, trade: mine * C.pct / 100 };
+  return { out, mine, credit, bal, need: !buy() && !sale() && C.pct > 0 ? Math.max(0, out + C.cashOut * r - C.cashIn) / (C.pct / 100) : null, cash: mine * C.cashPct / 100, trade: mine * C.pct / 100 };
 }
 function fresh() {
   const t = D.trade, cardPct = {}, base = t.give.length ? t.pct : t.cashPct; t.get.forEach((c) => { if (c.pct != null && c.pct !== base) cardPct[c.id] = c.pct; });
@@ -200,9 +202,9 @@ function draw() {
     <div class="hero-b"><a class="pl" href="#chat" id="tochat">Message ${who()}<span class="dot" id="hdot" hidden></span></a></div></div>
   <div class="pad" style="padding-top:6px" id="cards"></div>
   <div class="ctl"><h3 style="margin:4px 0 2px">Try your own numbers</h3><p class="mu" style="margin:0 0 4px;font-size:12.5px">Only changes this page.${A.send ? " Send them to " + who() + " when you're happy." : ""}</p>
-    ${buy() ? slider("cashPct", "Cash % on your cards", A.cash, 20, 100) : slider("pct", "Trade % on your cards", A.pct, 40, 100)}
+    ${sale() ? `<p class="mu" style="margin:4px 0;font-size:12.5px">Your cash counts at 100% of market value for ${who()}'s cards.</p>` : `${buy() ? slider("cashPct", "Cash % on your cards", A.cash, 20, 100) : slider("pct", "Trade % on your cards", A.pct, 40, 100)}
     ${(buy() ? A.cash : A.pct) && t.get.length > 1 ? `<label class="chk"><input type="checkbox" id="per" ${C.per ? "checked" : ""}> Set % card by card</label><div id="pcs"></div>` : ""}
-    ${buy() ? slider("pct", "Trade % (trading them instead)", A.pct, 40, 100) : slider("cashPct", "Cash % (selling them instead)", A.cash, 20, 100)}
+    ${buy() ? slider("pct", "Trade % (trading them instead)", A.pct, 40, 100) : slider("cashPct", "Cash % (selling them instead)", A.cash, 20, 100)}`}
     ${A.money ? `<div class="sl"><b style="font-size:15px">Cash in the deal</b><div class="cash"><label>You add<span class="in">$<input id="ci" type="number" min="0" step="any" inputmode="decimal" value="${C.cashIn || ""}" placeholder="0"></span></label><label>${Who()} adds<span class="in">$<input id="co" type="number" min="0" step="any" inputmode="decimal" value="${C.cashOut || ""}" placeholder="0"></span></label></div></div>` : ""}
   </div>
   <div class="res" id="res"></div>
@@ -239,6 +241,13 @@ function upd() {
     : even ? (Math.abs(m.bal) < 0.005 ? "Both sides match at these numbers." : `Within ${money(Math.abs(m.bal))}, so both sides match.`)
     : m.bal > 0 ? `Your side is worth more at these numbers. Ask for ${money(m.bal)} cash or another card.`
     : `Add ${money(-m.bal)} cash or more cards.${m.need != null ? ` At ${C.pct}%, you'd need ${money(m.need)} in cards to even it out.` : ""}`;
+  if (sale()) {
+    const sh = even ? "Full market price" : m.bal > 0 ? `${money(m.bal)} over market` : `${money(-m.bal)} under market`;
+    const ss = even ? `Your cash covers ${who()}'s cards at 100% of market.` : m.bal > 0 ? `You're paying ${money(m.bal)} more than market for ${who()}'s cards.` : `Add ${money(-m.bal)} cash to pay 100% of market for ${who()}'s cards.`;
+    $("res").innerHTML = `<div class="lbl">At your numbers</div><div class="big" style="color:var(${even ? "--fg" : m.bal > 0 ? "--up" : "--dn"})">${sh}</div><div class="msg">${ss}</div>
+      <div class="ln sep"><span>${Who()}'s cards (market)</span><b>${money(m.out)}</b></div>
+      <div class="ln"><span>Cash you pay</span><b>${money(C.cashIn)}</b></div>${C.cashOut > 0 ? `<div class="ln"><span>Cash ${who()} pays back</span><b>${money(C.cashOut)}</b></div>` : ""}`;
+  } else
   $("res").innerHTML = `<div class="lbl">At your numbers</div><div class="big" style="color:var(${even ? "--fg" : (m.bal > 0) !== buy() ? "--up" : "--dn"})">${head}</div><div class="msg">${sub}</div>
     ${buy() ? `<div class="ln sep"><span>Your cards at ${P} cash</span><b>${money(m.credit)}</b></div>
     <div class="ln"><span>${Who()} pays</span><b>${money(C.cashOut)}</b></div>
@@ -328,7 +337,7 @@ function msgHTML(m, prev) {
   const sep = !prev || day(prev.at) !== day(m.at) ? `<div class="cs">${day(m.at)}</div>` : "";
   if (m.up) return sep + `<div class="cu">${Who()} updated the trade · ${tm(m.at)}${D.paused ? "" : ` · <button type="button" data-reload="1">See the new trade</button>`}</div>`;
   const mine = m.by === "them", side = mine ? "r" : "l", meta = `<small>${mine ? "You" : Who()} · ${tm(m.at)}</small>`;
-  const nk = m.k ? `<div class="nk"><div class="lbl">${mine ? "Your numbers" : "Their numbers"}</div><div><span>Trade %</span><b>${m.k.pct}%${m.k.per ? " (some cards differ)" : ""}</b></div><div><span>Cash %</span><b>${m.k.cashPct}%</b></div>${m.k.cashIn ? `<div><span>${mine ? "You add" : "They add"}</span><b>${money(m.k.cashIn)}</b></div>` : ""}${m.k.cashOut ? `<div><span>${mine ? Who() + " adds" : "You add"}</span><b>${money(m.k.cashOut)}</b></div>` : ""}</div>` : "";
+  const nk = m.k ? `<div class="nk"><div class="lbl">${mine ? "Your numbers" : "Their numbers"}</div>${sale() ? "" : `<div><span>Trade %</span><b>${m.k.pct}%${m.k.per ? " (some cards differ)" : ""}</b></div><div><span>Cash %</span><b>${m.k.cashPct}%</b></div>`}${m.k.cashIn ? `<div><span>${mine ? "You add" : "They add"}</span><b>${money(m.k.cashIn)}</b></div>` : ""}${m.k.cashOut ? `<div><span>${mine ? Who() + " adds" : "You add"}</span><b>${money(m.k.cashOut)}</b></div>` : ""}</div>` : "";
   return sep + `<div class="cm ${side}">${m.text ? `<div class="bb">${esc(m.text)}</div>` : ""}${nk}${meta}</div>`;
 }
 function chatList() {

@@ -2398,7 +2398,7 @@ async function shareNotify(x, to, m) {
   try {
     const g = x.trade.give.length, r = x.trade.get.length; // no name: call them by role (both sides have cards: trader; only yours: buyer; only theirs: seller)
     const vendor = x.opts.name || "The vendor", them = themOf(x).name || "The " + (g && r ? "trader" : g ? "buyer" : r ? "seller" : "trader");
-    const what = m.up ? "Updated the trade" : m.k ? `Sent numbers back: ${m.k.pct}% trade, ${m.k.cashPct}% cash${m.text ? " · " + m.text : ""}` : m.text;
+    const what = m.up ? "Updated the trade" : m.k ? `Sent numbers back: ${g && !r ? "$" + (+m.k.cashIn || 0).toFixed(2) + " cash" : `${m.k.pct}% trade, ${m.k.cashPct}% cash`}${m.text ? " · " + m.text : ""}` : m.text;
     const base = pushSubject || "";
     if (to === "me") {
       const keep = [];
