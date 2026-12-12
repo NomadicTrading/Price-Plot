@@ -539,6 +539,34 @@ async function tcgScan(q, opts = {}) {
       prints: ["Normal", "Holofoil", "Reverse Holofoil", "1st Edition", "1st Edition Holofoil", "Unlimited", "Unlimited Holofoil"] };
   });
 }
+// English WOTC-era sets by the number after the slash. On a vintage card that number names the set (or one of two),
+// so a set guess that doesn't fit it is wrong: Dark Exeggutor 33/105 is Neo Destiny, not Team Rocket (82 cards), even
+// though "Dark" Pokémon make a reader think Team Rocket. Only used for vintage cards: modern sets reuse these sizes.
+const VINTAGE_TOTALS = { 102: ["Base Set"], 64: ["Jungle", "Neo Revelation"], 62: ["Fossil"], 130: ["Base Set 2"], 82: ["Team Rocket"],
+  132: ["Gym Heroes", "Gym Challenge"], 111: ["Neo Genesis"], 75: ["Neo Discovery"], 105: ["Neo Destiny"], 110: ["Legendary Collection"],
+  165: ["Expedition Base Set"], 147: ["Aquapolis"], 144: ["Skyridge"] };
+const VINTAGE_SET_RE = /\b(base set|jungle|fossil|team rocket|gym (heroes|challenge)|neo (genesis|discovery|revelation|destiny)|legendary collection|expedition|aquapolis|skyridge)\b/i;
+// the set to search for a card read as number/total: the guess when it fits the total, otherwise the only vintage set with
+// that total (left as guessed when the card isn't vintage or the total fits two sets)
+function fixSet(guess, d, year) {
+  const sets = VINTAGE_TOTALS[+d]; guess = String(guess || "").trim();
+  const yrs = String(year || "").match(/\b(19|20)\d\d\b/g) || [], vintage = (yrs.length && Math.max(...yrs.map(Number)) <= 2003) || VINTAGE_SET_RE.test(guess);
+  if (!sets || !vintage) return guess;
+  if (guess && sets.some((s) => sameWords(s, guess) >= 0.5 || norm(guess).includes(norm(s)))) return guess;
+  return sets.length === 1 ? sets[0] : guess;
+}
+// a word read off the card matches a word of a card's name when it's the same, or off by one letter on a longer word:
+// misprints on the card itself (Neo Destiny's "Dark Exeggcutor") or one letter misread. Words with digits must match exactly.
+function nearWord(w, cw) {
+  if (cw.includes(w)) return true;
+  if (w.length < 6 || /\d/.test(w)) return false;
+  return cw.some((x) => x.length >= 6 && !/\d/.test(x) && Math.abs(x.length - w.length) <= 1 && editDist(w, x) <= 1);
+}
+function editDist(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { const cur = [i]; for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[b.length];
+}
 // Finds candidate cards for a name and number: pokemontcg.io first, TCGplayer's search as a second source.
 async function matchCards(name, n, d, opts = {}) {
   // one-letter words count too: the V in "Pikachu V" (or the trainer card N); dropping it made plain Pikachu match just as well
@@ -568,7 +596,7 @@ async function matchCards(name, n, d, opts = {}) {
   // TCGplayer's results are used when pokemontcg.io found nothing, or when the printing matters (1st Edition,
   // Shadowless, Japanese, stamps): TCGplayer lists those as separate products
   const tcg = (await tcgJob).flat();
-  const fullName = (c) => { const cw = norm(c.name).replace(/[^a-z0-9 ]/g, " ").split(/\s+/); return words.length && words.every((w) => cw.includes(w)); };
+  const fullName = (c) => { const cw = norm(c.name).replace(/[^a-z0-9 ]/g, " ").split(/\s+/); return words.length && words.every((w) => nearWord(w, cw)); };
   const seen = new Set(list.map((c) => (c.name + "|" + c.set + "|" + c.number).toLowerCase()));
   const add = (arr) => { for (const c of arr) { const k = (c.name + "|" + c.set + "|" + c.number).toLowerCase(); if (!seen.has(k)) { seen.add(k); list.push(c); } } };
   if (!list.length || opts.alsoTcg || !list.some(fullName)) add(tcg);
@@ -577,7 +605,10 @@ async function matchCards(name, n, d, opts = {}) {
   // showed up. So when no card with the read or typed number came back, TCGplayer is asked again: the name with the
   // set (when the set is known), and the name alone, several pages deep, so every printing of that card is there to rank.
   const cnum = (c) => String(c.number || "").toLowerCase().replace(/^0+(?=\d)/, "");
-  const numHit = (c) => nn && cnum(c) === nn.toLowerCase() && (!words.length || norm(c.name).includes(words[0]));
+  // found already: the right number, the right set total (when read) and the whole name. Only the number and the first
+  // word wasn't enough: Dark Dragonair 33/82 counted as finding Dark Exeggutor 33/105, so the deep search never ran.
+  const tot = (c) => String(c.printedTotal || "").replace(/^0+(?=\d)/, "");
+  const numHit = (c) => nn && cnum(c) === nn.toLowerCase() && (!d || !tot(c) || tot(c) === String(+d || d)) && (!words.length || fullName(c));
   if (nn && nm && !list.some(numHit)) {
     const lines = opts.lines || (opts.jp ? undefined : ["pokemon"]), jobs = [];
     // pages of 50; if TCGplayer won't give 50 at once, the same range in two pages of 25
@@ -587,6 +618,15 @@ async function matchCards(name, n, d, opts = {}) {
     const more = (await Promise.all(jobs.map((j) => j.catch((e) => { errors.push("TCGplayer: " + e.message); return []; })))).flat();
     // only cards with the right number are worth adding from this deep a search (the rest is noise)
     add(more.filter((c) => cnum(c) === nn.toLowerCase() || (opts.setName && sameWords(opts.setName, c.set || "") >= 0.5)));
+    // still no card with that number and total, on a vintage set: go through the whole set on TCGplayer (its biggest
+    // is 165 cards) and keep the card with that number. Finds it however its name is spelled or misread.
+    const vset = d && (VINTAGE_TOTALS[+d] || []).find((s) => opts.setName && sameWords(s, opts.setName) >= 0.5);
+    if (vset && !list.some(numHit)) {
+      const slug = vset.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const sweep = (await Promise.all([0, 50, 100, 150].map((from) => tcgScan(vset, { from, size: 50, lines: ["pokemon"], sets: [slug] })
+        .catch(() => tcgScan(`${vset} ${nn}`, { from, size: 50, lines: ["pokemon"] }).catch(() => []))))).flat();
+      add(sweep.filter((c) => cnum(c) === nn.toLowerCase() && sameWords(vset, c.set || "") >= 0.5 && (!tot(c) || tot(c) === String(+d))));
+    }
   }
   if (list.length) errors.length = 0;
   return { list, errors, nn, words };
@@ -595,7 +635,7 @@ async function matchCards(name, n, d, opts = {}) {
 const JP_WORDS = /\(\s*(?:jp|jpn|japanese)\s*\)|\b(?:jp|jpn|japanese|japan)\b/gi;
 const takeJp = (q) => { const jp = JP_WORDS.test(q); JP_WORDS.lastIndex = 0; return { q: jp ? q.replace(JP_WORDS, " ").replace(/\s+/g, " ").trim() : q, jp }; };
 const scoreCard = (c, nn, d, words, extra) => {
-  const cw = norm(c.name).replace(/[^a-z0-9 ]/g, " ").split(/\s+/), hit = words.filter((w) => cw.includes(w)).length;
+  const cw = norm(c.name).replace(/[^a-z0-9 ]/g, " ").split(/\s+/), hit = words.filter((w) => nearWord(w, cw)).length;
   // the name matters most: a card with the right number but another name (Houndour 133 for Houndoom 133) ranks low
   let sc = hit * 2 + (words.length && hit === words.length ? 6 : 0) - (words.length && !hit ? 8 : 0);
   const cn = String(c.number || "").toLowerCase().replace(/^0+(?=\d)/, ""); if (nn && cn === nn.toLowerCase()) sc += 5; if (d && String(c.printedTotal) === d) sc += 5;
@@ -611,8 +651,8 @@ const scoreCard = (c, nn, d, words, extra) => {
 const scoreTyped = (c, nn, d, words, hint = {}) => {
   const core = norm(String(c.name || "").replace(/\([^)]*\)/g, " ")).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
   const setW = norm(String(c.set || "")).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
-  const hit = words.filter((w) => core.includes(w) || setW.includes(w)).length, full = words.length > 0 && hit === words.length;
-  const extra = core.filter((w) => !words.includes(w)).length;
+  const hit = words.filter((w) => nearWord(w, core) || setW.includes(w)).length, full = words.length > 0 && hit === words.length;
+  const extra = core.filter((w) => !words.some((t) => nearWord(t, [w]))).length;
   let sc = words.length ? (full ? 1000 : hit * 100 - (hit ? 0 : 2000)) : 0;
   const cn = String(c.number || "").toLowerCase().replace(/^0+(?=\d)/, "");
   const numOk = !nn || cn === nn.toLowerCase();
@@ -795,10 +835,11 @@ app.get("/api/scan-match", async (req, res) => {
   // hints from the scan of this card: set name, set total, Japanese
   const hint = { set: String(req.query.s || "").replace(/["\\*:()]/g, " ").replace(/\s+/g, " ").trim().slice(0, 50), total: String(+String(req.query.t || "").replace(/\D/g, "").slice(0, 4) || "") || "", jp: req.query.jp === "1" || tj.jp };
   if (hint.total === "0") hint.total = "";
+  if (!hint.jp && (d || hint.total)) hint.set = fixSet(hint.set, d || hint.total);
   const key = [name.toLowerCase(), n, d, typed ? "m" : "", hint.set.toLowerCase(), hint.total, hint.jp ? "jp" : ""].join("|"), hit = scanCache.get(key);
   if (hit && hit.exp > Date.now()) return res.json(hit.data);
   const { list: all, errors, nn, words } = await matchCards(name, n, d, typed ? { alsoTcg: true, setName: hint.set, jp: hint.jp } : {});
-  const list = all.map((c) => ({ c, s: typed ? scoreTyped(c, nn, d, words, hint) : scoreCard(c, nn, d, words) })).sort((a, b) => b.s - a.s).slice(0, 30).map(({ c }) => c);
+  const list = all.map((c) => ({ c, s: typed ? scoreTyped(c, nn, d, words, hint) : scoreCard(c, nn, d, words, (x) => (!hint.jp && x.jp ? -4 : 0)) })).sort((a, b) => b.s - a.s).slice(0, 30).map(({ c }) => c);
   if (!list.length && errors.length) return res.status(502).json({ error: "The card lookup didn't answer. Try again in a moment.", detail: errors });
   const data = { cards: list };
   if (list.length) { scanCache.set(key, { exp: Date.now() + 864e5, data }); if (scanCache.size > 2000) scanCache.delete(scanCache.keys().next().value); }
@@ -924,6 +965,8 @@ app.post("/api/scan-ai", express.json({ limit: "4mb" }), async (req, res) => {
   if (!read || read.found === false) return res.json({ read: read || {}, cards: [] });
   const name = String(read.name_english || read.name || "").slice(0, 60), n = String(read.number || "").replace(/[^a-z0-9]/gi, "").slice(0, 8);
   const d = String(read.set_total || "").replace(/\D/g, "").slice(0, 4), jp = /japan/i.test(read.language || ""), ed = String(read.edition || ""), stamp = String(read.stamp || "");
+  // a vintage set guess that doesn't fit the set total is replaced by the set that does (shown on the "Read:" line too)
+  if (d && !jp) { const fx = fixSet(read.set_name, d, read.year); if (fx && fx !== String(read.set_name || "").trim()) { read.set_guess = read.set_name; read.set_name = fx; } }
   const special = jp || /1st|shadowless/i.test(ed) || !!stamp;
   const num = /^\d+$/.test(n) ? String(+n) : n;
   const mopts = { alsoTcg: special, jp, setName: String(read.set_name || "").replace(/["\\*:()]/g, " ").slice(0, 40),
