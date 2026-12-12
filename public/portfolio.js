@@ -3706,6 +3706,13 @@ function ptnFind(id) {
   // a scanned card that isn't in a trade or the portfolio yet: its matched TCGplayer product, printing and condition
   if (/^sq:/.test(id)) { const it = sqItem(id.slice(3)); return it && it.pick >= 0 && it.cards[it.pick] ? sqToItem(it, "") : null; }
   return P.items.find((y) => y.id === id) || (preview && preview.id === id ? preview : null) || TRD.give.find((c) => c.id === id) || TRD.get.find((c) => c.id === id) || (/^h:/.test(id) ? TH.flatMap((r) => [...r.give, ...r.get]).find((c) => "h:" + c.id === id) : null) || null; }
+// what the TCGplayer tab needs to show a card's exact product on its own, without a search: sealed products always go
+// straight to it, and cards fall back to it when the condition-price service is out (daily limit) or can't find the product
+function tcgPin(x, cond) {
+  if (!x || !x.tcgId) return null;
+  const sealed = isSealed(x);
+  return { name: x.name || "", set: x.set || "", num: x.num || "", image: x.big || x.img || "", print: x.var && x.var !== "Normal" ? x.var : "", cond: sealed ? "Sealed" : CONDS.includes(cond) ? cond : "Near Mint", sealed };
+}
 async function openTcgFor(id) {
   const x = ptnFind(id); if (!x) return;
   if (ED) { await edClose(); if (ED) return; }
@@ -3715,7 +3722,7 @@ async function openTcgFor(id) {
   if (detail) closeDetail(false, true);
   if (editing) { editing = null; render(); }
   const raw = !(x.grade && !/^ungraded$/i.test(x.grade));
-  $("q").value = [ebName(x.name), ebNum(x.num)].filter(Boolean).join(" "); ppTcgFilter(raw ? x.cond || "Near Mint" : "Near Mint", x.var, x.tcgId, x.set); tcgQ = "";
+  $("q").value = [ebName(x.name), ebNum(x.num)].filter(Boolean).join(" "); ppTcgFilter(raw ? x.cond || "Near Mint" : "Near Mint", x.var, x.tcgId, x.set, tcgPin(x, raw ? x.cond : "Near Mint")); tcgQ = "";
   const b = $("tb").querySelector('[data-t="tcg"]'); if (b && tab !== "tcg") b.click(); else loadTcg();
   scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -3730,7 +3737,7 @@ function comp(x) {
     $("q").value = [name, num, shortGrade(x.grade)].filter(Boolean).join(" "); ppEbayFilter(shortGrade(x.grade)); tcgQ = "";
     const b = $("tb").querySelector('[data-t="ebay"]'); if (b && tab !== "ebay") b.click(); else load(); // opening the tab runs the search
   } else {
-    $("q").value = [name, num].filter(Boolean).join(" "); ppTcgFilter(x.cond || "Near Mint", x.var, x.tcgId, x.set); tcgQ = "";
+    $("q").value = [name, num].filter(Boolean).join(" "); ppTcgFilter(x.cond || "Near Mint", x.var, x.tcgId, x.set, tcgPin(x, x.cond)); tcgQ = "";
     const b = $("tb").querySelector('[data-t="tcg"]'); if (b && tab !== "tcg") b.click(); else loadTcg();
   }
   scrollTo({ top: 0, behavior: "smooth" });
@@ -4013,7 +4020,7 @@ document.addEventListener("click", (e) => {
   if (d.dx) { const x = detailItem();
     if (d.dx === "back") closeDetail();
     else if (x && d.dx === "ebay") { const q = queryFor(x, dsel), sel = dsel; closeDetail(false, true); ppEbayFilter(sel); $("q").value = q; const b = $("tb").querySelector('[data-t="ebay"]'); if (b) b.click(); tcgQ = ""; load(); scrollTo({ top: 0, behavior: "smooth" }); }
-    else if (x && d.dx === "tcg") { const sel = dsel; closeDetail(false, true); ppTcgFilter(selGrade(sel) ? x.cond : sel, x.var, x.tcgId, x.set); $("q").value = queryFor(x, dsel); tcgQ = ""; const b = $("tb").querySelector('[data-t="tcg"]'); if (b) b.click(); scrollTo({ top: 0, behavior: "smooth" }); }
+    else if (x && d.dx === "tcg") { const sel = dsel; closeDetail(false, true); ppTcgFilter(selGrade(sel) ? x.cond : sel, x.var, x.tcgId, x.set, tcgPin(x, selGrade(sel) ? x.cond : sel)); $("q").value = queryFor(x, dsel); tcgQ = ""; const b = $("tb").querySelector('[data-t="tcg"]'); if (b) b.click(); scrollTo({ top: 0, behavior: "smooth" }); }
     return; }
   if (d.ed && detail) { detail = null; }
   if (d.pv != null) { view = d.pv; shown = PAGE; editing = null; render(); }

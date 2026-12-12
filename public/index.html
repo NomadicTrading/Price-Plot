@@ -613,7 +613,9 @@ function ppEbayFilter(sel){
 let tprintWant="",tWant={id:"",set:""};
 /* tid/set: the exact TCGplayer product (and its set) when the tab is opened for a specific card, so a Shadowless,
    1st Edition or other version that shares the card's name and number isn't mixed up with the regular one */
-function ppTcgFilter(cond,print,tid,set){tconds=new Set([CODE_OF[cond]?cond:"Near Mint"]);tprintWant=print||"";tWant={id:/^\d+$/.test(String(tid||""))?String(tid):"",set:set||""}}
+function ppTcgFilter(cond,print,tid,set,pin){tconds=new Set([CODE_OF[cond]?cond:"Near Mint"]);tprintWant=print||"";tWant={id:/^\d+$/.test(String(tid||""))?String(tid):"",set:set||""};
+ /* pin: the portfolio card itself, so its exact TCGplayer product can be shown even when a text search can't find it */
+ if(pin&&tWant.id){tWant.pin=pin;if(pin.sealed)tWant.sealed={name:pin.name,set:pin.set,image:pin.image,print:pin.print}}}
 const FIN=[["any","Any finish"],["holo","Holo"],["reverse","Reverse holo"],["nonholo","Non-holo"],["none","Unspecified"]];
 $("fn").innerHTML=FIN.map(([k,l])=>`<button class="pill" type="button" data-f="${k}" aria-pressed="${k===fmode}">${l}</button>`).join("");
 $("fn").onclick=e=>{const k=e.target.dataset.f;if(!k)return;fmode=k;
@@ -1285,8 +1287,8 @@ function tGesture(pf,nf,f){const v=tview||TG.full,w=v.x1-v.x0,h=v.y1-v.y0,cx=v.x
  T.addEventListener("touchmove",e=>{if(inCh(e)&&e.cancelable)e.preventDefault()},{passive:false});}
 $("tcg").onclick=e=>{const dot=e.target.closest&&e.target.closest("[data-tpi]");if(dot){tpPick(+dot.dataset.tpi);return}
  const d=e.target.closest("button")?.dataset;if(!d)return;
- if(tSealed&&!TM){if(d.zoom)tcgZoom();else if(d.addtr){const s=tSealed;if(window.ppTradeFromTcg)ppTradeFromTcg({name:s.name,set:s.set,num:"",var:s.print||"",cond:"Sealed",tcgId:s.tcgId,img:"https://tcgplayer-cdn.tcgplayer.com/product/"+s.tcgId+"_in_1000x1000.jpg",px:s.px??s.nm??null})}
-  else if(d.addsealed){const s=tSealed;if(window.ppAddFromTcg)ppAddFromTcg({name:s.name,set:s.set,number:"",tcgId:s.tcgId,variants:[{print:s.print||"",cond:"Sealed",price:s.px??s.nm??null}]},s.print||"",["Sealed"])}
+ if(tSealed&&!TM){if(d.zoom)tcgZoom();else if(d.addtr){const s=tSealed;const sc=s.cond&&s.cond!=="Sealed"?s.cond:"Sealed";if(window.ppTradeFromTcg)ppTradeFromTcg({name:s.name,set:s.set,num:s.num||"",var:s.print||"",cond:sc,tcgId:s.tcgId,img:"https://tcgplayer-cdn.tcgplayer.com/product/"+s.tcgId+"_in_1000x1000.jpg",px:s.px??s.nm??null})}
+  else if(d.addsealed){const s=tSealed,sc=s.cond&&s.cond!=="Sealed"?s.cond:"Sealed";if(window.ppAddFromTcg)ppAddFromTcg({name:s.name,set:s.set,number:s.num||"",tcgId:s.tcgId,variants:[{print:s.print||"",cond:sc,price:s.px??s.nm??null}]},s.print||"",[sc])}
   else if(d.tzr){tview=null;if(TG)drawTcgChart(TG.vs,TG.tpd)}
   else if(d.tover||d.tboll||d.tr){tsel=null;tview=null;if(d.tover)tover=!tover;else if(d.tboll)tboll=!tboll;else trng=d.tr;drawSealed()}
   return}
@@ -1318,25 +1320,28 @@ function tmPut(k,j){try{const keys=Object.keys(localStorage).filter(x=>x.startsW
 let tSealed=null;
 function drawSealed(){
  const s=tSealed;if(!s)return;const tid=s.tcgId,url="https://www.tcgplayer.com/product/"+encodeURIComponent(tid);
- if(s.px===undefined){s.px=null;fetch("/api/tcgprice?"+new URLSearchParams({id:tid,cond:"Near Mint",print:s.print||""})).then(r=>r.json()).then(j=>{s.px=j.market>0?j.market:(s.nm??null);s.print=j.print||s.print}).catch(()=>{s.px=s.nm??null}).then(()=>{if(tSealed===s)drawSealed()})}
+ /* card: a raw card pinned by its TCGplayer product (from the portfolio), shown in its own condition and printing */
+ const card=!!s.cond&&s.cond!=="Sealed",cnd=card?s.cond:"Sealed",cOk=x=>!card||tcN(x.cond)===cnd,pOk=x=>!card||!s.print||!x.print||x.print.toLowerCase()===s.print.toLowerCase();
+ tSetSeal(!card); /* before any condition matching: tcN reads every condition as "Sealed" while the sealed view is on */
+ if(s.px===undefined){s.px=null;fetch("/api/tcgprice?"+new URLSearchParams({id:tid,cond:card?cnd:"Near Mint",print:s.print||""})).then(r=>r.json()).then(j=>{s.px=j.market>0?j.market:(s.nm??null);s.est=!!j.est;s.print=j.print||s.print}).catch(()=>{s.px=s.nm??null}).then(()=>{if(tSealed===s)drawSealed()})}
  if(!TPD.has(tid)){TPD.set(tid,{loading:true});fetch("/api/tcgplayer?id="+encodeURIComponent(tid)).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}).then(j=>TPD.set(tid,j),e=>TPD.set(tid,{error:e.message})).then(()=>{if(tSealed===s)drawSealed()})}
- const d=TPD.get(tid),ok=d&&!d.loading&&!d.error,sold=ok?d.sold.slice().sort((a,b)=>new Date(b.date)-new Date(a.date)):[],lst=ok?d.listings.slice().sort((a,b)=>(a.price+(a.ship||0))-(b.price+(b.ship||0))):[];
+ const d=TPD.get(tid),ok=d&&!d.loading&&!d.error,sold=ok?d.sold.filter(x=>cOk(x)&&pOk(x)).sort((a,b)=>new Date(b.date)-new Date(a.date)):[],lst=ok?d.listings.filter(x=>cOk(x)&&pOk(x)).sort((a,b)=>(a.price+(a.ship||0))-(b.price+(b.ship||0))):[];
  const tot=x=>x.price+(x.ship||0),dt=x=>new Date(/^\d{4}-\d{2}-\d{2}$/.test(x.date)?x.date+"T12:00:00":x.date).toLocaleDateString(undefined,{month:"short",day:"numeric"});
  const img=`https://tcgplayer-cdn.tcgplayer.com/product/${tid}_in_1000x1000.jpg`;tZoom=[img,s.image].filter(Boolean);
  /* the market line: TCGplayer's weekly market price for the product (sealed has no daily condition history),
     ending at today's market price */
- tSetSeal(true);tprint="";
- const rows=ok?(d.hist||[]).filter(r=>r.m&&r.m.length):[],row=rows.slice().sort((a,b)=>Number(/english/i.test(b.lang||""))-Number(/english/i.test(a.lang||""))||b.m.length-a.m.length)[0];
+ tSetSeal(!card);if(card){tconds=new Set([cnd]);tprint=s.print||""}else tprint="";
+ const rows=ok?(d.hist||[]).filter(r=>r.m&&r.m.length&&cOk(r)&&pOk(r)):[],row=rows.slice().sort((a,b)=>Number(/english/i.test(b.lang||""))-Number(/english/i.test(a.lang||""))||b.m.length-a.m.length)[0];
  const hist=row?row.m.map(([t,p])=>[t/1000,p]):[],px=s.px??s.nm??(row&&row.m.length?row.m[row.m.length-1][1]:null),nowS=Date.now()/1000;
  if(px!=null&&hist.length&&nowS-hist[hist.length-1][0]>86400)hist.push([nowS,px]);
  const p30=(()=>{let b=null;for(const h of hist)if(h[0]<=nowS-30*86400)b=h;return b&&b[1]>0&&px!=null?(px-b[1])/b[1]*100:null})();
- const vs=[{cond:"Sealed",print:"",lang:"",price:px,ch30:p30,hist}];
- tMk={Sealed:px!=null?vs[0]:null};tSales=!!tover;
- window._alCard={name:s.name,set:s.set||"",num:"",tcg:String(tid),cond:"Sealed",print:"",jp:/japan/i.test(s.set||""),img,mkt:px,sealed:true};
+ const vs=[{cond:cnd,print:card?s.print||"":"",lang:"",price:px,ch30:p30,hist}];
+ tMk={[cnd]:px!=null?vs[0]:null};tSales=!!tover;
+ window._alCard={name:s.name,set:s.set||"",num:card?s.num||"":"",tcg:String(tid),cond:cnd,print:card?s.print||"":"",jp:/japan/i.test(s.set||""),img,mkt:px,sealed:!card};
  const hasHist=hist.length>1,showCh=hasHist||(tover&&ok);
- $("tcg").innerHTML=`<div class="tc"><div style="flex:1;min-width:0"><b>${esc(s.name)}</b> <span class="mu">${esc(s.set||"")} · Sealed</span>
-  <div class="tc-pr">${s.px==null&&s.nm==null?`<span class="mu">Looking up the price…</span>`:`<span class="tc-pv">${pf(s.px??s.nm)}</span><span class="mu tc-pl">market</span>`}</div>
-  ${ok?(sold.length?`<details class="tls"><summary><span class="mu">Last sold</span> <b>${money(tot(sold[0]))}</b><i class="sq-chev" aria-hidden="true"></i></summary><div class="mu tls-n">${sold.length} sale${sold.length===1?"":"s"}, newest first · incl. shipping</div><ul class="sq-ls">${sold.slice(0,50).map(x=>`<li><span>${esc(dt(x))}</span><span class="mu">${esc(tLang(x.lang).trim())}${x.qty>1?" ×"+x.qty:""}</span><b>${money(tot(x))}</b></li>`).join("")}</ul></details>`:`<div class="sm mu">No recent TCGplayer sales.</div>`)
+ $("tcg").innerHTML=`<div class="tc"><div style="flex:1;min-width:0"><b>${esc(s.name)}</b> <span class="mu">${esc([s.set,card?s.num:"",cnd,card?s.print:""].filter(Boolean).join(" · "))}</span>
+  <div class="tc-pr">${s.px==null&&s.nm==null?`<span class="mu">Looking up the price…</span>`:`<span class="tc-pv">${pf(s.px??s.nm)}</span><span class="mu tc-pl">market${card&&s.est?" (est.)":""}</span>`}</div>
+  ${ok?(sold.length?`<details class="tls"><summary><span class="mu">Last sold</span> <b>${money(tot(sold[0]))}</b><i class="sq-chev" aria-hidden="true"></i></summary><div class="mu tls-n">${sold.length} sale${sold.length===1?"":"s"}, newest first · incl. shipping</div><ul class="sq-ls">${sold.slice(0,50).map(x=>`<li><span>${esc(dt(x))}</span><span class="mu">${esc(tLang(x.lang).trim())}${x.qty>1?" ×"+x.qty:""}</span><b>${money(tot(x))}</b></li>`).join("")}</ul></details>`:`<div class="sm mu">No recent TCGplayer sales${card?" in "+esc(cnd):""}.</div>`)
    +(lst.length?`<div class="tls"><span class="mu">Lowest listed</span> <b>${money(tot(lst[0]))}</b></div>`:""):d&&d.error?`<div class="sm mu">TCGplayer sales unavailable right now.</div>`:`<div class="sm mu">Loading sales…</div>`}
  </div><div class="tc-r"><button type="button" class="tci-b" data-zoom="1" aria-label="Enlarge the picture"><img class="tci" id="tci" src="${esc(img)}" alt="${esc(s.name)}" data-alt="${esc(s.image||"")}"></button>
   <div class="tc-btns"><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Open TCGplayer</a><button class="btn o" type="button" data-addsealed="1">+ Add to portfolio</button><button class="btn o" type="button" data-addtr="1">⇄ Add to trade</button><button class="btn o" type="button" data-altcg="1">Set alert</button></div></div></div>
@@ -1347,7 +1352,7 @@ ${showCh?`<div id="tch"></div><div class="seg" id="trg" role="group" aria-label=
 <div id="ttab"></div>
 ${tover?`<div class="lg"><span><i style="background:var(--mut)"></i>Sold</span><span><i style="border:2px solid var(--mut)"></i>Listed now (grouped beside today)</span><span>The solid line is TCGplayer's weekly market price; dashed lines and shading are the Bollinger bands. Prices include shipping.</span></div>
 <div id="tdt">Tap a dot to see the sale or listing.</div>`:""}
-<p class="sm">Sealed products have no condition on TCGplayer, so every sale and listing is shown together. Sold sales and listings refresh every 30 minutes; TCGplayer doesn't link individual sales, so tapping one opens the product on TCGplayer.${d&&d.warnings&&d.warnings.length?" "+esc(d.warnings.join(" ")):""}</p>`;
+<p class="sm">${card?`${s.why?esc(s.why)+" ":""}Showing this exact TCGplayer product with its own ${esc(cnd)} sales, listings and weekly market price${s.print?" ("+esc(s.print)+")":""}.`:"Sealed products have no condition on TCGplayer, so every sale and listing is shown together."} Sold sales and listings refresh every 30 minutes; TCGplayer doesn't link individual sales, so tapping one opens the product on TCGplayer.${d&&d.warnings&&d.warnings.length?" "+esc(d.warnings.join(" ")):""}</p>`;
  const ti=$("tci");if(ti)ti.onerror=()=>{const rest=(ti.dataset.alt||"").split(" ").filter(Boolean);if(rest.length){ti.dataset.alt=rest.slice(1).join(" ");ti.src=rest[0]}else ti.remove()};
  tcgTable(null);tpts=[];
  if(tover&&ok)tpSlider(d);
@@ -1364,15 +1369,19 @@ async function loadTcg(){
  const ps=new URLSearchParams({q});if(ex){ps.set("name",ex.name||"");ps.set("set",ex.set||"");ps.set("n",String(+String(ex.number).replace(/\D/g,"")||""));if(ex.printedTotal)ps.set("d",ex.printedTotal)}
  const want=tWant;tWant={id:"",set:""};
  if(want.sealed&&want.id){tcgQ=q;TM=null;tSealed={...want.sealed,tcgId:want.id};drawSealed();return}
+ /* the known product on its own (TCGplayer's own sales and weekly market price), when the condition-price service can't give it */
+ const pinned=why=>{if(!(want.pin&&want.id))return false;tcgQ=q;TM=null;tSealed={...want.pin,tcgId:want.id,why};drawSealed();return true};
  tSealed=null;
  if(want.id){ps.set("tid",want.id);if(want.set)ps.set("set",want.set)}
  try{const ck="pp:tm:"+ps,hit=tmGet(ck);let j;
   if(hit)j={...hit,left:null};else{const r=await fetch("/api/tcgmarket?"+ps);j=await r.json();if(!r.ok)throw new Error(j.error||r.status);if(j.cards&&j.cards.length)tmPut(ck,j)}
   if(q!==$("q").value.trim())return;
   tcgQ=q;tQ=q;tBasic=basic;
-  if(!j.cards||!j.cards.length){TM=null;renderTcgBasic(basic,q,"No condition prices found for this search.");return}
+  if(!j.cards||!j.cards.length){if(pinned("")){return}TM=null;renderTcgBasic(basic,q,"No condition prices found for this search.");return}
+  /* a known product that the search didn't return: show that product, not the first search result */
+  if(want.id&&!j.cards.some(c=>c.tcgId===want.id)&&pinned(""))return;
   TM=j;tci=want.id?Math.max(0,j.cards.findIndex(c=>c.tcgId===want.id)):0;tprint=tprintWant;tprintWant="";drawTcg()}
- catch(e){if(q!==$("q").value.trim())return;tcgQ=q;TM=null;renderTcgBasic(basic,q,"Condition prices unavailable ("+e.message+"). Showing TCGplayer's overall prices instead.")}}
+ catch(e){if(q!==$("q").value.trim())return;if(pinned("Condition prices unavailable ("+e.message+")."))return;tcgQ=q;TM=null;renderTcgBasic(basic,q,"Condition prices unavailable ("+e.message+"). Showing TCGplayer's overall prices instead.")}}
 $("tb").onclick=e=>{const k=e.target.dataset.t;if(!k)return;tab=k;ppZoomReset();
  [...$("tb").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===k));
  $("ebay").hidden=k!=="ebay";$("tcg").hidden=k!=="tcg";$("tip").hidden=k==="tcg";$("pf").hidden=k!=="pf";$("sv").hidden=k==="pf";if(k==="pf")return;if(k==="tcg")loadTcg();else{const q=$("q").value.trim();if(q&&q!==ebayQ)load();else draw()}};
@@ -1421,6 +1430,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=200"></script>
+<script src="/portfolio.js?v=201"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>
