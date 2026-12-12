@@ -219,6 +219,7 @@ label.pill{display:inline-block}
 .ppm-b{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .ppm-x{font:inherit;font-weight:700;font-size:15px;min-height:46px;border-radius:999px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);cursor:pointer}
 .ppm-x.primary{background:var(--blue);border-color:var(--blue);color:var(--onb)}.ppm-x.danger{background:#d92d20;border-color:#d92d20;color:#fff}.ppm-x.plain{border-color:transparent;color:var(--mut)}
+.cp-pop{position:fixed;z-index:80;display:flex;align-items:center;gap:6px;background:#191919;color:#fff;font-size:13.5px;font-weight:600;padding:7px 12px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.25);pointer-events:none;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s;white-space:nowrap}.cp-pop.show{opacity:1;transform:none}.cp-pop svg{color:#4ADE80}
 #ppt{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:60;background:#191919;color:#fff;border-radius:12px;padding:10px 14px;display:flex;gap:14px;align-items:center;font-size:14px;max-width:calc(100% - 32px);transition:.2s}
 #ppt.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}#ppt button{font:inherit;font-weight:700;color:#8fb0ff;background:none;border:0;cursor:pointer;padding:4px}
 .cimp-l{margin:8px 0;font-size:14px;display:flex;flex-direction:column;gap:4px}.cimp-s ol{padding-left:20px;margin:10px 0;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.45}.cimp-s ol .ppm-x{width:100%}
@@ -1430,6 +1431,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=201"></script>
+<script src="/portfolio.js?v=202"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>

@@ -890,7 +890,7 @@ function shPanel(code, repaint, tab) {
         else await modal({ title: "The test didn't go through", text: `${bad.host.includes("apple") ? "Apple" : bad.host} answered ${bad.status || "nothing"}${bad.why ? ": " + bad.why : ""}. Send this to Claude to fix it.`, buttons: [{ label: "OK", value: true, kind: "primary" }] });
       } catch (er) { toast(er.message); }
     }
-    else if (t.closest("[data-shcp]")) { try { await navigator.clipboard.writeText(shUrl(code)); toast("Link copied"); } catch { toast(shUrl(code)); } }
+    else if (t.closest("[data-shcp]")) copyLink(t.closest("[data-shcp]"), shUrl(code));
     else if (t.closest("[data-shsend]")) { try { await navigator.share({ title: "Trade proposal", text: "Here's the trade. Try your own %s and send them back:", url: shUrl(code) }); } catch {} }
     else if (t.closest("[data-shd]")) save({ opts: { ...(x.last && x.last.opts), days: +t.closest("[data-shd]").dataset.shd } });
     else if (t.closest("[data-shup]")) save({ trade: shPayload() });
@@ -1147,7 +1147,7 @@ function clPanel(tab) {
     else if (ds.cltab) { tab = ds.cltab; paint(); }
     else if (ds.cld) { const v = +ds.v; if (!CL) { draft.days = v; paint(); } else save({ opts: { ...CL.last.opts, days: v } }); }
     else if (ds.clmake) make();
-    else if (ds.clcp) { try { await navigator.clipboard.writeText(clUrl(CL.code)); toast("Link copied"); } catch { toast(clUrl(CL.code)); } }
+    else if (ds.clcp) copyLink(d, clUrl(CL.code));
     else if (ds.clsend) { try { await navigator.share({ title: (CL.last.opts.name || "My") + " collection", url: clUrl(CL.code) }); } catch {} }
     else if (ds.clpause) save({ opts: { ...CL.last.opts, paused: ds.clpause === "1" } });
     else if (ds.clstop) { const ok = await modal({ title: "Stop sharing your collection?", text: "The link stops working and its requests are deleted. Your contact info stays on the link so people can still reach you. To share again you'll make a new link.", buttons: [{ label: "Stop sharing", value: true, kind: "danger" }, { label: "Keep sharing", value: false, kind: "plain" }] });
@@ -2619,6 +2619,25 @@ function modal({ title, text, buttons }) {
   });
 }
 let toastT;
+// Copy a share link, with a small "Link copied" pop-up right above the button (and the button reads "Copied ✓" for a moment).
+// Older browsers without the clipboard API copy through a hidden text box; if nothing works, the link is shown to copy by hand.
+async function copyLink(btn, url) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch {
+    try { const ta = document.createElement("textarea"); ta.value = url; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0"; document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, url.length); ok = document.execCommand("copy"); ta.remove(); } catch {}
+  }
+  if (!ok) { toast(url); return; }
+  if (navigator.vibrate) try { navigator.vibrate(15); } catch {}
+  document.querySelectorAll(".cp-pop").forEach((n) => n.remove());
+  const pop = document.createElement("div"); pop.className = "cp-pop"; pop.setAttribute("role", "status"); pop.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Link copied`;
+  document.body.appendChild(pop);
+  const r = btn && btn.isConnected ? btn.getBoundingClientRect() : null;
+  if (r && r.width) { const w = pop.offsetWidth; pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px"; pop.style.top = Math.max(8, r.top - pop.offsetHeight - 8) + "px"; }
+  else { pop.style.left = Math.max(8, (innerWidth - pop.offsetWidth) / 2) + "px"; pop.style.top = "calc(20px + env(safe-area-inset-top,0px))"; }
+  requestAnimationFrame(() => pop.classList.add("show"));
+  setTimeout(() => { pop.classList.remove("show"); setTimeout(() => pop.remove(), 250); }, 1800);
+  if (btn && btn.isConnected) { const was = btn.textContent; btn.textContent = "Copied ✓"; btn.disabled = true; setTimeout(() => { if (btn.isConnected) { btn.textContent = was; btn.disabled = false; } }, 1800); }
+}
 function toast(msg, action) {
   let t = $("ppt"); if (!t) { t = document.createElement("div"); t.id = "ppt"; t.setAttribute("role", "status"); document.body.appendChild(t); }
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action.label)}</button>` : ""}`; t.className = "show";
