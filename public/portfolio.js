@@ -93,7 +93,27 @@ const trGpxKey = (c) => queryFor(c, shortGrade(c.grade)).toLowerCase() + (isJp(c
 const trAgo = (t) => { const h = Math.round((Date.now() - t) / 36e5); return h < 1 ? "just now" : h < 24 ? h + "h ago" : Math.round(h / 24) + "d ago"; };
 // a graded card with no price that the row can fetch one for
 const trGAsk = (c) => trGraded(c) && !(c.own > 0) && trEach(c) == null;
-const trGBtn = (c) => (trGAsk(c) ? `<button type="button" class="pill tr-gb" data-tgp="${c.id}" ${c.gBusy ? "disabled" : ""}>${c.gBusy ? "Checking eBay…" : "Get eBay price"}</button>` : "");
+const trGBtn = (c) => (trGAsk(c) ? `<button type="button" class="pill tr-gb" data-tgp="${c.id}" ${c.gBusy ? "disabled" : ""}>${c.gBusy === 2 ? "Checking PSA…" : c.gBusy ? "Checking eBay…" : "Get eBay price"}</button>` : "");
+/* PSA graded cards: PSA's own record of sold prices for that card and grade (no eBay lookup). Found by the slab's
+   cert number when it was looked up that way, otherwise by the card's name and number. Falls back to "Get eBay price". */
+let trPsaOn = null;
+async function trPsaPrice(c) {
+  const gi = selGrade(shortGrade(c.grade)); if (!gi || gi.g !== "PSA" || c.gBusy) return;
+  if (trPsaOn === null) { try { trPsaOn = !!(await getJSON("/api/psaprice/check")).on; } catch { trPsaOn = false; } }
+  if (!trPsaOn) return;
+  const k = [c.cond, c.var, c.grade].join("|"); c.gBusy = 2; trDraw();
+  try {
+    const j = await getJSON("/api/psaprice?" + new URLSearchParams({ grade: String(gi.n), spec: c.psaSpec || "", cert: c.cert || "", name: ebName(c.name), num: c.num || "", set: c.set || "", jp: isJp(c) ? "1" : "" }));
+    if (j.spec) c.psaSpec = j.spec;
+    if ([c.cond, c.var, c.grade].join("|") === k && !(c.px > 0)) {
+      if (j.px > 0) {
+        c.px = j.px; c.pxNote = j.note + (j.sure ? "" : " · found by name only, check the card");
+        const all = trGpx(); for (const key of Object.keys(all)) if (Date.now() - all[key].at > TR_GPX_MS) delete all[key]; all[trGpxKey(c)] = { px: c.px, note: c.pxNote, at: Date.now() }; try { localStorage.setItem(TR_GPX, JSON.stringify(all)); } catch {}
+      } else c.pxNote = j.note + ": get eBay's price or type one";
+    }
+  } catch (e) { if ([c.cond, c.var, c.grade].join("|") === k) c.pxNote = e.message + ": get eBay's price or type one"; }
+  delete c.gBusy; trSave(); trDraw();
+}
 // "Get eBay price": recent eBay sales at that exact grade (one sold lookup, unless that search was pulled in the last 3 days)
 async function trGradedLookup(c) {
   if (c.gBusy || !trGraded(c)) return; const k = [c.cond, c.var, c.grade].join("|"), sel = shortGrade(c.grade), gi = selGrade(sel);
@@ -117,7 +137,7 @@ async function trPrice(c) {
     // not in the portfolio: an eBay price saved on this device in the last 3 days, otherwise the row offers "Get eBay price"
     const sv = trGpx()[trGpxKey(c)];
     if (sv && sv.px > 0 && Date.now() - sv.at < TR_GPX_MS) { c.px = sv.px; c.pxNote = sv.note + " · saved " + trAgo(sv.at); } else c.pxNote = "";
-    trSave(); return trDraw();
+    trSave(); trDraw(); if (!(c.px > 0)) trPsaPrice(c); return;
   }
   trDraw();
   try {
@@ -229,7 +249,7 @@ async function trCert(side, raw) {
   try {
     const j = await getJSON("/api/psacert?n=" + n);
     const name = j.subject.replace(/[-\s]+(holo|reverse holo|rev\.? ?foil|reverse foil)\b.*$/i, "").replace(/\s+/g, " ").trim();
-    trCertPend = { side, grade: j.grade, label: [j.grade || j.gradeText, j.subject, j.num ? "#" + j.num : "", [j.year, j.brand].filter(Boolean).join(" "), j.variety].filter(Boolean).join(" · ") };
+    trCertPend = { side, grade: j.grade, spec: j.spec || "", cert: n, label: [j.grade || j.gradeText, j.subject, j.num ? "#" + j.num : "", [j.year, j.brand].filter(Boolean).join(" "), j.variety].filter(Boolean).join(" · ") };
     trCertBusy = ""; render();
     const inp = $("tr-sq-" + side); if (inp) { inp.value = [name, j.num].filter(Boolean).join(" ").toLowerCase(); inp.dispatchEvent(new Event("input", { bubbles: true })); }
   } catch (e) { trCertBusy = ""; render(); toast(e.message); }
@@ -239,7 +259,7 @@ function trAddFound(s, side) {
   const pend = trCertPend && trCertPend.side === side ? trCertPend : null; if (pend) trCertPend = null;
   if (pend && pend.grade) s = { ...s, nm: null };
   const c = trCard({ name: s.name, set: s.set, num: s.numberText || s.number, var: s.print || "", tcgId: s.tcgId, img: s.image, cond: "Near Mint", px: s.print && s.nm > 0 && !s.overall ? s.nm : null }, side);
-  if (pend && pend.grade) { c.grade = pend.grade; c.px = null; c.pxK = null; }
+  if (pend && pend.grade) { c.grade = pend.grade; c.px = null; c.pxK = null; c.cert = pend.cert || ""; c.psaSpec = pend.spec || ""; }
   (side === "give" ? TRD.give : TRD.get).push(c); trSave(); trDraw(); if (c.px == null) trPrice(c);
 }
 

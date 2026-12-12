@@ -1228,7 +1228,7 @@ function psaCard(j) {
   const c = j && (j.PSACert || j.psaCert); if (!c || !(c.Subject || c.subject)) return null;
   const f = (k) => String(c[k] ?? c[k[0].toLowerCase() + k.slice(1)] ?? "").trim();
   const g = /(\d+(?:\.5)?)(?:\s*\([A-Z]+\))?\s*$/.exec(f("CardGrade"));
-  return { cert: f("CertNumber"), subject: f("Subject"), num: f("CardNumber"), year: f("Year"), brand: f("Brand"), variety: f("Variety"), gradeText: f("CardGrade"), grade: g ? "PSA " + g[1] : "" };
+  return { cert: f("CertNumber"), subject: f("Subject"), num: f("CardNumber"), year: f("Year"), brand: f("Brand"), variety: f("Variety"), gradeText: f("CardGrade"), grade: g ? "PSA " + g[1] : "", spec: f("SpecID").replace(/\D/g, "") };
 }
 app.get("/api/psacert/check", (req, res) => res.json({ on: !!PSA_TOKEN }));
 app.get("/api/psacert", async (req, res) => {
@@ -1245,6 +1245,213 @@ app.get("/api/psacert", async (req, res) => {
     await kv.set("psa:" + n, hit, 90 * 86400);
   }
   psaMem.set(n, hit); res.json(hit);
+});
+
+// ---- PSA graded prices from PSA's own sold-price record (Auction Prices Realized) ----
+// PSA records real sales of PSA slabs (eBay, Goldin, Heritage, Fanatics and other auction houses) for every card,
+// with the average and most recent price at each grade. It costs nothing and uses no eBay lookups, but psacard.com
+// now asks visitors to sign in with a Collectors account. Make a free account just for Price Plot, sign in on
+// psacard.com in Chrome, and paste the Cookie header of a psacard.com page into PSA_COOKIE in Render. It is only sent
+// to psacard.com, never logged. Each card's prices are kept for 24 hours, and requests to PSA go out one at a time.
+const PSA_COOKIE = (process.env.PSA_COOKIE || "").trim().replace(/^cookie:\s*/i, "");
+if (PSA_COOKIE) console.log("PSA sign-in cookie: set");
+const PSA_BASE = "https://www.psacard.com";
+const PSA_HEAD = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9" };
+let psaChain = Promise.resolve(), psaLastErr = "", psaLastOk = 0;
+const psaErr = (msg, code) => Object.assign(new Error(msg), { code });
+// one request at a time, at least 0.8 s apart, following same-site redirects by hand so a sign-in redirect is caught
+function psaGet(url) {
+  const run = psaChain.then(async () => {
+    try {
+      let u = url;
+      for (let hop = 0; hop < 4; hop++) {
+        const r = await fetch(u, { headers: { ...PSA_HEAD, ...(PSA_COOKIE ? { Cookie: PSA_COOKIE } : {}) }, redirect: "manual", signal: AbortSignal.timeout(15000) });
+        if (r.status >= 300 && r.status < 400) {
+          const loc = new URL(r.headers.get("location") || "/", u);
+          if (/signin|login/i.test(loc.href) || !/psacard\.com$/i.test(loc.hostname))
+            throw psaErr(PSA_COOKIE ? "PSA's sign-in cookie has expired: copy a fresh one into PSA_COOKIE in Render" : "PSA prices need the PSA_COOKIE sign-in cookie in Render", "signin");
+          u = loc.href; continue;
+        }
+        if (r.status === 403 || r.status === 429 || r.status === 503) throw psaErr("PSA is refusing requests from the server right now", "blocked");
+        if (r.status === 404) throw psaErr("PSA has no page for that card", "missing");
+        if (!r.ok) throw psaErr(`PSA returned ${r.status}`, "other");
+        const text = await r.text();
+        if (/just a moment|cf-chl|challenge-platform/i.test(text.slice(0, 4000)) && text.length < 40000) throw psaErr("PSA is refusing requests from the server right now", "blocked");
+        psaLastOk = Date.now(); psaLastErr = "";
+        return { text, url: u };
+      }
+      throw psaErr("PSA redirected too many times", "other");
+    } catch (e) { psaLastErr = e.message; throw e; }
+  });
+  psaChain = run.catch(() => {}).then(() => new Promise((ok) => setTimeout(ok, 800)));
+  return run;
+}
+
+const psaMoney = (v) => { const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/[$,\s]/g, "")); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null; };
+const psaGradeKey = (g) => { const m = /(\d+(?:\.5)?)/.exec(String(g ?? "")); return m ? String(+m[1]) : /auth/i.test(String(g)) ? "Auth" : null; };
+const psaText = (html) => html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&middot;|&#183;/g, "·").replace(/\s+/g, " ");
+// every JSON object embedded in the page's scripts (Next.js data, JSON-LD and the like)
+function psaJsonBlobs(html) {
+  const out = [];
+  for (const m of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const body = m[1].trim(); if (!body || body.length < 20) continue;
+    if (/^[\[{]/.test(body)) { try { out.push(JSON.parse(body)); continue; } catch {} }
+    // self.__next_f.push([1,"...json..."]) chunks from Next.js
+    for (const c of body.matchAll(/__next_f\.push\(\[\d+,\s*("(?:[^"\\]|\\.)*")\]\)/g)) {
+      try { const s = JSON.parse(c[1]); const i = s.indexOf(":"); for (const part of [s, s.slice(i + 1)]) { try { out.push(JSON.parse(part)); break; } catch {} } } catch {}
+    }
+  }
+  return out;
+}
+function psaWalk(v, fn, depth = 0) {
+  if (!v || typeof v !== "object" || depth > 40) return;
+  if (Array.isArray(v)) { for (const x of v) psaWalk(x, fn, depth + 1); return; }
+  fn(v); for (const k in v) psaWalk(v[k], fn, depth + 1);
+}
+const psaKey = (o, re) => { for (const k in o) if (re.test(k) && o[k] != null && typeof o[k] !== "object") return o[k]; return undefined; };
+
+// A card's page: prices by grade, and each recorded sale (date, grade, price, where it sold)
+function psaParse(html) {
+  const grades = {}, sales = [];
+  const addSale = (t, grade, price, venue, cert) => {
+    const g = psaGradeKey(grade), px = psaMoney(price), time = typeof t === "number" ? (t < 1e12 ? t * 1000 : t) : Date.parse(t);
+    if (!g || !px || !(time > 0)) return;
+    // the same sale read twice (page data and page text, dates in different time zones)
+    if (sales.some((s) => s.grade === g && s.price === px && Math.abs(s.t - time) < 1.5 * 864e5)) return;
+    sales.push({ t: time, grade: g, price: px, venue: String(venue || "").trim().slice(0, 40), cert: cert ? String(cert) : "" });
+  };
+  // 1) data embedded in the page
+  for (const blob of psaJsonBlobs(html)) psaWalk(blob, (o) => {
+    const grade = psaKey(o, /^(grade|gradeValue|cardGrade|psaGrade|gradeName)$/i);
+    if (grade == null) return;
+    const price = psaKey(o, /^(price|salePrice|soldPrice|realizedPrice|amount|finalPrice|hammerPrice)$/i), date = psaKey(o, /^(date|saleDate|soldDate|endDate|auctionDate|soldAt|dateSold)$/i);
+    if (price != null && date != null) return addSale(date, grade, price, psaKey(o, /^(auctionHouse|venue|source|marketplace|seller|auctionHouseName)$/i), psaKey(o, /^(cert|certNumber|certNo)$/i));
+    const avg = psaKey(o, /^(average|avg|averagePrice|avgPrice)$/i), last = psaKey(o, /^(mostRecent|mostRecentPrice|latestPrice|lastPrice|recentPrice)$/i), pop = psaKey(o, /^(population|pop|count|gradeCount)$/i);
+    const g = psaGradeKey(grade);
+    if (g && (avg != null || last != null)) grades[g] = { avg: psaMoney(avg), last: psaMoney(last), pop: Number(pop) || null, n: Number(psaKey(o, /^(sales|salesCount|numSales|count)$/i)) || null };
+  });
+  // 2) the page's text: the "prices by grade" table ("PSA 10 $227.50 $102.74 335 0") and the sales list
+  const text = psaText(html);
+  for (const m of text.matchAll(/\bPSA\s+(10|[1-9](?:\.5)?|1\.5|Auth)\s+(\$[\d,]+(?:\.\d+)?|-|—)\s+(\$[\d,]+(?:\.\d+)?|-|—)\s+([\d,]+)\s+([\d,]+)/g)) {
+    const g = psaGradeKey(m[1]); if (!g || grades[g]) continue;
+    grades[g] = { last: psaMoney(m[2]), avg: psaMoney(m[3]), pop: +m[4].replace(/,/g, "") || null, n: null };
+  }
+  {
+    const dates = [...text.matchAll(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2}, \d{4}\b/g)];
+    dates.forEach((d, i) => {
+      const chunk = text.slice(d.index, Math.min(d.index + 220, i + 1 < dates.length ? dates[i + 1].index : text.length));
+      const g = /\bPSA\s+(10|[1-9](?:\.5)?|1\.5)\b/.exec(chunk), p = /\$\s?([\d,]+(?:\.\d{1,2})?)/.exec(chunk);
+      const v = /\b(eBay|Goldin|Heritage|Fanatics(?: Collect)?|PWCC|ALT|Probstein|Memory Lane|REA|Lelands|Courtyard|Whatnot|[A-Z][\w&' ]{1,25} Auctions?)\b/.exec(chunk);
+      if (g && p) addSale(d[0], g[1], p[1], v && v[1]);
+    });
+  }
+  sales.sort((a, b) => b.t - a.t);
+  const title = (/<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(html) || /<title>([\s\S]*?)<\/title>/i.exec(html) || [])[1];
+  return { grades, sales: sales.slice(0, 400), title: title ? psaText(title).trim().slice(0, 160) : "" };
+}
+
+const psaMem2 = new Map();
+async function psaApr(spec) {
+  spec = String(spec).replace(/\D/g, ""); if (!spec) throw psaErr("No PSA card id", "other");
+  const m = psaMem2.get(spec); if (m && Date.now() - m.at < 24 * 3600e3) return m;
+  const saved = await kv.get("psaapr:" + spec); if (saved) { psaMem2.set(spec, saved); return saved; }
+  const { text, url } = await psaGet(`${PSA_BASE}/spec/psa/${spec}`);
+  const d = { spec, url, at: Date.now(), ...psaParse(text) };
+  if (!Object.keys(d.grades).length && !d.sales.length) throw psaErr("PSA's page for this card had no prices Price Plot could read", "unreadable");
+  psaMem2.set(spec, d); await kv.set("psaapr:" + spec, d, 24 * 3600);
+  return d;
+}
+
+// The price for one grade: the middle of recent sales at that grade, else PSA's own average for the grade
+function psaPick(d, grade) {
+  const g = psaGradeKey(grade), now = Date.now(), med = (a) => { a = a.slice().sort((u, w) => u - w); const n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; };
+  const at = d.sales.filter((s) => s.grade === g), r90 = at.filter((s) => now - s.t <= 90 * 864e5).slice(0, 12);
+  if (r90.length >= 3) return { px: med(r90.map((s) => s.price)), note: `PSA sales record · middle of ${r90.length} sales, last 90 days`, n: r90.length };
+  const yr = at.filter((s) => now - s.t <= 365 * 864e5).slice(0, 5);
+  if (yr.length) { const days = Math.max(1, Math.round((now - yr[0].t) / 864e5)); return { px: med(yr.map((s) => s.price)), note: `PSA sales record · ${yr.length === 1 ? "1 sale" : "middle of " + yr.length + " sales"}, newest ${days} day${days === 1 ? "" : "s"} ago`, n: yr.length }; }
+  const row = d.grades[g];
+  if (row && (row.last || row.avg)) {
+    if (at[0]) { const days = Math.round((now - at[0].t) / 864e5); return { px: at[0].price, note: `PSA sales record · last sale ${days > 365 ? Math.round(days / 365) + "+ years" : days + " days"} ago`, n: 1, old: true }; }
+    return row.last ? { px: row.last, note: "PSA sales record · most recent sale", n: 1 } : { px: row.avg, note: "PSA sales record · average of recorded sales", n: row.n };
+  }
+  return { px: null, note: `PSA has no recorded sales at PSA ${g}`, n: 0 };
+}
+
+// Find PSA's id for a card from its name and number, using PSA's own search
+const psaWords = (s) => norm(String(s || "")).replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/).filter((w) => w && !["the", "of", "and", "pokemon", "card", "holo", "ex", "rare"].includes(w));
+const psaNum = (n) => String(n || "").split("/")[0].replace(/^#/, "").replace(/^0+(?=\d)/, "").toLowerCase();
+async function psaFind(name, num, set, jp) {
+  const key = ["psaspec", norm(name), psaNum(num), norm(set || ""), jp ? "jp" : ""].join("|");
+  const saved = await kv.get(key); if (saved) return saved;
+  const nameW = psaWords(name), setW = psaWords(set).filter((w) => !nameW.includes(w)), n = psaNum(num);
+  if (!nameW.length) throw psaErr("Need the card's name to find it on PSA", "other");
+  const q = [name.replace(/\([^)]*\)/g, " "), n].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  const { text: html } = await psaGet(`${PSA_BASE}/auctionprices/search?q=${encodeURIComponent(q)}`);
+  const cands = new Map();
+  const add = (spec, label, number, setName) => { spec = String(spec || "").replace(/\D/g, ""); if (!spec) return; const c = cands.get(spec) || { spec, label: "", number: "", set: "" }; c.label ||= label || ""; c.number ||= number || ""; c.set ||= setName || ""; cands.set(spec, c); };
+  for (const blob of psaJsonBlobs(html)) psaWalk(blob, (o) => {
+    const spec = psaKey(o, /^(specId|specID|SpecID|spec_id)$/); if (spec == null) return;
+    add(spec, psaKey(o, /^(subject|Subject|name|title|description|cardName)$/), psaKey(o, /^(cardNumber|CardNumber|number|cardNo)$/), psaKey(o, /^(setName|SetName|brand|Brand|set|category)$/));
+  });
+  for (const m of html.matchAll(/href="(\/(?:auctionprices\/[a-z0-9-]+\/([^/"?#]+)\/([^/"?#]+)\/(\d+)|spec\/psa\/(\d+))[^"]*)"(?=([\s\S]{0,400}))/gi)) {
+    const near = psaText(m[6].split(/<a\b|href=/i)[0].replace(/^[^>]*>/, "")), num2 = (/#\s?([A-Za-z]{0,4}\d{1,4}[a-z]?)\b/.exec(near) || [])[1] || "";
+    add(m[4] || m[5], [m[3] ? m[3].replace(/-/g, " ") : "", near.slice(0, 120)].join(" "), num2, m[2] ? m[2].replace(/-/g, " ") : "");
+  }
+  const scored = [...cands.values()].map((c) => {
+    const lw = psaWords(c.label + " " + c.set), all = new Set(lw);
+    if (!nameW.every((w) => all.has(w) || all.has(w + "s"))) return null;
+    let s = 10 + setW.filter((w) => all.has(w)).length;
+    const isJp = all.has("japanese") || all.has("japan");
+    s += jp ? (isJp ? 4 : -6) : isJp ? -6 : 0;
+    const cn = psaNum(c.number);
+    if (n && cn) { if (cn !== n) return null; s += 8; }
+    return { ...c, s, numOk: !!(n && cn) };
+  }).filter(Boolean).sort((a, b) => b.s - a.s);
+  if (!scored.length) throw psaErr("PSA's sales record has no card matching that name" + (n ? " and number" : ""), "nomatch");
+  const top = scored[0];
+  // several cards by that name and no way to check the number: don't guess
+  if (!top.numOk && scored.length > 1 && scored[1].s >= top.s) throw psaErr("PSA has several cards by that name: look it up by cert number instead", "ambiguous");
+  const hit = { spec: top.spec, label: top.label.replace(/\s+/g, " ").trim().slice(0, 120), sure: top.numOk };
+  await kv.set(key, hit, 30 * 86400);
+  return hit;
+}
+
+async function psaCertSpec(n) {
+  let hit = psaMem.get(n) || (await kv.get("psa:" + n));
+  if ((!hit || !hit.spec) && PSA_TOKEN) {
+    const r = await fetch("https://api.psacard.com/publicapi/cert/GetByCertNumber/" + n, { headers: { Authorization: "bearer " + PSA_TOKEN }, signal: AbortSignal.timeout(12000) });
+    const j = r.ok ? await r.json().catch(() => null) : null; const c = psaCard(j);
+    if (c) { hit = c; psaMem.set(n, c); await kv.set("psa:" + n, c, 90 * 86400); }
+  }
+  return hit && hit.spec ? hit.spec : null;
+}
+
+app.get("/api/psaprice/check", (req, res) => res.json({ on: !!PSA_COOKIE, lastError: psaLastErr || null, lastOk: psaLastOk || null }));
+// ?grade=PSA 10 plus one of: spec (PSA's card id), cert (a slab's cert number), or name + num (+ set, jp=1)
+app.get("/api/psaprice", async (req, res) => {
+  if (!PSA_COOKIE) return res.status(503).json({ error: "PSA prices aren't set up yet", off: true });
+  const grade = String(req.query.grade || "10");
+  if (!psaGradeKey(grade)) return res.status(400).json({ error: "Which PSA grade?" });
+  try {
+    let spec = String(req.query.spec || "").replace(/\D/g, ""), match = null;
+    const cert = String(req.query.cert || "").replace(/\D/g, "");
+    if (!spec && cert.length >= 6) spec = (await psaCertSpec(cert)) || "";
+    if (!spec) { match = await psaFind(String(req.query.name || "").slice(0, 120), String(req.query.num || "").slice(0, 20), String(req.query.set || "").slice(0, 80), req.query.jp === "1"); spec = match.spec; }
+    const d = await psaApr(spec), pick = psaPick(d, grade), g = psaGradeKey(grade);
+    res.json({ spec, url: d.url, title: d.title, match, grade: g, ...pick, sure: !match || match.sure, grades: d.grades, sales: d.sales.filter((s) => s.grade === g).slice(0, 30), at: d.at });
+  } catch (e) {
+    if (!e.code) throw e;
+    res.status(e.code === "signin" || e.code === "blocked" ? 502 : 404).json({ error: e.message, code: e.code });
+  }
+});
+// Hidden: how a PSA card page reads, to check the setup or fix the reader if PSA changes its pages. /api/psaprice/debug?spec=544027
+app.get("/api/psaprice/debug", async (req, res) => {
+  if (!PSA_COOKIE) return res.json({ on: false });
+  const spec = String(req.query.spec || "544027").replace(/\D/g, "");
+  try {
+    const { text, url } = await psaGet(`${PSA_BASE}/spec/psa/${spec}`), d = psaParse(text);
+    res.json({ on: true, url, bytes: text.length, title: d.title, grades: d.grades, salesFound: d.sales.length, firstSales: d.sales.slice(0, 5), scripts: psaJsonBlobs(text).length, textStart: psaText(text).slice(0, 1500) });
+  } catch (e) { res.json({ on: true, error: e.message, code: e.code || null }); }
 });
 
 app.get("/api/tcgprice", async (req, res) => {
