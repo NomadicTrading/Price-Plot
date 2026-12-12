@@ -159,8 +159,11 @@ const buy = () => !D.trade.give.length, baseK = () => (buy() ? "cashPct" : "pct"
 const pctOf = (c) => (C.per && C.cardPct[c.id] != null ? C.cardPct[c.id] : C[baseK()]);
 function math() {
   const t = D.trade, out = t.give.reduce((a, c) => a + val(c), 0), mine = t.get.reduce((a, c) => a + val(c), 0);
-  const credit = t.get.reduce((a, c) => a + val(c) * pctOf(c) / 100, 0), bal = credit + C.cashIn - out - C.cashOut;
-  return { out, mine, credit, bal, need: !buy() && C.pct > 0 ? Math.max(0, out + C.cashOut - C.cashIn) / (C.pct / 100) : null, cash: mine * C.cashPct / 100, trade: mine * C.pct / 100 };
+  const credit = t.get.reduce((a, c) => a + val(c) * pctOf(c) / 100, 0);
+  // the vendor's cash in a trade buys the rest of your cards at the cash %, not the trade %
+  const r = !buy() && mine > 0 && credit > 0 && C.cashPct > 0 ? (credit / mine) / (C.cashPct / 100) : 1;
+  const bal = credit + C.cashIn - out - C.cashOut * r;
+  return { out, mine, credit, bal, need: !buy() && C.pct > 0 ? Math.max(0, out + C.cashOut * r - C.cashIn) / (C.pct / 100) : null, cash: mine * C.cashPct / 100, trade: mine * C.pct / 100 };
 }
 function fresh() {
   const t = D.trade, cardPct = {}, base = t.give.length ? t.pct : t.cashPct; t.get.forEach((c) => { if (c.pct != null && c.pct !== base) cardPct[c.id] = c.pct; });

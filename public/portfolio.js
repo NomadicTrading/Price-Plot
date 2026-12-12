@@ -66,11 +66,15 @@ function trMath() {
   const getMk = TRD.get.reduce((a, c) => a + (trEach(c) || 0) * trQ(c), 0);
   const credit = TRD.get.reduce((a, c) => a + (trEach(c) || 0) * trQ(c) * trPctOf(c) / 100, 0);
   const auto = trCashAuto();
-  if (auto) { const left = Math.round((credit - give) * 100) / 100; TRD.cashIn = left < 0 ? -left : 0; TRD.cashOut = left > 0 ? left : 0; TRD.cashAuto = true; }
-  const cin = +TRD.cashIn || 0, cout = +TRD.cashOut || 0;
-  const pos = credit + cin - give - cout, owed = auto ? give : Math.max(0, give + cout - cin);
-  const missing = [...TRD.give, ...TRD.get].filter((c) => !(trEach(c) > 0)).length;
   const mode = trMode();
+  // Cash you pay out in a trade is paid at the cash offer %, not the trade %: whatever of their cards isn't covered by
+  // your cards is bought for cash. r = credit dollars per cash dollar (e.g. 85% trade / 70% cash = 1.214).
+  const r = mode === "trade" && getMk > 0 && credit > 0 && TRD.cashPct > 0 ? (credit / getMk) / (TRD.cashPct / 100) : 1;
+  const left = credit - give;
+  if (auto) { const v = Math.round(Math.abs(left) / (left > 0 ? r : 1) * 100) / 100; TRD.cashIn = left < 0 ? v : 0; TRD.cashOut = left > 0 ? v : 0; TRD.cashAuto = true; }
+  const cin = +TRD.cashIn || 0, cout = +TRD.cashOut || 0;
+  const pos = auto && left > 0 ? 0 : credit + cin - give - cout * r, owed = auto ? give : Math.max(0, give + cout * r - cin);
+  const missing = [...TRD.give, ...TRD.get].filter((c) => !(trEach(c) > 0)).length;
   return { mode, give, getMk, credit, pos, cin, cout, need: mode === "trade" && credit < give - 0.005 && TRD.pct > 0 ? owed / (TRD.pct / 100) : null, cash: getMk * (TRD.cashPct || 0) / 100, missing };
 }
 // A graded card that isn't in the portfolio: the middle price of its recent eBay sales at that exact grade
