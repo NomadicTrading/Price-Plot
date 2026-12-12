@@ -93,18 +93,41 @@ const trGpxKey = (c) => queryFor(c, shortGrade(c.grade)).toLowerCase() + (isJp(c
 const trAgo = (t) => { const h = Math.round((Date.now() - t) / 36e5); return h < 1 ? "just now" : h < 24 ? h + "h ago" : Math.round(h / 24) + "d ago"; };
 // a graded card with no price that the row can fetch one for
 const trGAsk = (c) => trGraded(c) && !(c.own > 0) && trEach(c) == null;
-const trGBtn = (c) => (trGAsk(c) ? `<button type="button" class="pill tr-gb" data-tgp="${c.id}" ${c.gBusy ? "disabled" : ""}>${c.gBusy === 2 ? "Checking PSA…" : c.gBusy ? "Checking eBay…" : "Get eBay price"}</button>` : "");
+const trGBtn = (c) => trPsaHTML(c) + (trGAsk(c) ? `<button type="button" class="pill tr-gb" data-tgp="${c.id}" ${c.gBusy ? "disabled" : ""}>${c.gBusy === 2 ? "Checking PSA…" : c.gBusy ? "Checking eBay…" : "Get eBay price"}</button>` : "");
 /* PSA graded cards: PSA's own record of sold prices for that card and grade (no eBay lookup). Found by the slab's
    cert number when it was looked up that way, otherwise by the card's name and number. Falls back to "Get eBay price". */
 let trPsaOn = null;
+const trIsPsa = (c) => trGraded(c) && /^PSA /.test(shortGrade(c.grade));
+// which PSA card the price came from, with "Not this card?" to pick another (saved for everyone from then on)
+function trPsaHTML(c) {
+  if (!trIsPsa(c)) return "";
+  const others = (c.psaCands || []).filter((x) => x.spec !== c.psaSpec);
+  let h = c.psaLbl ? `<div class="tr-psa"><span>PSA match: <b>${esc(c.psaLbl)}</b>${c.psaSure ? "" : ` <em>· check this</em>`}</span><button type="button" class="pill" data-tpsx="${c.id}">${c.psaOpen ? "Close" : "Not this card?"}</button></div>` : "";
+  if (c.psaOpen || (!c.psaLbl && others.length)) h += `<div class="tr-psal">${!c.psaLbl ? `<div class="mu">Which one is it?</div>` : ""}${others.length ? others.map((x) => `<button type="button" class="tr-psac" data-tpsc="${c.id}|${x.spec}">${esc(x.label)}</button>`).join("") : `<div class="mu">PSA's search found no other cards. Look the slab up by cert number to be sure.</div>`}</div>`;
+  return h;
+}
+async function trPsaChoose(c, spec) {
+  const x = (c.psaCands || []).find((y) => y.spec === spec); if (!x) return;
+  c.psaSpec = spec; c.psaLbl = x.label; c.psaSure = true; c.psaOpen = false; c.px = null; c.pxNote = "";
+  const all = trGpx(); delete all[trGpxKey(c)]; try { localStorage.setItem(TR_GPX, JSON.stringify(all)); } catch {}
+  if (c.tcgId) fetch("/api/psamatch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tcg: c.tcgId, print: c.var || "", spec, label: x.label }) }).catch(() => {});
+  trSave(); trDraw(); trPsaPrice(c);
+}
 async function trPsaPrice(c) {
   const gi = selGrade(shortGrade(c.grade)); if (!gi || gi.g !== "PSA" || c.gBusy) return;
   if (trPsaOn === null) { try { trPsaOn = !!(await getJSON("/api/psaprice/check")).on; } catch { trPsaOn = false; } }
   if (!trPsaOn) return;
+  // another printing (1st Edition, reverse holo...) is another PSA card, unless the slab's cert number said which
+  if ((c.psaVar ?? c.var) !== c.var && !c.cert) { c.psaSpec = ""; c.psaLbl = ""; c.psaCands = []; c.psaOpen = false; }
+  c.psaVar = c.var;
   const k = [c.cond, c.var, c.grade].join("|"); c.gBusy = 2; trDraw();
   try {
-    const j = await getJSON("/api/psaprice?" + new URLSearchParams({ grade: String(gi.n), spec: c.psaSpec || "", cert: c.cert || "", name: ebName(c.name), num: c.num || "", set: c.set || "", jp: isJp(c) ? "1" : "" }));
+    const r = await fetch("/api/psaprice?" + new URLSearchParams({ grade: String(gi.n), spec: c.psaSpec || "", cert: c.cert || "", name: ebName(c.name), num: c.num || "", set: c.set || "", jp: isJp(c) ? "1" : "", tcg: c.tcgId || "", print: c.var || "" }));
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (j.cands && j.cands.length) { c.psaCands = j.cands; c.psaLbl = ""; } throw new Error(j.error || "PSA didn't answer"); }
     if (j.spec) c.psaSpec = j.spec;
+    c.psaLbl = j.label || c.psaLbl || ""; c.psaSure = !!(j.sure || j.saved || c.cert || (c.psaSure && c.psaLbl));
+    if (j.match && j.match.cands && j.match.cands.length) c.psaCands = j.match.cands;
     if ([c.cond, c.var, c.grade].join("|") === k && !(c.px > 0)) {
       if (j.px > 0) {
         c.px = j.px; c.pxNote = j.note + (j.sure ? "" : " · found by name only, check the card");
@@ -472,6 +495,8 @@ document.addEventListener("click", (e) => {
   else if (d.tsug != null) { const s = trSug[+d.tsug]; if (s) { trAddFound(s, d.tside); trSug = []; trSugSide = ""; render(); } }
   else if (d.tcert) { const i = $("tr-cert-" + d.tcert); trCert(d.tcert, i ? i.value : ""); }
   else if (d.tcertx) { trCertPend = null; render(); }
+  else if (d.tpsx) { const c = [...TRD.give, ...TRD.get].find((x) => x.id === d.tpsx); if (c) { c.psaOpen = !c.psaOpen; trDraw(); } }
+  else if (d.tpsc) { const [id, spec] = d.tpsc.split("|"), c = [...TRD.give, ...TRD.get].find((x) => x.id === id); if (c) trPsaChoose(c, spec); }
   else if (d.tgp) { const c = [...TRD.give, ...TRD.get].find((x) => x.id === d.tgp); if (c) trGradedLookup(c); }
   else if (d.tdel) { TRD.give = TRD.give.filter((c) => c.id !== d.tdel); TRD.get = TRD.get.filter((c) => c.id !== d.tdel); trSave(); render(); }
   else if (d.tpp) { trSetPct(+d.tpp); trSave(); const n = $("tr-pct"), r = $("tr-rg"); if (n) n.value = trAP(); if (r) r.value = trAP(); trDraw(); trRowsPct(); }

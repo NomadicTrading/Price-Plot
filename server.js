@@ -1377,41 +1377,65 @@ function psaPick(d, grade) {
   return { px: null, note: `PSA has no recorded sales at PSA ${g}`, n: 0 };
 }
 
-// Find PSA's id for a card from its name and number, using PSA's own search
-const psaWords = (s) => norm(String(s || "")).replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/).filter((w) => w && !["the", "of", "and", "pokemon", "card", "holo", "ex", "rare"].includes(w));
+// Find PSA's id for a card using what TCGplayer knows about it: name, card number, set, the set's year, printing
+// (1st Edition, reverse holo...) and language. PSA's search gives the candidates; each is scored on how many of those
+// line up. A match you confirm (or one made from a slab's cert number) is saved for good, per TCGplayer card and printing.
+const psaWords = (s) => norm(String(s || "")).replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/).filter((w) => w && !["the", "of", "and", "pokemon", "card", "cards", "holo", "ex", "rare", "en", "tcg"].includes(w));
 const psaNum = (n) => String(n || "").split("/")[0].replace(/^#/, "").replace(/^0+(?=\d)/, "").toLowerCase();
-async function psaFind(name, num, set, jp) {
-  const key = ["psaspec", norm(name), psaNum(num), norm(set || ""), jp ? "jp" : ""].join("|");
+const psaMapKey = (tcgId, print) => tcgId ? `psamap:${String(tcgId).replace(/\D/g, "")}|${/1st/i.test(print || "") ? "1st" : /reverse/i.test(print || "") ? "rev" : /shadowless/i.test(print || "") ? "sl" : "std"}` : "";
+async function psaSetYear(set, jp) {
+  if (!set || jp) return null;
+  const key = "psayear:" + norm(set), hit = await kv.get(key); if (hit) return hit.y || null;
+  let y = null;
+  try { const c = (await ptcg(`set.name:"${String(set).replace(/"/g, "")}"`, 1))[0]; y = Number(String(c?.set?.releaseDate || "").slice(0, 4)) || null; } catch { return null; }
+  await kv.set(key, { y }, 180 * 86400); return y;
+}
+async function psaFind(name, num, set, jp, print, tcgId) {
+  const mk = psaMapKey(tcgId, print);
+  if (mk) { const m = await kv.get(mk); if (m && m.spec) return { ...m, sure: true, saved: true }; }
+  const key = ["psaspec2", tcgId || "", norm(name), psaNum(num), norm(set || ""), jp ? "jp" : "", norm(print || "")].join("|");
   const saved = await kv.get(key); if (saved) return saved;
-  const nameW = psaWords(name), setW = psaWords(set).filter((w) => !nameW.includes(w)), n = psaNum(num);
+  const nameW = psaWords(name), setW = psaWords(set).filter((w) => !nameW.includes(w)), n = psaNum(num), year = await psaSetYear(set, jp);
+  const want1st = /1st|first ed/i.test(print || "") || /\b1st\b/i.test(name), wantRev = /reverse/i.test(print || ""), wantSl = /shadowless/i.test([print, name, set].join(" "));
+  const wantStamp = /stamp|staff|prerelease|pre-release/i.test(name);
   if (!nameW.length) throw psaErr("Need the card's name to find it on PSA", "other");
-  const q = [name.replace(/\([^)]*\)/g, " "), n].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-  const { text: html } = await psaGet(`${PSA_BASE}/auctionprices/search?q=${encodeURIComponent(q)}`);
   const cands = new Map();
-  const add = (spec, label, number, setName) => { spec = String(spec || "").replace(/\D/g, ""); if (!spec) return; const c = cands.get(spec) || { spec, label: "", number: "", set: "" }; c.label ||= label || ""; c.number ||= number || ""; c.set ||= setName || ""; cands.set(spec, c); };
-  for (const blob of psaJsonBlobs(html)) psaWalk(blob, (o) => {
-    const spec = psaKey(o, /^(specId|specID|SpecID|spec_id)$/); if (spec == null) return;
-    add(spec, psaKey(o, /^(subject|Subject|name|title|description|cardName)$/), psaKey(o, /^(cardNumber|CardNumber|number|cardNo)$/), psaKey(o, /^(setName|SetName|brand|Brand|set|category)$/));
-  });
-  for (const m of html.matchAll(/href="(\/(?:auctionprices\/[a-z0-9-]+\/([^/"?#]+)\/([^/"?#]+)\/(\d+)|spec\/psa\/(\d+))[^"]*)"(?=([\s\S]{0,400}))/gi)) {
-    const near = psaText(m[6].split(/<a\b|href=/i)[0].replace(/^[^>]*>/, "")), num2 = (/#\s?([A-Za-z]{0,4}\d{1,4}[a-z]?)\b/.exec(near) || [])[1] || "";
-    add(m[4] || m[5], [m[3] ? m[3].replace(/-/g, " ") : "", near.slice(0, 120)].join(" "), num2, m[2] ? m[2].replace(/-/g, " ") : "");
+  const add = (spec, label, number, setName) => { spec = String(spec || "").replace(/\D/g, ""); if (!spec) return; const c = cands.get(spec) || { spec, label: "", number: "", set: "" }; c.label ||= String(label || ""); c.number ||= String(number || ""); c.set ||= String(setName || ""); cands.set(spec, c); };
+  // two searches: name with number, and name with set (PSA's search can miss the card with one or the other)
+  const qs = [...new Set([[name.replace(/\([^)]*\)/g, " "), n].filter(Boolean).join(" "), set ? [name.replace(/\([^)]*\)/g, " "), set].join(" ") : ""].map((q) => q.replace(/\s+/g, " ").trim()).filter(Boolean))];
+  for (const q of qs) {
+    const { text: html } = await psaGet(`${PSA_BASE}/auctionprices/search?q=${encodeURIComponent(q)}`);
+    for (const blob of psaJsonBlobs(html)) psaWalk(blob, (o) => {
+      const spec = psaKey(o, /^(specId|specID|SpecID|spec_id)$/); if (spec == null) return;
+      add(spec, [psaKey(o, /^(year|Year)$/), psaKey(o, /^(subject|Subject|name|title|description|cardName)$/), psaKey(o, /^(variety|Variety)$/)].filter(Boolean).join(" "), psaKey(o, /^(cardNumber|CardNumber|number|cardNo)$/), psaKey(o, /^(setName|SetName|brand|Brand|set|category)$/));
+    });
+    for (const m of html.matchAll(/href="(\/(?:auctionprices\/[a-z0-9-]+\/([^/"?#]+)\/([^/"?#]+)\/(\d+)|spec\/psa\/(\d+))[^"]*)"(?=([\s\S]{0,400}))/gi)) {
+      const near = psaText(m[6].split(/<a\b|href=/i)[0].replace(/^[^>]*>/, "")), num2 = (/#\s?([A-Za-z]{0,4}\d{1,4}[a-z]?)\b/.exec(near) || [])[1] || "";
+      add(m[4] || m[5], near.slice(0, 140) || (m[3] ? m[3].replace(/-/g, " ") : ""), num2, m[2] ? m[2].replace(/-/g, " ") : "");
+    }
   }
   const scored = [...cands.values()].map((c) => {
-    const lw = psaWords(c.label + " " + c.set), all = new Set(lw);
+    const txt = norm(c.set + " " + c.label), lw = psaWords(txt), all = new Set(lw);
     if (!nameW.every((w) => all.has(w) || all.has(w + "s"))) return null;
-    let s = 10 + setW.filter((w) => all.has(w)).length;
-    const isJp = all.has("japanese") || all.has("japan");
-    s += jp ? (isJp ? 4 : -6) : isJp ? -6 : 0;
+    let s = 10; const why = [];
     const cn = psaNum(c.number);
-    if (n && cn) { if (cn !== n) return null; s += 8; }
-    return { ...c, s, numOk: !!(n && cn) };
+    if (n && cn) { if (cn !== n) return null; s += 8; why.push("number"); }
+    const cy = +((/\b(19[89]\d|20[0-4]\d)\b/.exec(c.set + " " + c.label) || [])[1] || 0);
+    if (year && cy) { if (cy === year) { s += 4; why.push("year"); } else if (Math.abs(cy - year) === 1) s += 1; else s -= 6; }
+    if (setW.length) { const f = setW.filter((w) => all.has(w)).length / setW.length; s += Math.round(6 * f); if (f >= 0.5) why.push("set"); else if (f === 0) s -= 3; }
+    const isJp = all.has("japanese") || all.has("japan");
+    s += jp ? (isJp ? 4 : -8) : isJp ? -8 : 0;
+    const has1st = /\b1st\b|first edition/.test(txt), hasRev = /\breverse\b|rev foil/.test(txt), hasSl = /shadowless/.test(txt), hasStamp = /\bstamp|staff|prerelease|pre release/.test(txt);
+    if (want1st !== has1st) s -= 8; if (wantRev !== hasRev) s -= 6; if (wantSl !== hasSl) s -= 6; if (!wantStamp && hasStamp) s -= 4;
+    const setTxt = c.set.replace(/\b[a-z]/g, (x) => x.toUpperCase()), lbl = c.label.replace(/\s+/g, " ").trim();
+    return { spec: c.spec, label: [setTxt, lbl, cn && !lbl.includes("#") ? "#" + c.number : ""].filter(Boolean).join(" · "), s, numOk: why.includes("number"), why };
   }).filter(Boolean).sort((a, b) => b.s - a.s);
-  if (!scored.length) throw psaErr("PSA's sales record has no card matching that name" + (n ? " and number" : ""), "nomatch");
-  const top = scored[0];
-  // several cards by that name and no way to check the number: don't guess
-  if (!top.numOk && scored.length > 1 && scored[1].s >= top.s) throw psaErr("PSA has several cards by that name: look it up by cert number instead", "ambiguous");
-  const hit = { spec: top.spec, label: top.label.replace(/\s+/g, " ").trim().slice(0, 120), sure: top.numOk };
+  const list = scored.slice(0, 8).map((c) => ({ spec: c.spec, label: c.label.slice(0, 140) }));
+  if (!scored.length) throw Object.assign(psaErr("PSA's sales record has no card matching that name" + (n ? " and number" : ""), "nomatch"), { cands: [] });
+  const top = scored[0], gap = scored[1] ? top.s - scored[1].s : 99;
+  // too close to call: show the choices instead of guessing
+  if (gap < 3 && !(top.numOk && gap > 0)) throw Object.assign(psaErr("PSA has several cards that could be this one: pick the right one", "ambiguous"), { cands: list });
+  const hit = { spec: top.spec, label: top.label.slice(0, 140), sure: top.numOk && (top.why.includes("year") || top.why.includes("set")) && gap >= 3, cands: list };
   await kv.set(key, hit, 30 * 86400);
   return hit;
 }
@@ -1435,14 +1459,22 @@ app.get("/api/psaprice", async (req, res) => {
   try {
     let spec = String(req.query.spec || "").replace(/\D/g, ""), match = null;
     const cert = String(req.query.cert || "").replace(/\D/g, "");
-    if (!spec && cert.length >= 6) spec = (await psaCertSpec(cert)) || "";
-    if (!spec) { match = await psaFind(String(req.query.name || "").slice(0, 120), String(req.query.num || "").slice(0, 20), String(req.query.set || "").slice(0, 80), req.query.jp === "1"); spec = match.spec; }
+    const tcgId = String(req.query.tcg || "").replace(/\D/g, "").slice(0, 12), print = String(req.query.print || "").slice(0, 40);
+    if (!spec && cert.length >= 6) { spec = (await psaCertSpec(cert)) || ""; if (spec && tcgId) await kv.set(psaMapKey(tcgId, print), { spec, label: "matched by cert number", by: "cert" }); }
+    if (!spec) { match = await psaFind(String(req.query.name || "").slice(0, 120), String(req.query.num || "").slice(0, 20), String(req.query.set || "").slice(0, 80), req.query.jp === "1", print, tcgId); spec = match.spec; }
     const d = await psaApr(spec), pick = psaPick(d, grade), g = psaGradeKey(grade);
-    res.json({ spec, url: d.url, title: d.title, match, grade: g, ...pick, sure: !match || match.sure, grades: d.grades, sales: d.sales.filter((s) => s.grade === g).slice(0, 30), at: d.at });
+    res.json({ spec, url: d.url, title: d.title, label: match && match.label && match.by !== "cert" ? match.label : d.title, saved: !!(match && match.saved), match, grade: g, ...pick, sure: !match || match.sure, grades: d.grades, sales: d.sales.filter((s) => s.grade === g).slice(0, 30), at: d.at });
   } catch (e) {
     if (!e.code) throw e;
-    res.status(e.code === "signin" || e.code === "blocked" ? 502 : 404).json({ error: e.message, code: e.code });
+    res.status(e.code === "signin" || e.code === "blocked" ? 502 : 404).json({ error: e.message, code: e.code, cands: e.cands || [] });
   }
+});
+// "Not this card?": the PSA card picked for a TCGplayer card and printing, saved for everyone from now on
+app.post("/api/psamatch", express.json({ limit: "4kb" }), async (req, res) => {
+  const b = req.body || {}, spec = String(b.spec || "").replace(/\D/g, "").slice(0, 12), mk = psaMapKey(b.tcg, b.print);
+  if (!spec || !mk) return res.status(400).json({ error: "Need the TCGplayer card and the PSA card" });
+  await kv.set(mk, { spec, label: String(b.label || "").slice(0, 140), by: "user", at: Date.now() });
+  res.json({ ok: true });
 });
 // Hidden: how a PSA card page reads, to check the setup or fix the reader if PSA changes its pages. /api/psaprice/debug?spec=544027
 app.get("/api/psaprice/debug", async (req, res) => {
