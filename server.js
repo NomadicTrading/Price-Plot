@@ -1529,6 +1529,18 @@ app.get("/api/psaprice/debug", async (req, res) => {
   } catch (e) { res.json({ on: true, error: e.message, code: e.code || null }); }
 });
 
+// Printing names differ between sources: Collectr's "1st Edition Holofoil" is TCGplayer's "1st Edition" on vintage
+// cards, and a plain "Holofoil" there is the "Unlimited" one. Finds the same printing in a product's list (or null).
+const printKey = (p) => { p = String(p || "").toLowerCase(); return /1st|first ed/.test(p) ? "1st" : /reverse/.test(p) ? "rev" : /shadowless/.test(p) ? "sl" : /unlimited/.test(p) ? "unl" : /holo/.test(p) ? "holo" : /normal/.test(p) ? "norm" : p; };
+function matchPrint(want, prints) {
+  if (!want || !prints || !prints.length) return null;
+  const w = String(want).toLowerCase(), ex = prints.find((p) => String(p).toLowerCase() === w); if (ex) return ex;
+  const k = printKey(want), plain = (x) => x === "holo" || x === "norm" || x === "unl";
+  const same = prints.filter((p) => { const pk = printKey(p); return pk === k || (plain(k) && plain(pk) && (k === "unl" || pk === "unl")); });
+  if (!same.length) return null;
+  const holo = /holo/i.test(want) && !/reverse/i.test(want);
+  return same.find((p) => /holo/i.test(p) === holo) || same[0];
+}
 app.get("/api/tcgprice", async (req, res) => {
   const id = String(req.query.id || "").replace(/\D/g, "").slice(0, 12);
   if (!id) return res.status(400).json({ error: "Missing TCGplayer product id" });
@@ -1542,7 +1554,7 @@ async function tcgMarket(id, condIn, printIn, jp, live) {
     try {
       const all = await jtById(id), lang = all.filter((r) => (jp ? /japan/i.test(r.lang) : /english/i.test(r.lang)));
       const pool = lang.length ? lang : all, prints = [...new Set(pool.map((r) => r.print.toLowerCase()))];
-      const use = print && prints.includes(print) ? print : (pool.find((r) => r.cond === "Near Mint") || pool[0] || {}).print?.toLowerCase();
+      const use = (matchPrint(print, prints) || "") || (pool.find((r) => r.cond === "Near Mint") || pool[0] || {}).print?.toLowerCase();
       const exact = pool.find((r) => r.print.toLowerCase() === use && r.cond === cond);
       if (exact) return { market: exact.m, cond, print: exact.print, est: false, live: true };
     } catch (e) { console.error("tcgprice live:", e.message); }
@@ -1553,7 +1565,7 @@ async function tcgMarket(id, condIn, printIn, jp, live) {
     let pool = rows.list.filter(langOk); if (!pool.length) pool = rows.list;
     const prints = [...new Set(pool.map((r) => r.print.toLowerCase()))];
     // the card's printing when TCGplayer has it; otherwise the printing with a Near Mint price (or any)
-    let use = print && prints.includes(print) ? print : null;
+    let use = matchPrint(print, prints);
     if (!use) use = (pool.find((r) => r.cond === "Near Mint") || pool[0] || {}).print?.toLowerCase() ?? null;
     const same = pool.filter((r) => r.print.toLowerCase() === use);
     const exact = same.find((r) => r.cond === cond);

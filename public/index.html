@@ -1016,6 +1016,18 @@ const TCOND_SEAL=[["Sealed","Sealed","var(--trend)"]];
 let tSeal=false,TCOND=TCOND_CARD;
 function tSetSeal(on){if(tSeal===on)return;tSeal=on;TCOND=on?TCOND_SEAL:TCOND_CARD;tconds=on?new Set(["Sealed"]):tconds.has("Sealed")?new Set(["Near Mint"]):tconds;tview=null;tsel=null}
 const TRNG=[["7","1W"],["30","1M"],["90","3M"],["180","6M"],["365","1Y"]];
+// Printing names differ between sources: Collectr's "1st Edition Holofoil" is TCGplayer's "1st Edition" on vintage
+// cards, and a plain "Holofoil" there is the "Unlimited" one. Finds the same printing in a product's list (or null).
+const printKey = (p) => { p = String(p || "").toLowerCase(); return /1st|first ed/.test(p) ? "1st" : /reverse/.test(p) ? "rev" : /shadowless/.test(p) ? "sl" : /unlimited/.test(p) ? "unl" : /holo/.test(p) ? "holo" : /normal/.test(p) ? "norm" : p; };
+function matchPrint(want, prints) {
+  if (!want || !prints || !prints.length) return null;
+  const w = String(want).toLowerCase(), ex = prints.find((p) => String(p).toLowerCase() === w); if (ex) return ex;
+  const k = printKey(want), plain = (x) => x === "holo" || x === "norm" || x === "unl";
+  const same = prints.filter((p) => { const pk = printKey(p); return pk === k || (plain(k) && plain(pk) && (k === "unl" || pk === "unl")); });
+  if (!same.length) return null;
+  const holo = /holo/i.test(want) && !/reverse/i.test(want);
+  return same.find((p) => /holo/i.test(p) === holo) || same[0];
+}
 let TM=null,tBasic=null,tQ="",tci=0,tprint="",tconds=new Set(["Near Mint"]),trng="90",tx=null;
 const pct=v=>v==null?"–":(v>0?"+":"")+(+v).toFixed(1)+"%";
 function tcgPrints(c){const o=[];c.variants.forEach(v=>{if(!o.includes(v.print))o.push(v.print)});return o}
@@ -1023,7 +1035,7 @@ function drawTcg(){
  const c=TM.cards[tci];if(!c)return;
  /* a sealed product: none of its prices are under a card condition (TCGplayer lists them as Sealed or Unopened) */
  tSetSeal(!!c.variants.length&&c.variants.every(v=>!CODE_OF[v.cond]));
- const prints=tcgPrints(c);if(!prints.includes(tprint))tprint=prints[0]||"";
+ const prints=tcgPrints(c);if(!prints.includes(tprint))tprint=matchPrint(tprint,prints)||prints[0]||"";
  const vs=c.variants.filter(v=>v.print===tprint&&(v.lang||"English")==="English");
  let vs2=vs.length?vs:c.variants.filter(v=>v.print===tprint);
  if(tSeal){const v=vs2.find(x=>x.hist&&x.hist.length)||vs2[0];vs2=v?[{...v,cond:"Sealed"}]:[]}
