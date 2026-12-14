@@ -47,6 +47,9 @@ const trCashAuto = () => TRD.cashAuto ?? !(+TRD.cashIn || +TRD.cashOut);
 // Once any of their cards has its own % (or $), the list-wide trade % shows the overall %: their total credit over
 // their total market value. Cards left blank follow it, so it is worked out from the cards that have their own %.
 function trOverall() {
+  // a $ typed for one of their cards stays put when its market price changes (condition, printing, a price update):
+  // its % moves instead. A % typed for a card keeps the % and lets the $ move, as before.
+  for (const c of TRD.get) if (c.crFix > 0) { const e = trEach(c); if (e > 0) c.pct = Math.round(c.crFix / e * 1e6) / 1e4; }
   let cr = 0, mk = 0;
   for (const c of TRD.get) { const e = trEach(c); if (c.pct == null || !(e > 0)) continue; cr += e * trQ(c) * c.pct; mk += e * trQ(c); }
   if (mk > 0) TRD[trK()] = Math.round(cr / mk * 100) / 100;
@@ -55,7 +58,7 @@ function trOverall() {
 // so the overall % lands on the new value and the cards keep their spread.
 function trSetPct(v) {
   const old = trAP();
-  for (const c of TRD.get) if (c.pct != null) c.pct = old > 0 ? Math.round(c.pct * v / old * 1e4) / 1e4 : v;
+  for (const c of TRD.get) { if (c.pct != null) c.pct = old > 0 ? Math.round(c.pct * v / old * 1e4) / 1e4 : v; delete c.crFix; }
   TRD[trK()] = v;
 }
 // Typing one card's own % or $: the other cards left blank keep the % they were at, instead of following the overall %.
@@ -527,8 +530,8 @@ document.addEventListener("input", (e) => {
   const c = [...TRD.give, ...TRD.get].find((x) => x.id === t.dataset.tid); if (!c) return;
   if (t.dataset.tf === "qty") { c.qty = Math.max(1, Math.min(c.max || 9999, Math.round(+t.value || 1))); }
   else if (t.dataset.tf === "own") c.own = Math.max(0, +t.value || 0);
-  else if (t.dataset.tf === "pct") { if (t.value !== "") trPinRest(c); c.pct = t.value === "" || !Number.isFinite(+t.value) ? null : Math.max(0, +t.value); }
-  else if (t.dataset.tf === "cr") { if (t.value === "") c.pct = null; else { const e = trEach(c); if (!(e > 0) || !Number.isFinite(+t.value)) return; trPinRest(c); c.pct = Math.round(Math.max(0, +t.value) / e * 1e6) / 1e4; } }
+  else if (t.dataset.tf === "pct") { delete c.crFix; if (t.value !== "") trPinRest(c); c.pct = t.value === "" || !Number.isFinite(+t.value) ? null : Math.max(0, +t.value); }
+  else if (t.dataset.tf === "cr") { if (t.value === "") { c.pct = null; delete c.crFix; } else { const e = trEach(c); if (!(e > 0) || !Number.isFinite(+t.value)) return; trPinRest(c); c.crFix = Math.round(Math.max(0, +t.value) * 100) / 100; c.pct = Math.round(c.crFix / e * 1e6) / 1e4; } }
   else return;
   trSave(); trDraw();
 });
@@ -920,7 +923,7 @@ function shPanel(code, repaint, tab) {
 }
 // a counter-offer's numbers into the trade analyzer: the same trade if it's still open there, otherwise the shared copy
 async function shLoad(x, k) {
-  const apply = (t) => { t.pct = k.pct; t.cashPct = k.cashPct; t.cashIn = k.cashIn; t.cashOut = k.cashOut; const per = Object.keys(k.cardPct || {}).length; t.get.forEach((c) => { c.pct = per && k.cardPct[c.id] != null ? k.cardPct[c.id] : null; }); };
+  const apply = (t) => { t.pct = k.pct; t.cashPct = k.cashPct; t.cashIn = k.cashIn; t.cashOut = k.cashOut; const per = Object.keys(k.cardPct || {}).length; t.get.forEach((c) => { c.pct = per && k.cardPct[c.id] != null ? k.cardPct[c.id] : null; delete c.crFix; }); };
   if (TRD.shareCode !== x.code) {
     if (TRD.editOf) { toast("Save or cancel the trade you're editing first"); return false; }
     if (TRD.give.length || TRD.get.length) {
