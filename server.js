@@ -507,6 +507,7 @@ async function piEbaySlabs(tcg, grader, print, name, num, set) {
 // graders and grades), PokeInvest's median for each grade, and live eBay listings of the card's slabs for one grader.
 // Prices and sales are kept 24 hours (PokeInvest), listings 30 minutes.
 const gradedLists = new Map();
+const SPECIAL_EDS = [/\bstaff\b/i, /\bnational\s*champ/i, /\b(world|regional|state|city)\s*champ/i, /\bchampionships?\b/i, /\bpre-?release\b/i, /\bstamp(ed)?\b/i, /\bwinner\b/i, /\b(pokemon\s*)?league\b/i, /\bjumbo\b|\boversized?\b/i, /\bmisprint\b|\berror\b/i, /\bcosmos\b/i, /\bgamestop\b|\beb\s*games\b/i, /\bsdcc\b|\bcomic[\s-]*con\b/i, /\bdemo\b/i, /\bw\s*stamp\b/i];
 const gName = (g, n, sub) => `${g} ${+n}${sub === "black" ? " Black Label" : sub === "pristine" ? " Pristine" : ""}`;
 const piSub = (s) => (/black/i.test(s) ? "black" : /pristine/i.test(s) ? "pristine" : null);
 app.get("/api/graded", async (req, res) => {
@@ -561,6 +562,9 @@ app.get("/api/graded", async (req, res) => {
       // the same printing: 1st Edition, reverse holo ("Rev Foil", "Reverse Holo") and Shadowless slabs are other cards
       const te = /\b(1st|first)\s*ed/i.test(x.title) ? "1st" : /\brev(erse)?\.?[\s-]*(holo|foil)|\brh\b/i.test(x.title) ? "rev" : /shadowless/i.test(x.title) ? "sl" : "";
       if (["1st", "rev", "sl"].some((k) => (ed === k) !== (te === k))) return false;
+      // stamped and special versions (Staff, National Championships, Prerelease, league stamps, jumbo...) are other
+      // cards: left out unless the card being looked up is one of them
+      for (const re of SPECIAL_EDS) if (re.test(x.title) && !re.test(name + " " + set)) return false;
       return true;
     }).map((x) => { const gi = parseGrade(x.title); return gi.grader === grader && gi.grade ? { price: x.price, ship: x.ship, cond: gName(grader, gi.grade, gi.sub), title: x.title, url: x.url, seller: x.seller, qty: 1 } : null; }).filter(Boolean);
   } catch (e) { out.warnings.push("eBay listings unavailable right now: " + e.message); }
