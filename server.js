@@ -558,7 +558,9 @@ app.get("/api/graded", async (req, res) => {
         const setHit = setW.length ? setW.filter((w) => t.includes(w)).length >= Math.min(2, setW.length) : false;
         if (!full && (other || !(bare && setHit))) return false;
       }
-      if ((ed === "1st") !== (titleEd(x.title) === "1st")) return false;
+      // the same printing: 1st Edition, reverse holo ("Rev Foil", "Reverse Holo") and Shadowless slabs are other cards
+      const te = /\b(1st|first)\s*ed/i.test(x.title) ? "1st" : /\brev(erse)?\.?[\s-]*(holo|foil)|\brh\b/i.test(x.title) ? "rev" : /shadowless/i.test(x.title) ? "sl" : "";
+      if (["1st", "rev", "sl"].some((k) => (ed === k) !== (te === k))) return false;
       return true;
     }).map((x) => { const gi = parseGrade(x.title); return gi.grader === grader && gi.grade ? { price: x.price, ship: x.ship, cond: gName(grader, gi.grade, gi.sub), title: x.title, url: x.url, seller: x.seller, qty: 1 } : null; }).filter(Boolean);
   } catch (e) { out.warnings.push("eBay listings unavailable right now: " + e.message); }
