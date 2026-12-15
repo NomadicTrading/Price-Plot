@@ -380,6 +380,114 @@ for (const m of ["get", "post", "put", "delete"]) {
 process.on("unhandledRejection", (e) => console.error("unhandled:", e));
 app.use(express.static("public"));
 
+// ---- PokeInvest: graded (slab) prices and the sales behind them ----
+// PokeInvest files real completed sales (eBay, Goldin, Fanatics Collect, Heritage, MySlabs, Pristine) to one card and
+// one grade, and publishes the median for every grade at PSA, CGC, BGS and TAG. Used for slabs only: raw cards stay
+// on TCGplayer. Lookups go out without a key while today's 50 free ones last, then with POKEINVEST_KEY (1,000 a
+// month) if it's set. Each card's prices and sales are kept for 24 hours. PokeInvest asks for a "Prices by
+// PokeInvest" link wherever its numbers show.
+const PI_KEY = (process.env.POKEINVEST_KEY || "").trim();
+const PI_API = "https://www.pokeinvest.io/api";
+const PI_FREE_DAY = 50;
+const pi = { day: "", free: 0, freeOut: false, keyUsed: null, keyLimit: null, lastErr: "" };
+const piErr = (msg, code) => Object.assign(new Error(msg), { code });
+async function piGet(path) {
+  const day = new Date().toISOString().slice(0, 10);
+  if (pi.day !== day) { pi.day = day; pi.free = 0; pi.freeOut = false; }
+  const once = async (key) => {
+    const r = await fetch(PI_API + path, { headers: { Accept: "application/json", "User-Agent": "price-plot/0.1", ...(key ? { "X-API-Key": key } : {}) }, signal: AbortSignal.timeout(15000) });
+    if (key) { const u = Number(r.headers.get("x-calls-used")), l = Number(r.headers.get("x-calls-limit")); if (u >= 0 && l > 0) { pi.keyUsed = u; pi.keyLimit = l; } }
+    return r;
+  };
+  let r = null;
+  if (!pi.freeOut && pi.free < PI_FREE_DAY) { pi.free++; r = await once(""); if (r.status === 429 || r.status === 401 || r.status === 403) { pi.freeOut = true; r = null; } }
+  if (!r) {
+    if (!PI_KEY) { pi.lastErr = "free daily lookups used up"; throw piErr("PokeInvest's 50 free lookups for today are used up (add POKEINVEST_KEY in Render for more)", "quota"); }
+    r = await once(PI_KEY);
+    if (r.status === 429) { pi.lastErr = "monthly lookups used up"; throw piErr("PokeInvest's lookups for this month are used up", "quota"); }
+    if (r.status === 401) { pi.lastErr = "key refused"; throw piErr("PokeInvest didn't accept POKEINVEST_KEY", "key"); }
+  }
+  if (r.status === 404) return null;
+  if (!r.ok) { pi.lastErr = "returned " + r.status; throw piErr(`PokeInvest returned ${r.status}`, "other"); }
+  pi.lastErr = "";
+  return r.json();
+}
+// every object in a JSON answer (PokeInvest's search answer isn't documented, so it's read loosely)
+function piObjs(v, out = [], d = 0) { if (!v || typeof v !== "object" || d > 8) return out; if (Array.isArray(v)) { for (const x of v) piObjs(x, out, d + 1); return out; } out.push(v); for (const k in v) piObjs(v[k], out, d + 1); return out; }
+// A TCGplayer product covers 1st Edition and Unlimited (and Shadowless) together; PokeInvest keeps them as separate
+// cards ("Charizard [1st Edition] #4"). So the printing decides which PokeInvest card a slab is.
+const piEd = (s) => { s = String(s || "").toLowerCase(); return /1st|first ed/.test(s) ? "1st" : /shadowless/.test(s) ? "sl" : /reverse/.test(s) ? "rev" : ""; };
+async function piCardFor(tcgId, print, name, num, set) {
+  tcgId = String(tcgId || "").replace(/\D/g, ""); if (!tcgId) return null;
+  const want = piEd(print) || piEd(name) || piEd(set);
+  const mk = `pimap:${tcgId}|${want}`, saved = await kv.get(mk);
+  if (saved !== null && saved !== undefined) return saved.id ? saved : null;
+  let hit = null;
+  const p = await kv.get("pip:" + tcgId) || await (async () => { const j = await piGet("/prices/" + tcgId); await kv.set("pip:" + tcgId, j || { none: true }, 24 * 3600); return j || { none: true }; })();
+  if (p && !p.none && piEd(p.name) === want) hit = { id: tcgId, name: p.name || "", set: p.set_name || "", byTcg: true }; // same prices, already saved under the TCGplayer id
+  if (!hit && name) {
+    // the other printing: PokeInvest's search (no key needed), then check the name says the same printing
+    const q = [String(name).replace(/\([^)]*\)/g, " "), want === "1st" ? "1st edition" : want === "sl" ? "shadowless" : want === "rev" ? "reverse holo" : "", String(num || "").split("/")[0], set ? String(set).replace(/\([^)]*\)/g, " ") : ""].join(" ").replace(/\s+/g, " ").trim();
+    const r = await fetch(PI_API + "/search?q=" + encodeURIComponent(q), { headers: { Accept: "application/json", "User-Agent": "price-plot/0.1" }, signal: AbortSignal.timeout(12000) }).catch(() => null);
+    const j = r && r.ok ? await r.json().catch(() => null) : null;
+    const n0 = String(num || "").split("/")[0].replace(/^0+(?=\d)/, "").toLowerCase(), words = norm(String(name)).replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !["ex", "the"].includes(w));
+    const cands = piObjs(j).map((o) => ({ id: String(o.pokeinvest_id || o.id || "").trim(), name: String(o.name || o.title || ""), set: String(o.set_name || o.set || ""), num: String(o.number || o.card_number || "") }))
+      .filter((c) => /^pi_\d+$|^\d+$/.test(c.id) && c.name && piEd(c.name) === want && words.every((w) => norm(c.name).includes(w)));
+    const withNum = cands.filter((c) => { const cn = (c.num || (/#\s?(\w+)/.exec(c.name) || [])[1] || "").split("/")[0].replace(/^0+(?=\d)/, "").toLowerCase(); return !n0 || !cn || cn === n0; });
+    const setW = norm(String(set || "")).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["pokemon", "set", "shadowless", "edition"].includes(w));
+    withNum.sort((a, b) => setW.filter((w) => norm(b.set).includes(w)).length - setW.filter((w) => norm(a.set).includes(w)).length);
+    if (withNum.length) hit = { id: withNum[0].id, name: withNum[0].name, set: withNum[0].set };
+  }
+  await kv.set(mk, hit || { none: true }, (hit ? 30 : 3) * 86400);
+  return hit;
+}
+async function piPrices(id) {
+  if (/^\d+$/.test(id)) { const p = await kv.get("pip:" + id); if (p) return p.none ? null : p; }
+  const key = "pip:" + id, saved = await kv.get(key); if (saved) return saved.none ? null : saved;
+  const j = await piGet("/prices/" + encodeURIComponent(id)); await kv.set(key, j || { none: true }, 24 * 3600); return j;
+}
+const piGradeQ = (grader, grade) => `${grader === "BGS" ? "BGS" : grader} ${grade}`;
+async function piSales(id, grader, grade) {
+  const key = `pis:${id}|${grader || ""}|${grade || ""}`, saved = await kv.get(key); if (saved) return saved.list;
+  const j = await piGet(`/sales/${encodeURIComponent(id)}${grader && grade ? "?grade=" + encodeURIComponent(piGradeQ(grader, grade)) : ""}`);
+  const list = ((j && j.sales) || []).filter((s) => s && s.grader && Number(s.price_usd) > 0 && s.date && !s.outlier)
+    .map((s) => ({ date: s.date, price: Number(s.price_usd), grader: String(s.grader).toUpperCase() === "BECKETT" ? "BGS" : String(s.grader).toUpperCase(), grade: String(s.grade), platform: String(s.platform || ""), type: String(s.sale_type || ""), title: String(s.title || ""), url: String(s.url || "") }));
+  await kv.set(key, { list }, 24 * 3600); return list;
+}
+const piSameGrade = (a, b) => { const n = (x) => String(x ?? "").replace(/[^0-9.]/g, ""); return n(a) !== "" && +n(a) === +n(b); };
+// The price for one slab: PokeInvest's median at that grader and grade, or its latest sale when there are only 1-2
+async function piSlab(c) {
+  const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set); if (!card) return null;
+  const p = await piPrices(card.id), grader = c.grader === "BECKETT" ? "BGS" : c.grader;
+  const row = p && (p.graded || []).find((g) => String(g.grader).toUpperCase() === grader && piSameGrade(g.grade, c.grade));
+  const link = p && p.url ? p.url : "https://www.pokeinvest.io";
+  if (row && row.median_usd > 0) {
+    const days = row.window_days || 90;
+    return { px: row.median_usd, note: `PokeInvest · middle of ${row.sales} sale${row.sales === 1 ? "" : "s"}, last ${days >= 360 ? "year" : days + " days"}`, n: row.sales, low: row.low_usd ?? null, high: row.high_usd ?? null, newest: row.newest_sale || null, card, link };
+  }
+  const s = await piSales(card.id, grader, c.grade);
+  const at = s.filter((x) => x.grader === grader && piSameGrade(x.grade, c.grade)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (at.length) { const days = Math.max(0, Math.round((Date.now() - Date.parse(at[0].date)) / 864e5)); return { px: at[0].price, note: `PokeInvest · last sold ${days === 0 ? "today" : days + " day" + (days === 1 ? "" : "s") + " ago"} (only ${at.length} sale${at.length === 1 ? "" : "s"})`, n: at.length, newest: at[0].date, card, link, thin: true }; }
+  return { px: null, note: `No ${grader} ${c.grade} sales on PokeInvest`, card, link };
+}
+app.get("/api/slab", async (req, res) => {
+  const q = { tcg: String(req.query.tcg || "").replace(/\D/g, "").slice(0, 12), grader: String(req.query.grader || "").toUpperCase(), grade: String(req.query.grade || "").replace(/[^0-9.]/g, "").slice(0, 4), print: String(req.query.print || "").slice(0, 40), name: String(req.query.name || "").slice(0, 120), num: String(req.query.num || "").slice(0, 20), set: String(req.query.set || "").slice(0, 80) };
+  if (!q.tcg || !["PSA", "BGS", "BECKETT", "CGC", "TAG"].includes(q.grader) || !q.grade) return res.status(400).json({ error: "Need the TCGplayer card, grader and grade" });
+  try {
+    const r = await piSlab(q);
+    if (!r) return res.status(404).json({ error: "PokeInvest doesn't have this card", code: "nocard" });
+    res.json({ ...r, attribution: "Prices by PokeInvest" });
+  } catch (e) { if (!e.code) throw e; res.status(e.code === "quota" ? 429 : 502).json({ error: e.message, code: e.code }); }
+});
+app.get("/api/slab/check", (req, res) => res.json({ key: !!PI_KEY, freeUsedToday: pi.day === new Date().toISOString().slice(0, 10) ? pi.free : 0, freeLimit: PI_FREE_DAY, freeUsedUp: pi.freeOut, keyUsed: pi.keyUsed, keyLimit: pi.keyLimit, lastError: pi.lastErr || null }));
+// eBay sold slabs for the eBay tab, from PokeInvest's record (eBay sales only, each linking to its ended listing)
+async function piEbaySlabs(tcg, grader, print, name, num, set) {
+  const card = await piCardFor(tcg, print, name, num, set); if (!card) return null;
+  const list = await piSales(card.id, "", "");
+  return list.filter((s) => /ebay/i.test(s.platform) && s.grader === grader && /ebay\./i.test(s.url))
+    .map((s) => ({ type: "Sold", price: s.price, date: new Date(s.date + (/T/.test(s.date) ? "" : "T12:00:00Z")).toISOString(), title: s.title || `${card.name} ${s.grader} ${s.grade}`, url: s.url, pi: { grader: s.grader, grade: Number(s.grade) || null, best: /offer/i.test(s.type) } }));
+}
+
 app.get("/api/listings", async (req, res) => {
   const base = String(req.query.q || "").trim().slice(0, 100);
   if (!base) return res.status(400).json({ error: "Missing q" });
@@ -387,23 +495,32 @@ app.get("/api/listings", async (req, res) => {
   const pq = parseQuery(base);
   if (!pq.search) return res.status(400).json({ error: "Add at least one search word" });
   const q = g ? `${pq.search} ${g}` : pq.search; // what eBay is asked for ("-word" exclusions are applied here instead)
-  const key = `${base}|${g || ""}`;
+  const tcg = String(req.query.tcg || "").replace(/\D/g, "").slice(0, 12), gk = String(req.query.grader || "").toUpperCase();
+  const key = `${base}|${g || ""}|${g ? tcg : ""}|${g ? req.query.print || "" : ""}`;
   const hit = cache.get(key);
   if (hit && hit.exp > Date.now()) return res.json(hit.data);
   try {
     const warnings = [];
+    // slabs with a known card: sold sales from PokeInvest's record instead of a sold-data lookup (saves those for raw)
+    let piSold = null, piNote = "";
+    if (g && tcg) {
+      try { piSold = await piEbaySlabs(tcg, gk, String(req.query.print || ""), String(req.query.name || ""), String(req.query.num || ""), String(req.query.set || "")); }
+      catch (e) { piNote = e.message; }
+      if (piSold && !piSold.length) piSold = null;
+    }
     const [a, s] = await Promise.all([
       active(q),
-      SOLD_ON
+      piSold ? piSold : SOLD_ON
         ? collectSoldAny(q, req.query.lite ? 1 : undefined, req.query.lite ? LITE_REFRESH_MS : undefined).catch((e) => (warnings.push("Sold data unavailable: " + e.message), Object.values(store[q] || {})))
         : [],
     ]);
-    if (COMPS_KEY && compsNote) warnings.push(compsNote);
-    const listings = [...s, ...a].map(({ bc, ...x }) => {
-      const gi = parseGrade(x.title);
+    if (COMPS_KEY && compsNote && !piSold) warnings.push(compsNote);
+    if (piNote) warnings.push("Slab sales from PokeInvest unavailable: " + piNote);
+    const listings = [...s, ...a].map(({ bc, pi: pg, ...x }) => {
+      const gi = pg ? { grader: pg.grader, grade: pg.grade, sub: pg.grade === 10 ? (/\bblack\s*label\b/i.test(x.title) ? "black" : /\bpristine\b/i.test(x.title) ? "pristine" : null) : null } : parseGrade(x.title);
       return { ...x, ...gi, cond: gi.grader ? null : parseCond(x.title, bc), fin: parseFinish(x.title), lang: parseLang(x.title), ed: parseEdition(x.title), rel: relevant(x.title, pq, base) };
     });
-    const data = { listings, soldEnabled: SOLD_ON, warnings };
+    const data = { listings, soldEnabled: SOLD_ON || !!piSold, warnings, ...(piSold ? { soldFrom: "PokeInvest", attribution: "Prices by PokeInvest" } : {}) };
     if (!warnings.some((w) => w.startsWith("Sold data unavailable"))) cache.set(key, { exp: Date.now() + LISTINGS_CACHE_MIN * 60000, data });
     res.json(data);
   } catch (e) {

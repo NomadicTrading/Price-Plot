@@ -692,11 +692,14 @@ async function load(){
  $("status").textContent="Loading…";view=null;scrub=null;psel.clear();yr={lo:0,hi:0,min:0,max:0};prints=[];pre=[];
  const tp=getTcg(q).catch(()=>null);
  try{
-  const r=await fetch("/api/listings?q="+encodeURIComponent(q)+"&grader="+encodeURIComponent(mode));
+  // slabs: when the TCGplayer tab has matched this search to a card, its sold sales come from PokeInvest's record
+  const tc=["PSA","BGS","CGC","TAG"].includes(mode)&&TM&&tcgQ===q&&TM.cards[tci],tid=tc?(tc.tcgId||(String(tc.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||""):"";
+  const slab=tid?"&"+new URLSearchParams({tcg:tid,print:tprint||"",name:tc.name||"",num:tc.numberText||tc.number||"",set:tc.set||""}):"";
+  const r=await fetch("/api/listings?q="+encodeURIComponent(q)+"&grader="+encodeURIComponent(mode)+slab);
   const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
   const now=Date.now();live=true;
   data=j.listings.map(x=>({...x,d:x.type==="Sold"?Math.max(0,(now-new Date(x.date))/864e5):0}));
-  $("status").textContent=[`${data.length} listings loaded.`,j.soldEnabled?"":"Sold data is off (needs a sold-data service key or eBay Marketplace Insights access).",...(j.warnings||[])].join(" ");
+  $("status").innerHTML=[esc(`${data.length} listings loaded.`),j.soldFrom==="PokeInvest"?`Sold slabs: eBay sales from <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">Prices by PokeInvest</a>.`:"",j.soldEnabled?"":"Sold data is off (needs a sold-data service key or eBay Marketplace Insights access).",...(j.warnings||[]).map(esc)].filter(Boolean).join(" ");
  }catch(e){live=false;data=sample(q);$("status").textContent="Backend unavailable ("+e.message+"). Showing sample data."}
  bad.clear();updBad();tag();initPrice();buildPrints();draw();
  tp.then(j=>{if(!j||q!==$("q").value.trim())return;prints=toPrints(j);compile();tag();buildPrints();draw()});

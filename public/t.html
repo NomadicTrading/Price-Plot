@@ -210,7 +210,7 @@ function draw() {
   <div class="res" id="res"></div>
   <div id="sendbox"></div>
   <div id="chatbox"></div>
-  <div class="foot">${D.lock ? `Prices are locked at ${who()}'s prices from ${when(D.lockAt || D.made, true)}.` : `Prices are TCGplayer market prices for each card's condition and follow the market, so the deal goes by market value when it's done.`} This page shows only this trade. Made with Price·Plot.</div>`;
+  <div class="foot">${D.lock ? `Prices are locked at ${who()}'s prices from ${when(D.lockAt || D.made, true)}.` : `Prices are TCGplayer market prices for each card's condition and follow the market, so the deal goes by market value when it's done.`}${[...(t.give || []), ...(t.get || [])].some((c) => c.src === "pi") ? ` Graded card prices: <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">Prices by PokeInvest</a>.` : ""} This page shows only this trade. Made with Price·Plot.</div>`;
   wire(); upd(); drawPer(); drawSend(); chatDraw();
 }
 function slider(k, label, on, lo, hi) {

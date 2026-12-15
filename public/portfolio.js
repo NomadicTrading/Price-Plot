@@ -100,7 +100,28 @@ const trGpxKey = (c) => queryFor(c, shortGrade(c.grade)).toLowerCase() + (isJp(c
 const trAgo = (t) => { const h = Math.round((Date.now() - t) / 36e5); return h < 1 ? "just now" : h < 24 ? h + "h ago" : Math.round(h / 24) + "d ago"; };
 // a graded card with no price that the row can fetch one for
 const trGAsk = (c) => trGraded(c) && !(c.own > 0) && trEach(c) == null;
-const trGBtn = (c) => trPsaHTML(c) + (trGAsk(c) ? `<button type="button" class="pill tr-gb" data-tgp="${c.id}" ${c.gBusy ? "disabled" : ""}>${c.gBusy === 2 ? "Checking PSA…" : c.gBusy ? "Checking eBay…" : "Get eBay price"}</button>` : "");
+const trGBtn = (c) => trPiCredit(c) + (c.pxSrc === "pi" ? "" : trPsaHTML(c)) + (trGAsk(c) ? `<button type="button" class="pill tr-gb" data-tgp="${c.id}" ${c.gBusy ? "disabled" : ""}>${c.gBusy === 3 ? "Checking PokeInvest…" : c.gBusy === 2 ? "Checking PSA…" : c.gBusy ? "Checking eBay…" : "Get eBay price"}</button>` : "");
+/* Slabs (PSA, BGS, CGC, TAG): PokeInvest's median of real sales at that grader and grade, found by the card's
+   TCGplayer id and printing. PokeInvest asks for a "Prices by PokeInvest" link wherever its prices show. */
+async function trSlabPrice(c) {
+  const gi = selGrade(shortGrade(c.grade)); if (!gi || !["PSA", "BGS", "CGC", "TAG"].includes(gi.g) || c.gBusy) return false;
+  const k = [c.cond, c.var, c.grade].join("|"); let ok = false; c.gBusy = 3; trDraw();
+  try {
+    if (!c.tcgId) { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: c.name, set: c.set || "", num: c.num || "", cat: "Pokemon" })).catch(() => null); if (j && j.tcgId) { c.tcgId = j.tcgId; if (!c.img && j.img) c.img = j.img; } }
+    if (c.tcgId) {
+      const r = await fetch("/api/slab?" + new URLSearchParams({ tcg: c.tcgId, grader: gi.g, grade: String(gi.n), print: c.var || "", name: ebName(c.name), num: c.num || "", set: c.set || "" }));
+      const j = await r.json().catch(() => ({}));
+      if ([c.cond, c.var, c.grade].join("|") === k && !(c.px > 0)) {
+        if (r.ok && j.px > 0) {
+          c.px = j.px; c.pxNote = j.note; c.pxSrc = "pi"; ok = true;
+          const all = trGpx(); for (const key of Object.keys(all)) if (Date.now() - all[key].at > TR_GPX_MS) delete all[key]; all[trGpxKey(c)] = { px: c.px, note: c.pxNote, src: "pi", at: Date.now() }; try { localStorage.setItem(TR_GPX, JSON.stringify(all)); } catch {}
+        } else if (r.ok && j.note) c.pxNote = j.note;
+      }
+    }
+  } catch {}
+  delete c.gBusy; trSave(); trDraw(); return ok;
+}
+const trPiCredit = (c) => (c.pxSrc === "pi" && !(c.own > 0) ? `<div class="tr-psa"><span class="mu">Prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></span></div>` : "");
 /* PSA graded cards: PSA's own record of sold prices for that card and grade (no eBay lookup). Found by the slab's
    cert number when it was looked up that way, otherwise by the card's name and number. Falls back to "Get eBay price". */
 let trPsaOn = null;
@@ -150,7 +171,7 @@ async function trGradedLookup(c) {
   c.gBusy = 1; c.pxNote = ""; trDraw();
   try {
     if (!gi) throw new Error("grade");
-    const q = queryFor(c, sel), j = await loadPart("tr|e|" + q, () => getJSON("/api/listings?" + new URLSearchParams({ q, grader: ["PSA", "BGS", "CGC", "TAG"].includes(gi.g) ? gi.g : "all", lite: "1" })));
+    const q = queryFor(c, sel), j = await loadPart("tr|e|" + q, () => getJSON("/api/listings?" + new URLSearchParams({ q, grader: ["PSA", "BGS", "CGC", "TAG"].includes(gi.g) ? gi.g : "all", lite: "1", ...slabArgs(c) })));
     const e = trGradedEst(ebayData(c, j, sel));
     if (e.px > 0) { const all = trGpx(); for (const key of Object.keys(all)) if (Date.now() - all[key].at > TR_GPX_MS) delete all[key]; all[trGpxKey(c)] = { px: e.px, note: e.note, at: Date.now() }; try { localStorage.setItem(TR_GPX, JSON.stringify(all)); } catch {} }
     if ([c.cond, c.var, c.grade].join("|") === k) { c.px = e.px; c.pxNote = e.note; }
@@ -160,14 +181,15 @@ async function trGradedLookup(c) {
 // TCGplayer price for a card's condition and printing. Graded cards: Collectr's price from a matching portfolio card,
 // otherwise an eBay price saved in the last 3 days, otherwise the row offers "Get eBay price"
 async function trPrice(c) {
-  const k = [c.cond, c.var, c.grade].join("|"); if (c.pxK === k) return; c.pxK = k; c.px = null; c.pxNote = "";
+  const k = [c.cond, c.var, c.grade].join("|"); if (c.pxK === k) return; c.pxK = k; c.px = null; c.pxNote = ""; c.pxSrc = "";
   if (trGraded(c)) {
     const g = shortGrade(c.grade).toLowerCase(), m = P.items.find((x) => isGraded(x) && x.mkt > 0 && mName(x.name) === mName(c.name) && mNum(x.num) === mNum(c.num) && shortGrade(x.grade).toLowerCase() === g);
     if (m) { c.px = m.mkt; c.pxNote = "Collectr"; return trDraw(); }
     // not in the portfolio: an eBay price saved on this device in the last 3 days, otherwise the row offers "Get eBay price"
     const sv = trGpx()[trGpxKey(c)];
-    if (sv && sv.px > 0 && Date.now() - sv.at < TR_GPX_MS) { c.px = sv.px; c.pxNote = sv.note + " · saved " + trAgo(sv.at); } else c.pxNote = "";
-    trSave(); trDraw(); if (!(c.px > 0)) trPsaPrice(c); return;
+    if (sv && sv.px > 0 && Date.now() - sv.at < TR_GPX_MS) { c.px = sv.px; c.pxNote = sv.note + " · saved " + trAgo(sv.at); c.pxSrc = sv.src || ""; } else c.pxNote = "";
+    // then PokeInvest's record of slab sales, then PSA's own (PSA slabs), then "Get eBay price"
+    trSave(); trDraw(); if (!(c.px > 0)) trSlabPrice(c).then((ok) => { if (!ok) trPsaPrice(c); }); return;
   }
   trDraw();
   try {
@@ -652,7 +674,7 @@ const shLv = (c) => { const src = trSrc(c); return c.tcgId && !(c.own > 0) && !t
 // what the other trader sees: cards, conditions, prices right now and the %s. Nothing else from the portfolio.
 function shPayload() {
   const card = (c, get) => { const lv = shLv(c); return { id: c.id, name: c.name, set: c.set || "", num: c.num || "", cond: condLabel(c), var: c.var || "", qty: trQ(c), px: trEach(c),
-    img: c.img || (c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : ""), ...(c.tcgId ? { tcg: String(c.tcgId) } : {}), ...(get && c.pct != null ? { pct: c.pct } : {}), ...(lv ? { lv } : {}) }; };
+    img: c.img || (c.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${c.tcgId}_in_1000x1000.jpg` : ""), ...(c.tcgId ? { tcg: String(c.tcgId) } : {}), ...(get && c.pct != null ? { pct: c.pct } : {}), ...(lv ? { lv } : {}), ...(c.pxSrc === "pi" && !(c.own > 0) ? { src: "pi" } : {}) }; };
   return { give: TRD.give.map((c) => card(c)), get: TRD.get.map((c) => card(c, true)), pct: TRD.pct, cashPct: TRD.cashPct, cashIn: +TRD.cashIn || 0, cashOut: +TRD.cashOut || 0 };
 }
 // same trade? (cards, conditions, quantities, %s and cash; prices that move with the market don't count)
@@ -2441,11 +2463,13 @@ function condOptions(x) { const o = [...RAWC]; for (const g of [ownSel(x), "PSA 
 // or gallery numbers in full ("GG70/GG70"), so those are trimmed before searching
 const ebName = (n) => String(n || "").replace(/\s*\([^)]*\)/g, " ").replace(/\s+-\s+\S+$/, "").replace(/\s+/g, " ").trim();
 const ebNum = (n) => { n = String(n || "").trim(); const m = /^([a-z]{1,4}\d{1,3}[a-z]?)\s*\/\s*[a-z]{1,4}\d{1,3}$/i.exec(n); return m ? m[1] : n; };
+// a slab's card for the server, so its sold sales come from PokeInvest's record (by TCGplayer id and printing)
+const slabArgs = (x) => (x.tcgId ? { tcg: String(x.tcgId), print: x.var || "", name: ebName(x.name), num: x.num || "", set: x.set || "" } : {});
 function queryFor(x, sel) { const gi = selGrade(sel); return [ebName(x.name), ebNum(x.num), gi ? gi.g + " " + gi.n : ""].filter(Boolean).join(" "); }
 function loadPart(key, make) { if (!compsCache.has(key)) { const p = make(); compsCache.set(key, p); p.catch(() => compsCache.delete(key)); } return compsCache.get(key); }
 async function loadComps(x, sel) {
   const gi = selGrade(sel), grader = gi ? (["PSA", "BGS", "CGC", "TAG"].includes(gi.g) ? gi.g : "all") : "raw", out = { ebay: null, tcg: null, warn: [] };
-  const eb = loadPart(x.id + "|e|" + (gi ? gi.g + gi.n : "raw"), () => getJSON("/api/listings?" + new URLSearchParams({ q: queryFor(x, sel), grader })));
+  const eb = loadPart(x.id + "|e|" + (gi ? gi.g + gi.n : "raw"), () => getJSON("/api/listings?" + new URLSearchParams({ q: queryFor(x, sel), grader, ...(gi ? slabArgs(x) : {}) })));
   const tp = gi ? Promise.resolve(null) : loadPart(x.id + "|t", async () => {
     if (!x.tcgId) { try { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: x.name, set: x.set || "", num: x.num || "", cat: x.cat || "" })); if (j.tcgId) { x.tcgId = j.tcgId; if (j.img) { x.img = j.img; x.big = j.big; } x.imgT = Date.now(); store(); } } catch {} }
     if (!x.tcgId) throw new Error("couldn't find this card on TCGplayer");
