@@ -488,6 +488,47 @@ async function piEbaySlabs(tcg, grader, print, name, num, set) {
     .map((s) => ({ type: "Sold", price: s.price, date: new Date(s.date + (/T/.test(s.date) ? "" : "T12:00:00Z")).toISOString(), title: s.title || `${card.name} ${s.grader} ${s.grade}`, url: s.url, pi: { grader: s.grader, grade: Number(s.grade) || null, best: /offer/i.test(s.type) } }));
 }
 
+// The TCGplayer tab's Graded view: every eBay sale of this card's slabs that PokeInvest has recorded (newest 500, all
+// graders and grades), PokeInvest's median for each grade, and live eBay listings of the card's slabs for one grader.
+// Prices and sales are kept 24 hours (PokeInvest), listings 30 minutes.
+const gradedLists = new Map();
+const gName = (g, n, sub) => `${g} ${+n}${sub === "black" ? " Black Label" : sub === "pristine" ? " Pristine" : ""}`;
+const piSub = (s) => (/black/i.test(s) ? "black" : /pristine/i.test(s) ? "pristine" : null);
+app.get("/api/graded", async (req, res) => {
+  const tcg = String(req.query.tcg || "").replace(/\D/g, "").slice(0, 12), grader = String(req.query.grader || "PSA").toUpperCase();
+  const name = String(req.query.name || "").slice(0, 120), num = String(req.query.num || "").slice(0, 20), set = String(req.query.set || "").slice(0, 80), print = String(req.query.print || "").slice(0, 40);
+  if (!tcg || !["PSA", "BGS", "CGC", "TAG"].includes(grader)) return res.status(400).json({ error: "Need the TCGplayer card and a grader" });
+  const out = { grader, sales: [], listings: [], prices: [], warnings: [], attribution: "Prices by PokeInvest" };
+  // sales and medians (PokeInvest)
+  try {
+    const card = await piCardFor(tcg, print, name, num, set);
+    if (!card) out.warnings.push("PokeInvest doesn't have this card, so there are no graded sales.");
+    else {
+      out.card = { name: card.name, set: card.set };
+      const [p, list] = await Promise.all([piPrices(card.id), piSales(card.id, "", "")]);
+      out.prices = ((p && p.graded) || []).filter((r) => r.median_usd > 0).map((r) => { const g = String(r.grader).toUpperCase() === "BECKETT" ? "BGS" : String(r.grader).toUpperCase(); const n = parseFloat(String(r.grade).replace(/[^0-9.]/g, "")); return n ? { cond: gName(g, n, piSub(r.grade)), grader: g, median: r.median_usd, n: r.sales, days: r.window_days || null, low: r.low_usd ?? null, high: r.high_usd ?? null } : null; }).filter(Boolean);
+      out.sales = list.filter((s) => /ebay/i.test(s.platform) && /ebay\./i.test(s.url)).map((s) => { const n = parseFloat(String(s.grade).replace(/[^0-9.]/g, "")); return n ? { date: s.date, price: s.price, cond: gName(s.grader, n, piSub(s.grade) || (n === 10 ? parseGrade(s.title).sub : null)), grader: s.grader, title: s.title, url: s.url, offer: /offer/i.test(s.type) } : null; }).filter(Boolean);
+    }
+  } catch (e) { out.warnings.push("Graded sales unavailable right now: " + e.message); }
+  // live eBay listings of this card's slabs for the chosen grader
+  try {
+    const q = [name.replace(/\([^)]*\)/g, " "), String(num).split("/")[0], grader === "BGS" ? "BGS" : grader].join(" ").replace(/\s+/g, " ").trim();
+    const k = q.toLowerCase(), hit = gradedLists.get(k);
+    let items = hit && Date.now() - hit.at < 30 * 60e3 ? hit.items : null;
+    if (!items) { items = await active(q); gradedLists.set(k, { at: Date.now(), items }); if (gradedLists.size > 300) gradedLists.delete(gradedLists.keys().next().value); }
+    const n0 = String(num).split("/")[0].replace(/^0+(?=\d)/, "").toLowerCase(), words = norm(name).replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/).filter((w) => w.length > 1 && w !== "ex");
+    const ed = piEd(print), titleEd = (t) => piEd(t);
+    out.listings = items.filter((x) => {
+      const t = norm(x.title);
+      if (JUNK.test(t) || !words.every((w) => t.includes(w))) return false;
+      if (n0 && !new RegExp(`(^|[^0-9a-z])0*${n0.replace(/[^0-9a-z]/g, "")}([^0-9]|$)`, "i").test(x.title)) return false;
+      if ((ed === "1st") !== (titleEd(x.title) === "1st")) return false;
+      return true;
+    }).map((x) => { const gi = parseGrade(x.title); return gi.grader === grader && gi.grade ? { price: x.price, ship: x.ship, cond: gName(grader, gi.grade, gi.sub), title: x.title, url: x.url, seller: x.seller, qty: 1 } : null; }).filter(Boolean);
+  } catch (e) { out.warnings.push("eBay listings unavailable right now: " + e.message); }
+  res.json(out);
+});
+
 app.get("/api/listings", async (req, res) => {
   const base = String(req.query.q || "").trim().slice(0, 100);
   if (!base) return res.status(400).json({ error: "Missing q" });

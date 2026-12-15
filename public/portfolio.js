@@ -2676,19 +2676,19 @@ function toast(msg, action) {
 
 /* ---------- add a card from the TCGplayer tab ---------- */
 // Called by the TCGplayer tab's "Add to portfolio" button with the card on screen, its printing and the conditions picked there.
-window.ppAddFromTcg = async (c, print, conds) => {
+window.ppAddFromTcg = async (c, print, conds, slab) => {
   if (!c) return;
-  const name = String(c.name || "").replace(/\s+-\s+[\w/]+$/, "").trim(), cond = conds && conds.length === 1 ? conds[0] : "Near Mint";
-  const v = (c.variants || []).find((k) => k.print === print && k.cond === cond && (k.lang || "English") === "English") || (c.variants || []).find((k) => k.print === print && k.cond === cond);
+  const name = String(c.name || "").replace(/\s+-\s+[\w/]+$/, "").trim(), cond = slab ? "Near Mint" : conds && conds.length === 1 ? conds[0] : "Near Mint";
+  const v = slab ? (slab.px > 0 ? { price: slab.px } : null) : (c.variants || []).find((k) => k.print === print && k.cond === cond && (k.lang || "English") === "English") || (c.variants || []).find((k) => k.print === print && k.cond === cond);
   const folders = [...new Set(P.items.filter((x) => x.qty > 0 && x.pf).map((x) => x.pf))].sort();
   let pf = folders[0] || "";
   if (folders.length > 1) {
-    pf = await modal({ title: "Add to which portfolio?", text: `${esc(name)} · ${esc(c.set || "")}<br><span class="mu">${esc(cond)}${print ? " · " + esc(print) : ""} · 1 copy. You can change these later with Edit.</span>`,
+    pf = await modal({ title: "Add to which portfolio?", text: `${esc(name)} · ${esc(c.set || "")}<br><span class="mu">${esc(slab ? slab.grade : cond)}${print ? " · " + esc(print) : ""} · 1 copy. You can change these later with Edit.</span>`,
       buttons: [...folders.map((f, i) => ({ label: f, value: f, kind: i === 0 ? "primary" : "" })), { label: "Cancel", value: null, kind: "plain" }] });
     if (pf == null) return;
   }
   const tid = c.tcgId || (String(c.tcgUrl || "").match(/product\/(\d+)/) || [])[1] || null;
-  const x = { id: uid(), pf, cat: "Pokemon", set: c.set || "", name, num: c.numberText || (c.number && c.printedTotal && /^\d+$/.test(c.number) ? `${c.number}/${c.printedTotal}` : c.number || ""), rarity: c.rarity || "", var: print || "", grade: "Ungraded", cond, cost: 0, qty: 1,
+  const x = { id: uid(), pf, cat: "Pokemon", set: c.set || "", name, num: c.numberText || (c.number && c.printedTotal && /^\d+$/.test(c.number) ? `${c.number}/${c.printedTotal}` : c.number || ""), rarity: c.rarity || "", var: print || "", grade: slab ? slab.grade : "Ungraded", cond, cost: 0, qty: 1,
     mkt: v && v.price != null ? +v.price : null, ...(v && v.price != null ? { mktV: 2, pT: Date.now() } : {}), ovr: 0, watch: false, added: today(), notes: "", tcgId: tid, ...(tid ? { tcgSure: true } : {}),
     img: tid ? `https://tcgplayer-cdn.tcgplayer.com/product/${tid}_200w.jpg` : undefined, big: tid ? `https://tcgplayer-cdn.tcgplayer.com/product/${tid}_400w.jpg` : undefined, imgT: tid ? Date.now() : 0 };
   const same = P.items.find((y) => y.qty > 0 && keyOf(y) === keyOf(x));

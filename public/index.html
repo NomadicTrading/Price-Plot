@@ -463,7 +463,7 @@ label.pill{display:inline-block}
 /* thin amber line down the middle of the gap between the two columns (drawn over the gap, so nothing moves) */
 .tr-cols::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;margin-left:-.5px;background:var(--blue);transform:scaleX(.5);pointer-events:none}
 .tr-cols .tr-sec{margin:0;min-width:0}
-.tr-cols .tr-h{flex-direction:column;align-items:flex-start;gap:0;font-size:15px;line-height:1.25}.tr-cols .tr-h .mu{font-size:12px}.tr-hc{display:flex;align-items:baseline;justify-content:space-between;gap:6px;width:100%}.tr-hc b{font-size:13.5px;font-variant-numeric:tabular-nums}.tr-n:empty,.tr-gbw:empty{display:none}.tr-gbw{grid-column:1/-1}.tr-gb{width:100%;font-size:13px}.tr-n:empty{display:none}.tr-cred{margin-top:6px;font-size:10.5px;opacity:.55;text-align:right}.tr-cred a{color:inherit}.tr-psa{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px;line-height:1.3;margin-bottom:6px}.tr-psa em{color:#b45309;font-style:normal}.tr-psa .pill{flex:none;font-size:12px}.tr-psal{display:flex;flex-direction:column;gap:4px;margin-bottom:6px;font-size:12px}.tr-psac{text-align:left;padding:7px 9px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--soft);font:inherit;font-size:12.5px;cursor:pointer}.tr-cert{display:flex;gap:6px;margin-top:6px}.tr-cert input{flex:1;min-width:0}.tr-certn{display:flex;gap:6px;align-items:flex-start;justify-content:space-between;margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--soft);font-size:12.5px;line-height:1.3}
+.tr-cols .tr-h{flex-direction:column;align-items:flex-start;gap:0;font-size:15px;line-height:1.25}.tr-cols .tr-h .mu{font-size:12px}.tr-hc{display:flex;align-items:baseline;justify-content:space-between;gap:6px;width:100%}.tr-hc b{font-size:13.5px;font-variant-numeric:tabular-nums}.tr-n:empty,.tr-gbw:empty{display:none}.tr-gbw{grid-column:1/-1}.tr-gb{width:100%;font-size:13px}.tr-n:empty{display:none}.tgsep{width:1px;align-self:stretch;min-height:30px;background:var(--line);margin:0 2px}.tgtog[aria-pressed]{border-style:dashed}.tr-cred{margin-top:6px;font-size:10.5px;opacity:.55;text-align:right}.tr-cred a{color:inherit}.tr-psa{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px;line-height:1.3;margin-bottom:6px}.tr-psa em{color:#b45309;font-style:normal}.tr-psa .pill{flex:none;font-size:12px}.tr-psal{display:flex;flex-direction:column;gap:4px;margin-bottom:6px;font-size:12px}.tr-psac{text-align:left;padding:7px 9px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--soft);font:inherit;font-size:12.5px;cursor:pointer}.tr-cert{display:flex;gap:6px;margin-top:6px}.tr-cert input{flex:1;min-width:0}.tr-certn{display:flex;gap:6px;align-items:flex-start;justify-content:space-between;margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--soft);font-size:12.5px;line-height:1.3}
 .tr-cols .tr-add{gap:6px;margin-top:6px}.tr-cols .tr-add input,.tr-cols .tr-srch>input{min-width:0;width:100%}
 .tr-cols .tr-srch>input{margin-top:6px}
 .tr-cam{flex:none;padding:6px 10px!important;font-size:16px;line-height:1}
@@ -614,7 +614,7 @@ function ppEbayFilter(sel){
 let tprintWant="",tWant={id:"",set:""};
 /* tid/set: the exact TCGplayer product (and its set) when the tab is opened for a specific card, so a Shadowless,
    1st Edition or other version that shares the card's name and number isn't mixed up with the regular one */
-function ppTcgFilter(cond,print,tid,set,pin){tconds=new Set([CODE_OF[cond]?cond:"Near Mint"]);tprintWant=print||"";tWant={id:/^\d+$/.test(String(tid||""))?String(tid):"",set:set||""};
+function ppTcgFilter(cond,print,tid,set,pin){if(tGraded)tGradedSet(false);tconds=new Set([CODE_OF[cond]?cond:"Near Mint"]);tprintWant=print||"";tWant={id:/^\d+$/.test(String(tid||""))?String(tid):"",set:set||""};
  /* pin: the portfolio card itself, so its exact TCGplayer product can be shown even when a text search can't find it */
  if(pin&&tWant.id){tWant.pin=pin;if(pin.sealed)tWant.sealed={name:pin.name,set:pin.set,image:pin.image,print:pin.print}}}
 const FIN=[["any","Any finish"],["holo","Holo"],["reverse","Reverse holo"],["nonholo","Non-holo"],["none","Unspecified"]];
@@ -1033,14 +1033,54 @@ function matchPrint(want, prints) {
 }
 let TM=null,tBasic=null,tQ="",tci=0,tprint="",tconds=new Set(["Near Mint"]),trng="90",tx=null;
 const pct=v=>v==null?"–":(v>0?"+":"")+(+v).toFixed(1)+"%";
+/* Graded view of the TCGplayer tab: the "Graded" button swaps the printing row for graders (PSA, BGS, TAG, CGC) and
+   the condition row for grades, and the chart, Last sold, Lowest listed and the table for that card's slabs: eBay
+   sales recorded by PokeInvest, PokeInvest's median per grade as the market price, and live eBay listings. */
+let tGraded=false,tGrader="PSA",tRawConds=null,tGrConds={};
+const TGRADERS=["PSA","BGS","TAG","CGC"];
+const GPAL=["var(--trend)","var(--act)","#F59E0B","var(--dot)","#A78BFA","#2DD4BF","#F472B6","#FB923C","#84CC16","#38BDF8","#E879F9","var(--gray)"];
+/* the grades each grader gives; half grades and special 10s beyond these show up when there are sales or listings */
+const TGBASE={PSA:["10","9","8","7","6","5","4","3","2","1"],BGS:["10 Black Label","10 Pristine","10","9.5","9","8.5","8","7.5","7","6","5","4","3","2","1"],CGC:["10 Pristine","10","9.5","9","8.5","8","7.5","7","6","5","4","3","2","1"],TAG:["10 Pristine","10","9.5","9","8.5","8","7","6","5","4","3","2","1"]};
+const gNum=n=>{const m=/(\d+(?:\.\d)?)\s*(Black Label|Pristine)?$/.exec(n);return m?+m[1]+(m[2]?.2:0)+(m[2]==="Black Label"?.1:0):0};
+const gCode=n=>n.replace(/^\S+\s/,"").replace(" Black Label"," BL");
+const GDD=new Map();
+function tGradeList(gd){const names=new Set(TGBASE[tGrader].map(g=>tGrader+" "+g));
+ if(gd&&!gd.loading)for(const x of [...gd.sold,...gd.listings,...gd.prices])if(x.cond&&x.cond.startsWith(tGrader+" "))names.add(x.cond);
+ return [...names].sort((a,b)=>gNum(b)-gNum(a)).map((n,i)=>[n,gCode(n),GPAL[i%GPAL.length]])}
+const tMed=a=>{if(!a.length)return null;const s=a.slice().sort((x,y)=>x-y),k=s.length;return k%2?s[(k-1)/2]:(s[k/2-1]+s[k/2])/2};
+/* per grade: PokeInvest's median as the market price, a 30-day running median of the sales as its line, 30-day change */
+function tGradedVs(gd){const now=Date.now()/1000;
+ return TCOND.map(([n])=>{const ss=gd.sold.filter(x=>x.cond===n).map(x=>({t:Math.min(now,+new Date(x.date)/1000),v:x.price})).filter(x=>x.t>0).sort((a,b)=>a.t-b.t);
+  const pr=gd.prices.find(p=>p.cond===n),hist=[];const days=[...new Set(ss.map(x=>Math.floor(x.t/86400)))];
+  for(const d of days){const t=(d+1)*86400-1,w=ss.filter(x=>x.t<=t&&x.t>t-30*86400).map(x=>x.v);if(w.length)hist.push([Math.min(now,t),tMed(w)])}
+  const m1=tMed(ss.filter(x=>x.t>now-30*86400).map(x=>x.v)),m0=tMed(ss.filter(x=>x.t<=now-30*86400&&x.t>now-60*86400).map(x=>x.v));
+  const price=pr?pr.median:tMed(ss.filter(x=>x.t>now-90*86400).map(x=>x.v));
+  if(price==null&&!hist.length)return null;
+  return{cond:n,print:"",price,ch30:m1!=null&&m0?(m1/m0-1)*100:null,hist}}).filter(Boolean)}
+function tGradedLoad(c,tid){const k=tid+"|"+tGrader+"|"+printKey(tprint);if(GDD.has(k))return GDD.get(k);
+ const gd={loading:true};GDD.set(k,gd);
+ fetch("/api/graded?"+new URLSearchParams({tcg:tid,grader:tGrader,print:tprint||"",name:String(c.name||"").replace(/\s*-\s*\d.*$/,""),num:c.numberText||(c.number&&c.printedTotal&&/^\d+$/.test(c.number)?c.number+"/"+c.printedTotal:c.number||""),set:c.set||""}))
+  .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j})
+  .then(j=>GDD.set(k,{sold:(j.sales||[]).filter(x=>x.grader===tGrader).map(x=>({...x,ship:null,qty:1,lang:"",print:""})),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null}),
+   e=>GDD.set(k,{error:e.message}))
+  .then(()=>{if(tab==="tcg"&&tGraded&&TM&&TM.cards[tci]===c)drawTcg()});
+ return gd}
+function tGradedSet(on){if(on===tGraded)return;
+ if(on){tRawConds=tconds;tGraded=true;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"])}
+ else{tGrConds[tGrader]=[...tconds];tGraded=false;TCOND=tSeal?TCOND_SEAL:TCOND_CARD;tconds=tRawConds||new Set(["Near Mint"])}
+ tview=null;tsel=null;tprK=""}
 function tcgPrints(c){const o=[];c.variants.forEach(v=>{if(!o.includes(v.print))o.push(v.print)});return o}
 function drawTcg(){
  const c=TM.cards[tci];if(!c)return;
  /* a sealed product: none of its prices are under a card condition (TCGplayer lists them as Sealed or Unopened) */
  tSetSeal(!!c.variants.length&&c.variants.every(v=>!CODE_OF[v.cond]));
+ if(tSeal&&tGraded)tGradedSet(false);
  const prints=tcgPrints(c);if(!prints.includes(tprint))tprint=matchPrint(tprint,prints)||prints[0]||"";
+ const tid0=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"";
+ const gd=tGraded&&tid0?tGradedLoad(c,tid0):null;
+ if(tGraded)TCOND=tGradeList(gd&&!gd.error?gd:null);
  const vs=c.variants.filter(v=>v.print===tprint&&(v.lang||"English")==="English");
- let vs2=vs.length?vs:c.variants.filter(v=>v.print===tprint);
+ let vs2=tGraded?(gd&&!gd.loading&&!gd.error?tGradedVs(gd):[]):vs.length?vs:c.variants.filter(v=>v.print===tprint);
  if(tSeal){const v=vs2.find(x=>x.hist&&x.hist.length)||vs2[0];vs2=v?[{...v,cond:"Sealed"}]:[]}
  const byC=Object.fromEntries(vs2.map(v=>[v.cond,v]));
  const pc=(tBasic&&tBasic.cards||[]).find(p=>p.image&&p.name&&p.name.toLowerCase()===String(c.name).toLowerCase().replace(/\s*-\s*.*$/,"")&&String(+String(p.number).replace(/\D/g,""))===String(+String(c.number).split("/")[0].replace(/\D/g,"")));
@@ -1051,29 +1091,29 @@ function drawTcg(){
  const pick=TM.cards.length>1?`<div class="tk" role="group" aria-label="Matching cards">${TM.cards.map((k,i)=>`<button class="pill" type="button" data-ci="${i}" aria-pressed="${i===tci}">${esc(k.name)} <span class="mu">· ${esc(k.set||"")} · ${esc(k.number||"")}</span></button>`).join("")}</div>`:"";
  const hasHist=vs2.some(v=>v.hist&&v.hist.length>1);
  /* TCGplayer sold cards and live listings for this product (loaded once per product, then redrawn) */
- if(tid&&!TPD.has(tid)){TPD.set(tid,{loading:true});
+ if(tid&&!tGraded&&!TPD.has(tid)){TPD.set(tid,{loading:true});
   fetch("/api/tcgplayer?id="+encodeURIComponent(tid)).then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j})
    .then(j=>TPD.set(tid,j),e=>TPD.set(tid,{error:e.message})).then(()=>{if(tab==="tcg"&&TM&&TM.cards[tci]===c)drawTcg()})}
- const tpd=tid?TPD.get(tid):null,tpOk=tpd&&!tpd.loading&&!tpd.error;
+ const tpd=tGraded?gd:tid?TPD.get(tid):null,tpOk=tpd&&!tpd.loading&&!tpd.error;
  if(tpOk)for(const x of [...tpd.sold,...tpd.listings])if(tpPrintOk(x)&&tpLangOk(x)){const n=tcN(x.cond);if(n&&!byC[n])byC[n]=null}
  tZoom=tImgs;tMk=byC;tSales=!!(tover&&tid);
  /* the card shown, for Set alert (alerts.js): the first condition picked, its market price */
- {const ac=TCOND.map(([n])=>n).find(n=>tconds.has(n)&&byC[n]&&byC[n].price!=null)||"Near Mint";const sv=tSeal?byC.Sealed:null;window._alCard=tSeal?{name:c.name,set:c.set||"",num:c.number||"",tcg:tid?String(tid):"",cond:"Sealed",print:tprint||"",jp:/japan/i.test(c.set||""),img:tImgs[0]||"",mkt:sv&&sv.price!=null?sv.price:null,sealed:true}:{name:c.name,set:c.set||"",num:c.number||"",tcg:tid?String(tid):"",cond:ac,print:tprint||"",jp:/japan/i.test(c.set||""),img:tImgs[0]||"",mkt:byC[ac]&&byC[ac].price!=null?byC[ac].price:null}}
+ if(!tGraded){const ac=TCOND.map(([n])=>n).find(n=>tconds.has(n)&&byC[n]&&byC[n].price!=null)||"Near Mint";const sv=tSeal?byC.Sealed:null;window._alCard=tSeal?{name:c.name,set:c.set||"",num:c.number||"",tcg:tid?String(tid):"",cond:"Sealed",print:tprint||"",jp:/japan/i.test(c.set||""),img:tImgs[0]||"",mkt:sv&&sv.price!=null?sv.price:null,sealed:true}:{name:c.name,set:c.set||"",num:c.number||"",tcg:tid?String(tid):"",cond:ac,print:tprint||"",jp:/japan/i.test(c.set||""),img:tImgs[0]||"",mkt:byC[ac]&&byC[ac].price!=null?byC[ac].price:null}}
  const selP=TCOND.filter(([n])=>tconds.has(n)&&byC[n]&&byC[n].price!=null).map(([n,a,col])=>`<span class="tc-pv"><small style="color:${col}">${a}</small>${pf(byC[n].price)}</span>`).join("");
  $("tcg").innerHTML=pick+`<div class="tc"><div style="flex:1;min-width:0"><b>${esc(c.name)}</b> <span class="mu">${esc(c.set||"")} · ${esc(c.number||"")}${c.rarity?" · "+esc(c.rarity):""}</span>
-${selP?`<div class="tc-pr" aria-label="Market price for the selected condition">${selP}<span class="mu tc-pl">${esc(tprint)} market</span></div>`:""}
+${selP?`<div class="tc-pr" aria-label="Market price for the selected condition">${selP}<span class="mu tc-pl">${tGraded?"Middle of recent sales (PokeInvest)":esc(tprint)+" market"}</span></div>`:""}
 ${tcgLastSold(tpd)}${tcgLowList(tpd)}</div><div class="tc-r">${tImgs.length?`<button type="button" class="tci-b" data-zoom="1" aria-label="Enlarge the card picture"><img class="tci" id="tci" src="${esc(tImgs[0])}" alt="${esc(c.name)} card" data-alt="${esc(tImgs.slice(1).join(" "))}"></button>`:""}<div class="tc-btns">${c.tcgUrl?`<a class="btn" href="${esc(safeUrl(c.tcgUrl))}" target="_blank" rel="noopener">Open TCGplayer</a>`:""}<button class="btn o" type="button" data-addpf="1">+ Add to portfolio</button><button class="btn o" type="button" data-addtr="1">⇄ Add to trade</button>${!tid?"":`<button class="btn o" type="button" data-altcg="1">Set alert</button>`}</div></div></div>
-<div class="bar fs" id="tpr" role="group" aria-label="Printing">${prints.map(p=>`<button class="pill" type="button" data-tp="${esc(p)}" aria-pressed="${p===tprint}">${esc(p)}</button>`).join("")}</div>
-<div class="bar fs" id="tcd" role="group" aria-label="Condition"${tSeal?" hidden":""}>${TCOND.filter(([n])=>n in byC).map(([n,a])=>`<button class="pill" type="button" data-tc="${n}" aria-pressed="${tconds.has(n)}">${a}</button>`).join("")}</div>
-<div class="ch-h"><div><h2>Market Price</h2><div class="mu" style="font-size:12.5px">TCGplayer market price${tSeal?"":" by condition"}${tover&&tid?", with sold cards and live listings":""}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none">${tid?`<button class="pill" type="button" style="white-space:nowrap" data-tover="1" aria-pressed="${tover}">Sales &amp; listings</button>`:""}<button class="pill" type="button" style="white-space:nowrap" data-tboll="1" aria-pressed="${tboll}" title="20-day average of the market price, with a band 2 standard deviations either side">Bollinger bands</button></div></div>
+<div class="bar fs" id="tpr" role="group" aria-label="${tGraded?"Grading company":"Printing"}">${tGraded?TGRADERS.map(g=>`<button class="pill" type="button" data-tgr="${g}" aria-pressed="${g===tGrader}">${g}</button>`).join(""):prints.map(p=>`<button class="pill" type="button" data-tp="${esc(p)}" aria-pressed="${p===tprint}">${esc(p)}</button>`).join("")}</div>
+<div class="bar fs" id="tcd" role="group" aria-label="${tGraded?"Grade":"Condition"}"${tSeal?" hidden":""}>${TCOND.filter(([n])=>tGraded||n in byC).map(([n,a])=>`<button class="pill" type="button" data-tc="${esc(n)}" aria-pressed="${tconds.has(n)}">${esc(a)}</button>`).join("")}${tSeal||!tid0?"":`<span class="tgsep" aria-hidden="true"></span><button class="pill tgtog" type="button" data-tgrd="1" aria-pressed="false">${tGraded?"Raw":"Graded"}</button>`}</div>
+<div class="ch-h"><div><h2>Market Price</h2><div class="mu" style="font-size:12.5px">${tGraded?`${tGrader} slabs by grade: eBay sales${tover?" and live eBay listings":""}`:`TCGplayer market price${tSeal?"":" by condition"}${tover&&tid?", with sold cards and live listings":""}`}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none">${tid?`<button class="pill" type="button" style="white-space:nowrap" data-tover="1" aria-pressed="${tover}">Sales &amp; listings</button>`:""}<button class="pill" type="button" style="white-space:nowrap" data-tboll="1" aria-pressed="${tboll}" title="20-day average of the market price, with a band 2 standard deviations either side">Bollinger bands</button></div></div>
 ${tover&&tid?`<div class="py fs" id="tpw" hidden><span class="pl">Price</span><div class="dr" id="tpdr" role="group" aria-label="Sold and listed price range"></div><span class="pin"><label><span class="vh">Lowest price</span>$<input id="tpta" inputmode="decimal" enterkeyhint="done" autocomplete="off"></label><span class="mu">to</span><label><span class="vh">Highest price</span>$<input id="tptb" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="no limit"></label></span></div><div class="mu" style="font-size:12.5px;margin-top:6px" id="tsm"></div>`:""}
 <div id="trd"></div>
 ${hasHist||(tover&&tid)?`<div id="tch"></div><div class="seg" id="trg" role="group" aria-label="Time range" style="margin-top:8px">${TRNG.map(([k,l])=>`<button type="button" data-tr="${k}" aria-pressed="${k===trng}">${l}</button>`).join("")}</div>`:`<p class="sm">No price history came back for this card, so only today's prices are shown.</p>`}
 <div id="ttab"></div>
-${tover&&tid?`<div class="lg"><span><i style="background:var(--mut)"></i>Sold</span><span><i style="border:2px solid var(--mut)"></i>Listed now (grouped beside today)</span><span>Solid lines are the market price; dashed lines and shading are the Bollinger bands (20-day average, 2 standard deviations). Prices include shipping. Colors match the condition buttons.</span></div>
+${tover&&tid?`<div class="lg"><span><i style="background:var(--mut)"></i>Sold</span><span><i style="border:2px solid var(--mut)"></i>Listed now (grouped beside today)</span><span>${tGraded?"Solid lines are the middle price of each grade's sales over the 30 days before; dashed lines and shading are the Bollinger bands. Colors match the grade buttons.":"Solid lines are the market price; dashed lines and shading are the Bollinger bands (20-day average, 2 standard deviations). Prices include shipping. Colors match the condition buttons."}</span></div>
 <div id="tdt">Tap a dot to see the sale or listing.</div>`:""}
 <a class="btn o" href="${esc(tcgSearch(tQ))}" target="_blank" rel="noopener">Search TCGplayer for this card</a>
-<p class="sm">Market prices are TCGplayer market prices, updated daily. Sold cards and live listings come straight from TCGplayer's product page and refresh every 30 minutes; TCGplayer doesn't link individual sales, so tapping one opens the card on TCGplayer filtered to that condition.${tpd&&tpd.warnings&&tpd.warnings.length?" "+esc(tpd.warnings.join(" ")):""}${TM.left!=null?` ${esc(TM.left)} price lookups left today.`:""}</p>`;
+${tGraded?`<p class="sm">Graded sales are eBay sales recorded by PokeInvest, filed to this card and grade (newest 500, all grades); the market price is PokeInvest's middle of recent sales for each grade. Listings are live eBay listings. Tap a dot to open it on eBay. Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a>.${gd&&gd.warnings&&gd.warnings.length?" "+esc(gd.warnings.join(" ")):""}${gd&&gd.error?" Graded data unavailable right now ("+esc(gd.error)+").":""}</p>`:`<p class="sm">Market prices are TCGplayer market prices, updated daily. Sold cards and live listings come straight from TCGplayer's product page and refresh every 30 minutes; TCGplayer doesn't link individual sales, so tapping one opens the card on TCGplayer filtered to that condition.${tpd&&tpd.warnings&&tpd.warnings.length?" "+esc(tpd.warnings.join(" ")):""}${TM.left!=null?` ${esc(TM.left)} price lookups left today.`:""}</p>`}`;
  tcgTable(null);
  fitTls();{const im=$("tci");if(im&&!im.complete)im.addEventListener("load",fitTls)}
  const ti=$("tci");if(ti)ti.onerror=()=>{const rest=(ti.dataset.alt||"").split(" ").filter(Boolean);if(rest.length){ti.dataset.alt=rest.slice(1).join(" ");ti.src=rest[0]}else ti.remove()};if(ti&&ti.complete&&!ti.naturalWidth)ti.onerror();
@@ -1105,7 +1145,7 @@ function tcgLowList(d){
  if(!d||d.loading||d.error)return"";
  const L=d.listings.map(x=>({...x,c2:tcN(x.cond),tot:+(x.price+(x.ship>0?x.ship:0)).toFixed(2)})).filter(x=>tpPrintOk(x)&&tpLangOk(x)&&tconds.has(x.c2)).sort((a,b)=>a.tot-b.tot);
  if(!L.length)return`<div class="tls mu">No live listings for ${tconds.size?"the selected condition"+(tconds.size>1?"s":""):"any condition"}</div>`;
- const n=L.reduce((a,x)=>a+(x.qty||1),0),href=x=>{const u=new URL(d.url||"https://www.tcgplayer.com/");if(x.c2)u.searchParams.set("Condition",x.c2);if(x.print)u.searchParams.set("Printing",x.print);u.searchParams.set("Language",x.lang||"English");return u.href};
+ const n=L.reduce((a,x)=>a+(x.qty||1),0),href=x=>{if(tGraded)return safeUrl(x.url)||"https://www.ebay.com/";const u=new URL(d.url||"https://www.tcgplayer.com/");if(x.c2)u.searchParams.set("Condition",x.c2);if(x.print)u.searchParams.set("Printing",x.print);u.searchParams.set("Language",x.lang||"English");return u.href};
  const row=x=>`<li><a class="tll-row" href="${esc(href(x))}" target="_blank" rel="noopener" style="flex:1"><span class="mu">${esc(tCode(x.c2))}${x.qty>1?" ×"+x.qty:""}${x.seller?" · "+esc(x.seller):""}${x.direct?" · Direct":""}</span><b>${pf(x.tot)}</b></a></li>`;
  return`<details class="tls" id="tll"${tLlOpen?" open":""}><summary><span class="mu">Lowest listed</span> <b>${pf(L[0].tot)}</b><i class="sq-chev" aria-hidden="true"></i></summary>
   <div class="mu tls-n">${n} listed, cheapest first · incl. shipping</div><ul class="sq-ls">${L.map(row).join("")}</ul></details>`}
@@ -1116,9 +1156,9 @@ function fitTls(){const ds=["tls","tll"].map(id=>$(id)).filter(d=>d&&d.open&&d.q
  const free=box.getBoundingClientRect().bottom-pb-last.getBoundingClientRect().bottom;
  uls.forEach(u=>u.style.maxHeight=Math.max(free/uls.length,132)+"px")}
 addEventListener("resize",()=>fitTls());
-function tcgAllSold(){const c=TM&&TM.cards[tci];if(!c)return;const tid=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"",L=tSoldList(TPD.get(tid));if(!L)return;
+function tcgAllSold(){const c=TM&&TM.cards[tci];if(!c)return;const tid=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"",L=tSoldList(tGraded?GDD.get(tid+"|"+tGrader+"|"+printKey(tprint)):TPD.get(tid));if(!L)return;
  const ov=document.createElement("div");ov.className="ppm-ov";
- ov.innerHTML=`<div class="ppm tls-win" role="dialog" aria-modal="true" aria-labelledby="tls-t"><div class="sq-h"><h3 id="tls-t">TCGplayer sales</h3><button type="button" class="ppm-x plain" data-x="1">Close</button></div>
+ ov.innerHTML=`<div class="ppm tls-win" role="dialog" aria-modal="true" aria-labelledby="tls-t"><div class="sq-h"><h3 id="tls-t">${tGraded?tGrader+" eBay sales":"TCGplayer sales"}</h3><button type="button" class="ppm-x plain" data-x="1">Close</button></div>
   <div class="mu" style="font-size:13px;margin:-4px 0 8px">${esc(c.name)} · ${esc(c.set||"")}${tprint?" · "+esc(tprint):""} · ${[...tconds].map(tCode).join(", ")||"every condition"}. Newest first; prices include shipping.</div>
   <ul class="sq-ls">${L.map(x=>tSaleRow(x,true)).join("")}</ul></div>`;
  const close=()=>{removeEventListener("keydown",key);ov.remove()},key=e=>{if(e.key==="Escape")close()};
@@ -1145,7 +1185,7 @@ function ppZoom(srcs,name){const list=[...new Set((srcs||[]).filter(Boolean))];i
 const TPD=new Map();
 let tover=true,tship=true,tsold=true,tboll=true,tpts=[],tsel=null;
 const BBN=20,BBK=2; /* Bollinger bands: 20 daily market prices, 2 standard deviations */
-const tcN=c=>{if(tSeal)return"Sealed";c=String(c||"").toLowerCase();return c.startsWith("near mint")?"Near Mint":c.startsWith("lightly")?"Lightly Played":c.startsWith("moderately")?"Moderately Played":c.startsWith("heavily")?"Heavily Played":c.startsWith("damaged")?"Damaged":""};
+const tcN=c=>{if(tSeal)return"Sealed";if(tGraded)return String(c||"");c=String(c||"").toLowerCase();return c.startsWith("near mint")?"Near Mint":c.startsWith("lightly")?"Lightly Played":c.startsWith("moderately")?"Moderately Played":c.startsWith("heavily")?"Heavily Played":c.startsWith("damaged")?"Damaged":""};
 /* sealed products have one printing on TCGplayer, and its sales and listings name it differently from the market price feed */
 const tpPrintOk=x=>tSeal||!x.print||!tprint||x.print.toLowerCase()===tprint.toLowerCase();
 const tpLangOk=x=>tSeal||!x.lang||/english/i.test(x.lang);
@@ -1217,6 +1257,8 @@ function tpPick(i){const x=tpts[i];if(!x)return;tsel=i;
  if(x.c2&&!tSeal)u.searchParams.set("Condition",x.c2);if(x.print)u.searchParams.set("Printing",x.print);if(!tSeal||x.lang)u.searchParams.set("Language",x.lang||"English");
  const when=x.type==="Sold"?"Sold "+new Date(x.date).toLocaleString(undefined,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}):"Listed now"+(x.seller?" by "+x.seller:"")+(x.direct?" · Direct":"");
  const sh=x.ship==null?"":x.ship===0?" · Free shipping":" · "+money(x.ship)+" shipping";
+ if(tGraded){const when=x.type==="Sold"?"Sold "+new Date(x.date).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"})+(x.offer?" · Best Offer accepted":""):"Listed now on eBay"+(x.seller?" by "+x.seller:"");
+  $("tdt").innerHTML=`${x.title?`<div>${esc(x.title)}</div>`:""}<div class="p">${money(x.v)}</div><div class="m">${esc(when)} · ${esc(x.c2)}${tship&&x.ship?" · includes shipping":""}</div>${safeUrl(x.url)?`<a class="btn" href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener">Open on eBay</a>`:""}`;return}
  $("tdt").innerHTML=`${x.title?`<div>${esc(x.title)}</div>`:""}<div class="p">${money(x.v)}</div><div class="m">${esc(when)} · ${esc(CC[x.c2]||x.cond||"Condition not given")}${x.print?" · "+esc(x.print):""}${x.qty>1?` · ${x.qty} ${x.type==="Sold"?"sold":"available"}`:""}${tship&&x.ship?" · includes shipping":sh}</div><a class="btn" href="${esc(u.href)}" target="_blank" rel="noopener">Open on TCGplayer</a>`}
 function readout(vs,t){
  const on=TCOND.filter(([n])=>tconds.has(n));
@@ -1311,14 +1353,18 @@ $("tcg").onclick=e=>{const dot=e.target.closest&&e.target.closest("[data-tpi]");
  if(!TM)return;
  if(d.zoom){tcgZoom();return}
  if(d.tsall){tcgAllSold();return}
+ if(d.addtr&&tGraded){const c=TM.cards[tci],tid=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"",g=TCOND.map(x=>x[0]).find(n=>tconds.has(n))||tGrader+" 10",gd=GDD.get(tid+"|"+tGrader+"|"+printKey(tprint)),pr=gd&&gd.prices?gd.prices.find(p=>p.cond===g):null;
+  if(window.ppTradeFromTcg)ppTradeFromTcg({name:c.name,set:c.set||"",num:c.numberText||(c.number&&c.printedTotal&&/^\d+$/.test(c.number)?c.number+"/"+c.printedTotal:c.number||""),var:tprint||"",cond:"Near Mint",grade:g,tcgId:tid||null,img:tid?`https://tcgplayer-cdn.tcgplayer.com/product/${tid}_in_1000x1000.jpg`:"",px:null});return}
  if(d.addtr){const c=TM.cards[tci],tid=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"",cond=tSeal?"Sealed":[...tconds][0]||"Near Mint";
   const v=c.variants.find(v=>v.print===tprint&&(tSeal||v.cond===cond)&&(v.lang||"English")==="English")||c.variants.find(v=>v.print===tprint&&(tSeal||v.cond===cond));
   if(window.ppTradeFromTcg)ppTradeFromTcg({name:c.name,set:c.set||"",num:c.numberText||(c.number&&c.printedTotal&&/^\d+$/.test(c.number)?c.number+"/"+c.printedTotal:c.number||""),var:tprint||"",cond,tcgId:tid||null,img:tid?`https://tcgplayer-cdn.tcgplayer.com/product/${tid}_in_1000x1000.jpg`:"",px:v&&v.price>0?v.price:null});return}
- if(d.addpf){if(window.ppAddFromTcg)ppAddFromTcg(TM.cards[tci],tprint,[...tconds]);return}
+ if(d.addpf){if(window.ppAddFromTcg){if(tGraded){const c=TM.cards[tci],tid=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"",g=TCOND.map(x=>x[0]).find(n=>tconds.has(n))||tGrader+" 10",gd=GDD.get(tid+"|"+tGrader+"|"+printKey(tprint)),pr=gd&&gd.prices?gd.prices.find(p=>p.cond===g):null;ppAddFromTcg(c,tprint,[],{grade:g,px:pr?pr.median:null})}else ppAddFromTcg(TM.cards[tci],tprint,[...tconds])}return}
  if(d.tzr){tview=null;if(TG)drawTcgChart(TG.vs,TG.tpd);return}
  tsel=null;tview=null;
  if(d.tover){tover=!tover;drawTcg();return}
  if(d.tboll){tboll=!tboll;drawTcg();return}
+ if(d.tgrd){tGradedSet(!tGraded);drawTcg();return}
+ if(d.tgr){if(d.tgr!==tGrader){tGrConds[tGrader]=[...tconds];tGrader=d.tgr;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"]);tprK=""}drawTcg();return}
  if(d.ci!=null){tci=+d.ci;tprint=""}
  else if(d.tp!=null)tprint=d.tp;
  else if(d.tc){tconds.has(d.tc)?tconds.delete(d.tc):tconds.add(d.tc)}
