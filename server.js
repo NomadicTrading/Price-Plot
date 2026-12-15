@@ -423,7 +423,7 @@ async function piCardFor(tcgId, print, name, num, set) {
   const mk = `pimap:${tcgId}|${want}`, saved = await kv.get(mk);
   if (saved !== null && saved !== undefined) return saved.id ? saved : null;
   let hit = null;
-  const p = await kv.get("pip:" + tcgId) || await (async () => { const j = await piGet("/prices/" + tcgId); await kv.set("pip:" + tcgId, j || { none: true }, 24 * 3600); return j || { none: true }; })();
+  const p = await kv.get("pip:" + tcgId) || await (async () => { const j = await piGet("/prices/" + tcgId); await kv.set("pip:" + tcgId, j || { none: true }, 3 * 86400); return j || { none: true }; })();
   if (p && !p.none && piEd(p.name) === want) hit = { id: tcgId, name: p.name || "", set: p.set_name || "", byTcg: true }; // same prices, already saved under the TCGplayer id
   if (!hit && name) {
     // the other printing: PokeInvest's search (no key needed), then check the name says the same printing
@@ -444,7 +444,7 @@ async function piCardFor(tcgId, print, name, num, set) {
 async function piPrices(id) {
   if (/^\d+$/.test(id)) { const p = await kv.get("pip:" + id); if (p) return p.none ? null : p; }
   const key = "pip:" + id, saved = await kv.get(key); if (saved) return saved.none ? null : saved;
-  const j = await piGet("/prices/" + encodeURIComponent(id)); await kv.set(key, j || { none: true }, 24 * 3600); return j;
+  const j = await piGet("/prices/" + encodeURIComponent(id)); await kv.set(key, j || { none: true }, 3 * 86400); return j; // grade summaries move slowly: kept 3 days
 }
 const piGradeQ = (grader, grade) => `${grader === "BGS" ? "BGS" : grader} ${grade}`;
 async function piSales(id, grader, grade) {
@@ -453,7 +453,9 @@ async function piSales(id, grader, grade) {
   const j = await piGet(`/sales/${encodeURIComponent(id)}?days=365${grader && grade ? "&grade=" + encodeURIComponent(piGradeQ(grader, grade)) : ""}`);
   const list = ((j && j.sales) || []).filter((s) => s && s.grader && Number(s.price_usd) > 0 && s.date && !s.outlier)
     .map((s) => ({ date: s.date, price: Number(s.price_usd), grader: String(s.grader).toUpperCase() === "BECKETT" ? "BGS" : String(s.grader).toUpperCase(), grade: String(s.grade), platform: String(s.platform || ""), type: String(s.sale_type || ""), title: String(s.title || ""), url: String(s.url || "") }));
-  await kv.set(key, { list }, 24 * 3600); return list;
+  // slow cards (under 10 sales, or none in 2 weeks) are kept a week; busy ones a day
+  const newest = list.reduce((m, x) => Math.max(m, Date.parse(x.date) || 0), 0), slow = list.length < 10 || Date.now() - newest > 14 * 864e5;
+  await kv.set(key, { list }, slow ? 7 * 86400 : 86400); return list;
 }
 const piSameGrade = (a, b) => { const n = (x) => String(x ?? "").replace(/[^0-9.]/g, ""); return n(a) !== "" && +n(a) === +n(b); };
 // The price for one slab: PokeInvest's median at that grader and grade, or its latest sale when there are only 1-2
@@ -524,7 +526,7 @@ app.get("/api/graded", async (req, res) => {
       const list = lists.flat();
       out.salesFor = want;
       // PSA population by grade (PokeInvest has it for PSA only), kept a week since it moves slowly
-      if (grader === "PSA" && !req.query.noprices) try {
+      if (grader === "PSA" && req.query.pop === "1") try {
         const pk = "pipop:" + card.id; let pop = await kv.get(pk);
         if (!pop) { const j = await piGet(`/population/${encodeURIComponent(card.id)}`); pop = j && j.population ? { by: j.population, gem: j.gem_rate_pct ?? null, at: j.psa_last_updated || null } : { none: true }; await kv.set(pk, pop, 7 * 86400); }
         if (!pop.none) out.pop = { by: Object.fromEntries(Object.entries(pop.by).filter(([k]) => /^psa_\d+$/.test(k)).map(([k, v]) => ["PSA " + k.slice(4), v])), total: pop.by.total ?? null, gem: pop.gem, at: pop.at };

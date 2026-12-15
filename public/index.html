@@ -1062,17 +1062,23 @@ const tGSales=j=>(j.sales||[]).filter(x=>x.grader===tGrader).map(x=>({...x,ship:
    picked; picking another grade later loads that grade's sales (PokeInvest gives 50 a lookup, newest first) */
 function tGradedLoad(c,tid){const k=tid+"|"+tGrader+"|"+printKey(tprint),have=GDD.get(k);
  const redraw=()=>{if(tab==="tcg"&&tGraded&&TM&&TM.cards[tci]===c)drawTcg()};
- if(have){if(!have.loading&&!have.error){const miss=[...tconds].filter(g=>g.startsWith(tGrader+" ")&&!have.salesFor.has(g)&&!have.pend.has(g)).slice(0,4);
+ if(have){if(!have.loading&&!have.error&&tover){const miss=[...tconds].filter(g=>g.startsWith(tGrader+" ")&&!have.salesFor.has(g)&&!have.pend.has(g)).slice(0,4);
    if(miss.length){miss.forEach(g=>have.pend.add(g));
     fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:miss.join(","),noprices:"1",nolistings:"1"})).then(r=>r.json()).then(j=>{have.sold.push(...tGSales(j));(j.salesFor||miss).forEach(g=>have.salesFor.add(g))},()=>{}).then(()=>{miss.forEach(g=>have.pend.delete(g));redraw()})}}
   return have}
- const gd={loading:true};GDD.set(k,gd);const want=[...tconds].filter(g=>g.startsWith(tGrader+" ")).slice(0,4);
+ const gd={loading:true};GDD.set(k,gd);const want=tover?[...tconds].filter(g=>g.startsWith(tGrader+" ")).slice(0,4):[];
  fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:want.join(",")}))
   .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j})
-  .then(j=>GDD.set(k,{pop:j.pop||null,sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(j.salesFor||want),pend:new Set()}),
+  .then(j=>GDD.set(k,{pop:null,sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(j.salesFor||want),pend:new Set()}),
    e=>GDD.set(k,{error:e.message}))
   .then(redraw);
  return gd}
+/* PSA population by grade costs its own lookup, so it loads only once the table is on screen (kept a week) */
+let tGPopObs=null;
+function tGPopWatch(c,tid,gd){const box=$("ttab");if(!box||!("IntersectionObserver" in window))return;if(tGPopObs)tGPopObs.disconnect();
+ tGPopObs=new IntersectionObserver(es=>{if(!es.some(e=>e.isIntersecting)||gd.pop||gd.popPend)return;tGPopObs.disconnect();gd.popPend=true;
+  fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:"",nolistings:"1",pop:"1"})).then(r=>r.json()).then(j=>{gd.pop=j.pop||{by:{}}},()=>{}).then(()=>{gd.popPend=false;if(tab==="tcg"&&tGraded&&TM&&TM.cards[tci]===c)drawTcg()})},{rootMargin:"100px"});
+ tGPopObs.observe(box)}
 function tGradedSet(on){if(on===tGraded)return;
  if(on){tRawConds=tconds;tGraded=true;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"])}
  else{tGrConds[tGrader]=[...tconds];tGraded=false;TCOND=tSeal?TCOND_SEAL:TCOND_CARD;tconds=tRawConds||new Set(["Near Mint"])}
@@ -1127,6 +1133,7 @@ ${tover&&tid?`<div class="lg"><span><i style="background:var(--mut)"></i>Sold</s
 ${tGraded?`<p class="sm">Graded sales are eBay sales recorded by PokeInvest, filed to this card and grade (newest 500, all grades); the market price is PokeInvest's middle of recent sales for each grade. Listings are live eBay listings. Tap a dot to open it on eBay. Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a>.${gd&&gd.warnings&&gd.warnings.length?" "+esc(gd.warnings.join(" ")):""}${gd&&gd.error?" Graded data unavailable right now ("+esc(gd.error)+").":""}</p>`:`<p class="sm">Market prices are TCGplayer market prices, updated daily. Sold cards and live listings come straight from TCGplayer's product page and refresh every 30 minutes; TCGplayer doesn't link individual sales, so tapping one opens the card on TCGplayer filtered to that condition.${tpd&&tpd.warnings&&tpd.warnings.length?" "+esc(tpd.warnings.join(" ")):""}${TM.left!=null?` ${esc(TM.left)} price lookups left today.`:""}</p>`}`;
  {const sc=document.querySelector("#tcd .tgscr");if(sc)sc.scrollLeft=tgSL}
  tcgTable(null);
+ if(tGraded&&tGrader==="PSA"&&gd&&!gd.loading&&!gd.error&&!gd.pop&&!gd.popPend&&tid0)tGPopWatch(c,tid0,gd);
  fitTls();{const im=$("tci");if(im&&!im.complete)im.addEventListener("load",fitTls)}
  const ti=$("tci");if(ti)ti.onerror=()=>{const rest=(ti.dataset.alt||"").split(" ").filter(Boolean);if(rest.length){ti.dataset.alt=rest.slice(1).join(" ");ti.src=rest[0]}else ti.remove()};if(ti&&ti.complete&&!ti.naturalWidth)ti.onerror();
  tpts=[];
@@ -1255,7 +1262,7 @@ function tcgTable(PA){const box=$("ttab");if(!box)return;
     rng=rl==null?"–":"$"+Math.round(rl).toLocaleString()+(Math.round(rh)>Math.round(rl)?"–"+Math.round(rh).toLocaleString():"");last=ls?pf(ls.v):"–";low=l.length?pf(Math.min(...l.map(x=>x.v))):"–";lq=l.reduce((t,x)=>t+x.qty,0)}
    else{qn=dash;lq=dash}
    cells=`<td>${qn}</td><td>${rng}</td><td>${last}</td><td>${low}</td><td>${lq}</td>`}
-  const popC=tGraded?`<td>${tGPop&&tGPop.by[n]!=null?(+tGPop.by[n]).toLocaleString():"–"}</td>`:"";
+  const popC=tGraded?`<td>${tGPop&&tGPop.by[n]!=null?(+tGPop.by[n]).toLocaleString():tGrader==="PSA"&&!tGPop?"…":"–"}</td>`:"";
   return `<tr${tconds.has(n)?' class="on"':""}><td><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${col};margin-right:6px"></i>${a}</td><td><b>${v&&v.price!=null?pf(v.price):"–"}</b></td>${popC}<td>${v?pct(v.ch30):"–"}</td>${cells}</tr>`}).join("");
  box.innerHTML=`<div class="ttw"><table class="ttb${sales?" wide":""}"><tr><th>${sales?"":"Condition"}</th><th>Market</th>${tGraded?"<th>Pop</th>":""}<th>30 days</th>${sales?`<th>Sold${tGraded?"*":""}</th><th>Sold range</th><th>Last sold</th><th>Lowest listed</th><th>Listed</th>`:""}</tr>${rows}</table></div>${tGraded?`<p class="sm" style="margin-top:6px">${tGrader==="PSA"?(tGPop?`Pop is PSA's population for each grade${tGPop.total?` (${(+tGPop.total).toLocaleString()} graded`+(tGPop.gem!=null?`, ${tGPop.gem}% 10s`:"")+")":""}${tGPop.at?", as of "+esc(tGPop.at):""}. `:""):`Population by grade is only available for PSA. `}${sales?"*Sold, Sold range and Last sold are PokeInvest's count of recent sales for each grade (all marketplaces), over the window behind its market price.":""}</p>`:""}`}
 function tpStats(P,d,t0){
