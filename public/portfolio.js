@@ -321,6 +321,7 @@ const trMoneyIn = (v) => (v > 0 ? (Math.round(v * 100) / 100).toFixed(2) : "");
 const snHTML = (set, num, tag = "span") => (set || num ? `<${tag} class="mu sn">${set ? `<span class="sn-s">${esc(set)}</span>` : ""}${num ? `<span class="sn-n">${set ? "\u00a0·\u00a0" : ""}${esc(num)}</span>` : ""}</${tag}>` : "");
 function trNote(c) {
   const each = trEach(c);
+  if (c.pxSrc === "pi" && c.px > 0 && !(c.own > 0)) return ""; // PokeInvest slab prices: just the "Prices by PokeInvest" credit
   return c.own > 0 ? "your price" : trSrc(c) && each != null && c.px == null ? "portfolio value" : c.pxNote || (trGAsk(c) ? (c.gBusy ? "" : "not in your portfolio: get eBay's price or type one") : c.px == null && !trGraded(c) ? "looking up…" : cfOn(c) ? (c.pxHi > 0 ? `est. between ${COND_CODE[c.cond]} and ${COND_CODE[cfHi(c.cond)]}` : `looking up ${COND_CODE[cfHi(c.cond)]} price…`) : "");
 }
 function trRow(c) {
