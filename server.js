@@ -448,8 +448,9 @@ async function piPrices(id) {
 }
 const piGradeQ = (grader, grade) => `${grader === "BGS" ? "BGS" : grader} ${grade}`;
 async function piSales(id, grader, grade) {
-  const key = `pis:${id}|${grader || ""}|${grade || ""}`, saved = await kv.get(key); if (saved) return saved.list;
-  const j = await piGet(`/sales/${encodeURIComponent(id)}${grader && grade ? "?grade=" + encodeURIComponent(piGradeQ(grader, grade)) : ""}`);
+  // a year of sales (without ?days PokeInvest returns only the last few days)
+  const key = `pis2:${id}|${grader || ""}|${grade || ""}`, saved = await kv.get(key); if (saved) return saved.list;
+  const j = await piGet(`/sales/${encodeURIComponent(id)}?days=365${grader && grade ? "&grade=" + encodeURIComponent(piGradeQ(grader, grade)) : ""}`);
   const list = ((j && j.sales) || []).filter((s) => s && s.grader && Number(s.price_usd) > 0 && s.date && !s.outlier)
     .map((s) => ({ date: s.date, price: Number(s.price_usd), grader: String(s.grader).toUpperCase() === "BECKETT" ? "BGS" : String(s.grader).toUpperCase(), grade: String(s.grade), platform: String(s.platform || ""), type: String(s.sale_type || ""), title: String(s.title || ""), url: String(s.url || "") }));
   await kv.set(key, { list }, 24 * 3600); return list;
@@ -520,7 +521,7 @@ app.get("/api/graded", async (req, res) => {
     const ed = piEd(print), titleEd = (t) => piEd(t);
     out.listings = items.filter((x) => {
       const t = norm(x.title);
-      if (JUNK.test(t) || !words.every((w) => t.includes(w))) return false;
+      if (JUNK.test(t) || /\b(frame|display|case only|stand|holder|magnetic|one touch|toploader|graded card slab case)\b/.test(t) || !words.every((w) => t.includes(w))) return false;
       if (n0 && !new RegExp(`(^|[^0-9a-z])0*${n0.replace(/[^0-9a-z]/g, "")}([^0-9]|$)`, "i").test(x.title)) return false;
       if ((ed === "1st") !== (titleEd(x.title) === "1st")) return false;
       return true;
