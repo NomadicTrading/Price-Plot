@@ -480,6 +480,12 @@ app.get("/api/slab", async (req, res) => {
     res.json({ ...r, attribution: "Prices by PokeInvest" });
   } catch (e) { if (!e.code) throw e; res.status(e.code === "quota" ? 429 : 502).json({ error: e.message, code: e.code }); }
 });
+// Hidden: what PokeInvest's sales answer holds for a card (count, dates, keys), to check its limits. /api/slab/sales?id=517045&q=days%3D365
+app.get("/api/slab/sales", async (req, res) => {
+  const id = String(req.query.id || "").replace(/[^a-z0-9_]/gi, "").slice(0, 20), q = String(req.query.q || "").replace(/[^a-z0-9=&+%. ]/gi, "").slice(0, 80);
+  try { const j = await piGet(`/sales/${id}${q ? "?" + q : ""}`); const s = (j && j.sales) || []; res.json({ keys: j ? Object.keys(j) : null, top: j ? Object.fromEntries(Object.entries(j).filter(([k]) => k !== "sales")) : null, n: s.length, first: s[0] || null, last: s[s.length - 1] || null, platforms: [...new Set(s.map((x) => x.platform))] }); }
+  catch (e) { res.json({ error: e.message }); }
+});
 app.get("/api/slab/check", (req, res) => res.json({ key: !!PI_KEY, freeUsedToday: pi.day === new Date().toISOString().slice(0, 10) ? pi.free : 0, freeLimit: PI_FREE_DAY, freeUsedUp: pi.freeOut, keyUsed: pi.keyUsed, keyLimit: pi.keyLimit, lastError: pi.lastErr || null }));
 // eBay sold slabs for the eBay tab, from PokeInvest's record (eBay sales only, each linking to its ended listing)
 async function piEbaySlabs(tcg, grader, print, name, num, set) {
