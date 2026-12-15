@@ -1119,9 +1119,10 @@ function tGPopWatch(c,tid,gd){const box=$("ttab");if(!box||!("IntersectionObserv
  tGPopObs=new IntersectionObserver(es=>{if(!es.some(e=>e.isIntersecting)||gd.pop||gd.popPend)return;tGPopObs.disconnect();gd.popPend=true;
   fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:"",nolistings:"1",pop:"1"})).then(r=>r.json()).then(j=>{gd.pop=j.pop||{by:{}}},()=>{}).then(()=>{gd.popPend=false;if(tab==="tcg"&&tGraded&&TM&&TM.cards[tci]===c)drawTcg()})},{rootMargin:"100px"});
  tGPopObs.observe(box)}
+let tRawOver=true,tGOver=false;
 function tGradedSet(on){if(on===tGraded)return;
- if(on){tRawConds=tconds;tGraded=true;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"])}
- else{tGrConds[tGrader]=[...tconds];tGraded=false;TCOND=tSeal?TCOND_SEAL:TCOND_CARD;tconds=tRawConds||new Set(["Near Mint"])}
+ if(on){tRawConds=tconds;tRawOver=tover;tover=tGOver;tGraded=true;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"])}
+ else{tGrConds[tGrader]=[...tconds];tGOver=tover;tover=tRawOver;tGraded=false;TCOND=tSeal?TCOND_SEAL:TCOND_CARD;tconds=tRawConds||new Set(["Near Mint"])}
  tview=null;tsel=null;tprK=""}
 function tcgPrints(c){const o=[];c.variants.forEach(v=>{if(!o.includes(v.print))o.push(v.print)});return o}
 function drawTcg(){

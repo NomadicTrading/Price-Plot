@@ -4184,3 +4184,15 @@ syncScrollLock();
 try { if (!localStorage.getItem("pp_price_retry2")) { let n = 0; for (const x of P.items) if (!isGraded(x) && (x.mktV !== 2 || x.mktEst)) { x.pTry = 0; if (x.mktEst) x.mktV = 0; n++; } localStorage.setItem("pp_price_retry2", "1"); if (n) { store(); fillPrices(); } } } catch {}
 // Price Plot opens on the Portfolio tab (the first one)
 { const b = $("tb").querySelector('[data-t="pf"]'); if (b && tab !== "pf") b.click(); }
+
+/* Once a day the app sends the portfolio's slabs (TCGplayer id and printing only) to the server, which refreshes their
+   graded prices with PokeInvest lookups left over at the end of its day. */
+setTimeout(() => {
+  try {
+    const k = "pp-slabwatch", day = new Date().toISOString().slice(0, 10); if (localStorage.getItem(k) === day) return;
+    const cards = (P.items || []).filter((x) => isGraded(x) && x.tcgId).map((x) => ({ tcg: String(x.tcgId), print: x.var || "", name: x.name, num: x.num || "", set: x.set || "" }));
+    const seen = new Set(), uniq = cards.filter((c) => { const id = c.tcg + "|" + c.print; if (seen.has(id)) return false; seen.add(id); return true; });
+    if (!uniq.length) { localStorage.setItem(k, day); return; }
+    fetch("/api/slab/watch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cards: uniq.slice(0, 300) }) }).then((r) => { if (r.ok) localStorage.setItem(k, day); }).catch(() => {});
+  } catch {}
+}, 8000);

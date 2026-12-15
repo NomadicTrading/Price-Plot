@@ -389,19 +389,54 @@ app.use(express.static("public"));
 const PI_KEY = (process.env.POKEINVEST_KEY || "").trim();
 const PI_API = "https://www.pokeinvest.io/api";
 const PI_FREE_DAY = 50;
-const pi = { day: "", free: 0, freeOut: false, keyUsed: null, keyLimit: null, lastErr: "" };
-const piErr = (msg, code) => Object.assign(new Error(msg), { code });
+const pi = { day: "", free: 0, freeOut: false, outAt: 0, lastFreeAt: 0, usedHdr: null, limitHdr: null, keyUsed: null, keyLimit: null, lastErr: "", loaded: false, reset: { hour: 0, learned: false, seen: [] } };
+// PokeInvest doesn't say when its no-key day starts over. Until Price Plot has seen it happen, it assumes midnight UTC;
+// it learns the real hour from PokeInvest's own counter (X-Calls-Used going back down, or lookups working again after
+// a refusal), so the count, and the end-of-day refresh below, follow PokeInvest's clock.
+const piDayKey = () => new Date(Date.now() - pi.reset.hour * 3600e3).toISOString().slice(0, 10);
+async function piLoad() {
+  if (pi.loaded) return; pi.loaded = true;
+  if (kv.on) try { const st = await kv.get("pi:state"); if (st) Object.assign(pi, { day: st.day || "", free: st.free || 0, freeOut: !!st.freeOut, outAt: st.outAt || 0, lastFreeAt: st.lastFreeAt || 0, usedHdr: st.usedHdr ?? null, reset: st.reset || pi.reset }); } catch {}
+}
+const piSave = () => (kv.on ? kv.set("pi:state", { day: pi.day, free: pi.free, freeOut: pi.freeOut, outAt: pi.outAt, lastFreeAt: pi.lastFreeAt, usedHdr: pi.usedHdr, reset: pi.reset }, 60 * 86400).catch(() => {}) : null);
+// a reset happened between `from` and now: note the hour (only when that gap is under 2 hours, so the hour is close)
+function piSawReset(from, now) {
+  if (!from || now - from > 2 * 3600e3) return;
+  const mid = new Date(from + (now - from) / 2), h = (mid.getUTCHours() + (mid.getUTCMinutes() >= 30 ? 1 : 0)) % 24;
+  pi.reset.seen = [...(pi.reset.seen || []), h].slice(-7);
+  const n = {}; for (const x of pi.reset.seen) n[x] = (n[x] || 0) + 1;
+  pi.reset.hour = +Object.entries(n).sort((x, y) => y[1] - x[1])[0][0]; pi.reset.learned = true;
+  console.log("PokeInvest no-key day seems to start at", pi.reset.hour + ":00 UTC");
+}
 async function piGet(path) {
-  const day = new Date().toISOString().slice(0, 10);
-  if (pi.day !== day) { pi.day = day; pi.free = 0; pi.freeOut = false; }
+  await piLoad();
+  const now = Date.now(), day = piDayKey();
+  let prev = null;
+  if (pi.day !== day) { prev = { out: pi.freeOut, outAt: pi.outAt, used: pi.usedHdr, at: pi.lastFreeAt }; pi.day = day; pi.free = 0; pi.freeOut = false; pi.usedHdr = null; }
   const once = async (key) => {
     const r = await fetch(PI_API + path, { headers: { Accept: "application/json", "User-Agent": "price-plot/0.1", ...(key ? { "X-API-Key": key } : {}) }, signal: AbortSignal.timeout(15000) });
-    if (key) { const u = Number(r.headers.get("x-calls-used")), l = Number(r.headers.get("x-calls-limit")); if (u >= 0 && l > 0) { pi.keyUsed = u; pi.keyLimit = l; } }
+    const u = Number(r.headers.get("x-calls-used")), l = Number(r.headers.get("x-calls-limit")), hdr = r.headers.get("x-calls-used") != null && u >= 0;
+    if (key) { if (hdr && l > 0) { pi.keyUsed = u; pi.keyLimit = l; } }
+    else if (hdr) { if (pi.usedHdr != null && u < pi.usedHdr) piSawReset(pi.lastFreeAt, now); pi.usedHdr = u; if (l > 0) pi.limitHdr = l; }
     return r;
   };
   let r = null;
-  if (!pi.freeOut && pi.free < PI_FREE_DAY) { pi.free++; r = await once(""); if (r.status === 429 || r.status === 401 || r.status === 403) { pi.freeOut = true; r = null; } }
+  // while PokeInvest is refusing no-key lookups, try again at most every 30 minutes (a refusal costs nothing); the
+  // first one that works again marks the reset
+  const retry = pi.freeOut && now - pi.outAt > 30 * 60e3;
+  if ((!pi.freeOut || retry) && (retry || (pi.usedHdr ?? pi.free) < (pi.limitHdr || PI_FREE_DAY))) {
+    pi.free++; r = await once("");
+    if (r.status === 429 || r.status === 401 || r.status === 403) { if (!pi.freeOut) { pi.freeOut = true; } pi.outAt = now; r = null; }
+    else {
+      if (retry) { piSawReset(pi.outAt, now); pi.freeOut = false; pi.free = 1; }
+      else if (prev && prev.out) piSawReset(prev.outAt, now);
+      else if (prev && prev.used != null && pi.usedHdr != null && pi.usedHdr < prev.used) piSawReset(prev.at, now);
+      pi.lastFreeAt = now;
+    }
+    piSave();
+  }
   if (!r) {
+    if (piTop.running) throw piErr("no free lookups left for the top-up", "quota"); // the top-up never spends the key
     if (!PI_KEY) { pi.lastErr = "free daily lookups used up"; throw piErr("PokeInvest's 50 free lookups for today are used up (add POKEINVEST_KEY in Render for more)", "quota"); }
     r = await once(PI_KEY);
     if (r.status === 429) { pi.lastErr = "monthly lookups used up"; throw piErr("PokeInvest's lookups for this month are used up", "quota"); }
@@ -419,6 +454,7 @@ function piObjs(v, out = [], d = 0) { if (!v || typeof v !== "object" || d > 8) 
 const piEd = (s) => { s = String(s || "").toLowerCase(); return /1st|first ed/.test(s) ? "1st" : /shadowless/.test(s) ? "sl" : /reverse/.test(s) ? "rev" : ""; };
 async function piCardFor(tcgId, print, name, num, set) {
   tcgId = String(tcgId || "").replace(/\D/g, ""); if (!tcgId) return null;
+  piNote({ tcg: tcgId, print, name, num, set });
   const want = piEd(print) || piEd(name) || piEd(set);
   const mk = `pimap:${tcgId}|${want}`, saved = await kv.get(mk);
   if (saved !== null && saved !== undefined) return saved.id ? saved : null;
@@ -446,6 +482,54 @@ async function piPrices(id) {
   const key = "pip:" + id, saved = await kv.get(key); if (saved) return saved.none ? null : saved;
   const j = await piGet("/prices/" + encodeURIComponent(id)); await kv.set(key, j || { none: true }, 3 * 86400); return j; // grade summaries move slowly: kept 3 days
 }
+// ---- End-of-day top-up: spend the day's unused no-key lookups on cards people will look at again ----
+// Cards come from slabs in portfolios (sent by the app once a day) and slabs recently viewed. In the last hour or so
+// before PokeInvest's no-key day starts over, Price Plot refreshes their grade summaries with whatever lookups are
+// left (keeping 2 spare), oldest first, so tomorrow's views of them cost nothing. It needs the server awake then:
+// free Render sleeps after 15 minutes without visitors.
+const piTop = { cards: null, last: null };
+async function piTargets() { if (!piTop.cards) piTop.cards = (kv.on && (await kv.get("pi:targets").catch(() => null))) || {}; return piTop.cards; }
+const piTKey = (c) => `${c.tcg}|${piEd(c.print)}`;
+async function piNote(c, pf) {
+  try {
+    const t = await piTargets(), k = piTKey(c), was = t[k] || {};
+    t[k] = { tcg: c.tcg, print: c.print || "", name: c.name || was.name || "", num: c.num || was.num || "", set: c.set || was.set || "", seen: Date.now(), pf: !!(pf || was.pf), ref: was.ref || 0 };
+    const keys = Object.keys(t); if (keys.length > 400) keys.sort((x, y) => (t[x].pf - t[y].pf) || t[x].seen - t[y].seen).slice(0, keys.length - 400).forEach((x) => delete t[x]);
+    clearTimeout(piTop.saveT); piTop.saveT = setTimeout(() => { if (kv.on) kv.set("pi:targets", t, 60 * 86400).catch(() => {}); }, 5000);
+  } catch {}
+}
+app.post("/api/slab/watch", express.json({ limit: "64kb" }), async (req, res) => {
+  const cards = Array.isArray(req.body && req.body.cards) ? req.body.cards.slice(0, 300) : [];
+  for (const c of cards) { const tcg = String(c.tcg || "").replace(/\D/g, "").slice(0, 12); if (tcg) await piNote({ tcg, print: String(c.print || "").slice(0, 40), name: String(c.name || "").slice(0, 120), num: String(c.num || "").slice(0, 20), set: String(c.set || "").slice(0, 80) }, true); }
+  res.json({ ok: true, n: cards.length });
+});
+async function piTopUp() {
+  await piLoad();
+  // while refused, check back every 30 minutes (a refusal costs nothing); the first answer that works shows when
+  // PokeInvest's day started over, to within half an hour, and refreshes one card
+  if (pi.freeOut && Date.now() - pi.outAt > 30 * 60e3 && !piTop.running) {
+    const c = Object.values(await piTargets()).sort((x, y) => (y.pf - x.pf) || y.seen - x.seen)[0];
+    if (c) { piTop.running = true; try { const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set); if (card) { const j = await piGet("/prices/" + encodeURIComponent(card.id)); await kv.set("pip:" + card.id, j || { none: true }, 3 * 86400); c.ref = Date.now(); } } catch {} finally { piTop.running = false; } }
+    return;
+  }
+  const now = Date.now(), next = new Date(); next.setUTCHours(pi.reset.hour, 0, 0, 0); if (next.getTime() <= now) next.setUTCDate(next.getUTCDate() + 1);
+  const mins = (next.getTime() - now) / 60e3;
+  if (mins > 75 || mins < 5 || piTop.running) return;
+  const left = (pi.limitHdr || PI_FREE_DAY) - (pi.usedHdr ?? pi.free) - 2;
+  if (pi.freeOut || left <= 0) return;
+  const t = await piTargets(), todo = Object.values(t).filter((c) => now - c.ref > 20 * 3600e3 && (c.pf || now - c.seen < 3 * 86400e3)).sort((x, y) => (y.pf - x.pf) || x.ref - y.ref).slice(0, left);
+  let done = 0; piTop.running = true;
+  try { for (const c of todo) {
+    if (pi.freeOut) break;
+    try {
+      const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set);
+      if (card) { const j = await piGet("/prices/" + encodeURIComponent(card.id)); await kv.set("pip:" + card.id, j || { none: true }, 3 * 86400); }
+      c.ref = Date.now(); done++;
+    } catch (e) { if (e.code === "quota") break; }
+  } } finally { piTop.running = false; }
+  if (done) { piTop.last = { at: new Date().toISOString(), cards: done }; if (kv.on) kv.set("pi:targets", t, 60 * 86400).catch(() => {}); console.log("PokeInvest top-up: refreshed", done, "cards"); }
+}
+setInterval(() => piTopUp().catch((e) => console.error("PokeInvest top-up:", e.message)), 10 * 60e3);
 const piGradeQ = (grader, grade) => `${grader === "BGS" ? "BGS" : grader} ${grade}`;
 async function piSales(id, grader, grade) {
   // a year of sales (without ?days PokeInvest returns only the last few days)
@@ -494,7 +578,7 @@ app.get("/api/slab/peek", async (req, res) => {
   try { const j = kind === "prices" ? await piPrices(id) : await piGet(`/population/${id}`); res.json(JSON.parse(JSON.stringify(j, (k, v) => (Array.isArray(v) && v.length > 14 ? v.slice(0, 14) : v)))); }
   catch (e) { res.json({ error: e.message }); }
 });
-app.get("/api/slab/check", (req, res) => res.json({ key: !!PI_KEY, freeUsedToday: pi.day === new Date().toISOString().slice(0, 10) ? pi.free : 0, freeLimit: PI_FREE_DAY, freeUsedUp: pi.freeOut, keyUsed: pi.keyUsed, keyLimit: pi.keyLimit, lastError: pi.lastErr || null }));
+app.get("/api/slab/check", async (req, res) => { await piLoad(); const same = pi.day === piDayKey(); res.json({ key: !!PI_KEY, freeUsedToday: same ? pi.usedHdr ?? pi.free : 0, freeCountFrom: pi.usedHdr != null && same ? "PokeInvest" : "Price Plot", freeLimit: pi.limitHdr || PI_FREE_DAY, freeUsedUp: same && pi.freeOut, resetUTC: pi.reset.hour + ":00", resetLearned: !!pi.reset.learned, resetSeen: pi.reset.seen || [], keyUsed: pi.keyUsed, keyLimit: pi.keyLimit, lastError: pi.lastErr || null, lastTopUp: piTop.last || null }); });
 // eBay sold slabs for the eBay tab, from PokeInvest's record (eBay sales only, each linking to its ended listing)
 async function piEbaySlabs(tcg, grader, print, name, num, set) {
   const card = await piCardFor(tcg, print, name, num, set); if (!card) return null;
@@ -529,7 +613,7 @@ app.get("/api/graded", async (req, res) => {
       // PSA population by grade (PokeInvest has it for PSA only), kept a week since it moves slowly
       if (grader === "PSA" && req.query.pop === "1") try {
         const pk = "pipop:" + card.id; let pop = await kv.get(pk);
-        if (!pop) { const j = await piGet(`/population/${encodeURIComponent(card.id)}`); pop = j && j.population ? { by: j.population, gem: j.gem_rate_pct ?? null, at: j.psa_last_updated || null } : { none: true }; await kv.set(pk, pop, 7 * 86400); }
+        if (!pop) { const j = await piGet(`/population/${encodeURIComponent(card.id)}`); pop = j && j.population ? { by: j.population, gem: j.gem_rate_pct ?? null, at: j.psa_last_updated || null } : { none: true }; await kv.set(pk, pop, 30 * 86400); }
         if (!pop.none) out.pop = { by: Object.fromEntries(Object.entries(pop.by).filter(([k]) => /^psa_\d+$/.test(k)).map(([k, v]) => ["PSA " + k.slice(4), v])), total: pop.by.total ?? null, gem: pop.gem, at: pop.at };
       } catch (e) { out.warnings.push("PSA population unavailable right now."); }
       out.prices = ((p && p.graded) || []).filter((r) => r.median_usd > 0).map((r) => { const g = String(r.grader).toUpperCase() === "BECKETT" ? "BGS" : String(r.grader).toUpperCase(); const n = parseFloat(String(r.grade).replace(/[^0-9.]/g, "")); return n ? { cond: gName(g, n, piSub(r.grade)), grader: g, median: r.median_usd, n: r.sales, days: r.window_days || null, low: r.low_usd ?? null, high: r.high_usd ?? null, newest: r.newest_sale && r.newest_sale.usd ? { date: r.newest_sale.date, usd: r.newest_sale.usd } : null } : null; }).filter(Boolean);
@@ -586,7 +670,7 @@ app.get("/api/listings", async (req, res) => {
     const warnings = [];
     // slabs with a known card: sold sales from PokeInvest's record instead of a sold-data lookup (saves those for raw)
     let piSold = null, piNote = "";
-    if (g && tcg) {
+    if (false && g && tcg) { // off: one PokeInvest lookup here returned only a handful of this grader's sales
       try { piSold = await piEbaySlabs(tcg, gk, String(req.query.print || ""), String(req.query.name || ""), String(req.query.num || ""), String(req.query.set || "")); }
       catch (e) { piNote = e.message; }
       if (piSold && !piSold.length) piSold = null;
