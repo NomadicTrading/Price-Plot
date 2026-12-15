@@ -111,7 +111,8 @@ svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:no
 .tci-b{flex:none;align-self:center;width:100%;padding:0;border:0;background:none;cursor:zoom-in;border-radius:6px}.tci-b img{display:block}
 .tc-pr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin:6px 0 2px}.tc-pv{font-size:24px;font-weight:700;letter-spacing:-.4px;white-space:nowrap}
 .tc-pv small{font-size:12px;font-weight:700;margin-right:5px;letter-spacing:0}.tc-pl{font-size:12px;flex-basis:100%}
-.ppm-ov.zoom{background:rgba(0,0,0,.85);cursor:zoom-out;touch-action:pinch-zoom pan-x pan-y}.ppm-ov.zoom img{width:min(100%,560px);height:auto;max-height:calc(100dvh - 48px);object-fit:contain;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.sug-r img,.tr-hit img,.tc>img{cursor:zoom-in}
+.ppm-ov.zoom{z-index:70;background:rgba(0,0,0,.85);cursor:zoom-out;touch-action:pinch-zoom pan-x pan-y}.ppm-ov.zoom img{width:min(100%,560px);height:auto;max-height:calc(100dvh - 48px);object-fit:contain;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
 .zoom-x{position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);right:14px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.2);color:#fff;font-size:18px;cursor:pointer}
 .tc table{border-collapse:collapse;width:100%;margin-top:8px}
 .tc th,.tc td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--line);font-size:14px}
@@ -969,7 +970,7 @@ async function srRun(q){const ps={q,...Object.fromEntries(rfOn())};srPs=ps;srIte
 function srOpen(q){$("srq").value=q;if(!srOpenNow){srOpenNow=true;sr.hidden=false;document.documentElement.style.overflow="hidden";try{history.pushState({sres:1},"")}catch{}}
  srRun(q);$("srq").blur()}
 function srClose(fromHistory){if(!srOpenNow)return;srsHide();srOpenNow=false;sr.hidden=true;document.documentElement.style.overflow="";srPs=null;if(!fromHistory&&history.state&&history.state.sres)try{history.back()}catch{}}
-addEventListener("popstate",()=>{if(srOpenNow)srClose(true)});
+addEventListener("popstate",()=>{if(srOpenNow){const z=document.querySelector(".ppm-ov.zoom");if(z)z.click();srClose(true)}});
 $("srl").addEventListener("scroll",srFill,{passive:true});
 $("srf").onsubmit=e=>{e.preventDefault();const q=$("srq").value.trim();if(!q)return;srsHide();$("q").value=q;sugQ=q;srRun(q);$("srq").blur()};
 // suggestions as you type a new search on the results page, the same as under the main search bar
@@ -988,7 +989,7 @@ srs.addEventListener("mousedown",e=>e.preventDefault()); // keeps the keyboard u
 srs.addEventListener("click",e=>{const t=e.target;
  if(t.closest("[data-srsall]")){$("srf").requestSubmit();return}
  const b=t.closest("[data-srsi]");if(b){const c=srsItems[+b.dataset.srsi];if(!c)return;srsHide();sugItems=[c];sugQ="";srClose();sugPick(0)}});
-$("srq").addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement!==$("srq"))srs.hidden=true},150));
+$("srq").addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement!==$("srq")&&!document.querySelector(".ppm-ov.zoom"))srs.hidden=true},150));
 $("srq").addEventListener("keydown",e=>{if(e.key==="Escape"&&!srs.hidden){e.stopPropagation();srs.hidden=true}});
 sr.addEventListener("click",e=>{const t=e.target;
  if(t.closest("[data-srx]"))return srClose();
@@ -1197,9 +1198,17 @@ function ppZoom(srcs,name){const list=[...new Set((srcs||[]).filter(Boolean))];i
  const ov=document.createElement("div");ov.className="ppm-ov zoom";ov.setAttribute("role","dialog");ov.setAttribute("aria-label","Card picture");
  ov.innerHTML=`<img alt="${esc(name||"Card")} card, enlarged"><button type="button" class="zoom-x" aria-label="Close">✕</button>`;
  const im=ov.querySelector("img");let i=0;im.onerror=()=>{i++;if(i<list.length)im.src=list[i];else close()};im.src=list[0];
- const key=e=>{if(e.key==="Escape")close()};
- function close(){removeEventListener("keydown",key);ov.remove();ppZoomReset()}
- ov.onclick=close;addEventListener("keydown",key);document.body.appendChild(ov);ov.querySelector(".zoom-x").focus()}
+ const key=e=>{if(e.key==="Escape")close()},was=document.activeElement;
+ function close(){removeEventListener("keydown",key);ov.remove();ppZoomReset();if(was&&was!==document.body&&was.isConnected)was.focus({preventScroll:true})}
+ ov.onclick=e=>{e.stopPropagation();close()}; /* closing it isn't a tap outside the search list underneath */
+ addEventListener("keydown",key);document.body.appendChild(ov);ov.querySelector(".zoom-x").focus()}
+/* search results (the search bar's suggestions, the results page, the trade analyzer's lists): tapping a card's picture
+   enlarges it, tapping the rest of the row still picks the card. The larger pictures come from the small one's address. */
+function ppBigPics(u){const t=/tcgplayer\.com\/(?:product|fit-in\/\d+x\d+)\/(\d+)/.exec(u||"");
+ return t?[`https://tcgplayer-cdn.tcgplayer.com/product/${t[1]}_in_1000x1000.jpg`,`https://tcgplayer-cdn.tcgplayer.com/product/${t[1]}_400w.jpg`,u]
+  :/tcgdex\.net\//.test(u)?[u.replace(/\/low(\.\w+)$/,"/high$1"),u]:/images\.pokemontcg\.io\//.test(u)?[u.replace(/(\/[^/_]+)\.png$/,"$1_hires.png"),u]:[u]}
+document.addEventListener("click",e=>{const im=e.target.closest&&e.target.closest(".sug-r img,.tr-hit img,.tc>img");if(!im||!im.getAttribute("src"))return;
+ e.preventDefault();e.stopPropagation();const n=im.parentElement.querySelector("b");ppZoom(ppBigPics(im.src),n?n.textContent:im.alt)},true);
 /* ---- TCGplayer sold + listed scatter ---- */
 const TPD=new Map();
 let tover=true,tship=true,tsold=true,tboll=true,tpts=[],tsel=null;
