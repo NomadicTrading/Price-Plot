@@ -916,11 +916,11 @@ function rsShow(k){if(k===rsOpen)return;rsOpen=k;if(k){rfOpen=false;sugHide()}rf
  rsDraw();sugPlace(p);p.scrollTop=0}
 $("rsp").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset,rec=rsOpen==="recent";
  if(d.rsclear){recPut([]);rsDraw()}
- else if(d.rssave){savePut([$("q").value.trim(),...saved()]);rsDraw()}
+ else if(d.rssave){const q=$("q").value.trim();savePut([q,...saved()]);saveCard(q);rsDraw()}
  else if(d.rsx!=null){const a=rec?recents():saved();a.splice(+d.rsx,1);(rec?recPut:savePut)(a);rsDraw()}
  else if(d.rsi!=null){const x=(rec?recents():saved())[+d.rsi];if(!x)return;rsShow("");
   if(rec&&x.c){sugItems=[x.c];sugQ="";sugPick(0)}
-  else{const q=rec?x.q:x;$("q").value=q;sugQ=q;if(rec){recAdd({q});srOpen(q)}else searchDirect()}}});
+  else{const q=rec?x.q:x;$("q").value=q;sugQ=q;if(rec){recAdd({q});srOpen(q)}else searchDirect(savedCards()[q])}}});
 // a tap anywhere else, typing, or Escape closes it (composedPath: the tapped button may have just been redrawn)
 document.addEventListener("click",e=>{if(rsOpen&&!e.composedPath().some(n=>n.id==="rsp"||(n.dataset&&n.dataset.rs)))rsShow("")});
 $("q").addEventListener("input",()=>rsShow(""));
@@ -971,7 +971,7 @@ sugEl.addEventListener("click",e=>{if(e.target.closest("[data-smore]")){sugMoreL
 document.addEventListener("click",e=>{if(!sugEl.hidden&&!sugEl.contains(e.target)&&e.target!==$("q"))sugHide()});
 addEventListener("resize",()=>{if(!sugEl.hidden)sugPlace()});
 // a search with an empty box: reloads the open tab
-function searchDirect(){sugHide();tWant={id:"",set:""};clearTimeout(sugT);if(sugCtl)sugCtl.abort();tcgQ="";if(tab==="tcg"){loadTcg();return} // the eBay search waits until the eBay tab is opened
+function searchDirect(w){sugHide();tWant=w&&w.id?{id:w.id,set:w.set||"",...(w.sealed?{sealed:{...w.sealed}}:{})}:{id:"",set:""};tprintWant=w&&w.print||"";clearTimeout(sugT);if(sugCtl)sugCtl.abort();tcgQ="";if(tab==="tcg"){loadTcg();return} // the eBay search waits until the eBay tab is opened
  if(tab==="pf"){ebayQ="";const b=$("tb").querySelector('[data-t="ebay"]');if(b){ebayQ=$("q").value.trim();b.click()}}load()}
 $("f").onsubmit=e=>{e.preventDefault();const q=$("q").value.trim();if(!q)return searchDirect();clearTimeout(sugT);if(sugCtl)sugCtl.abort();sugHide();recAdd({q});srOpen(q)};
 /* Search results page: pressing Search opens every TCGplayer match for what's typed (the same lookup as adding a card to
@@ -1144,7 +1144,6 @@ function drawTcg(){
  /* card picture from TCGplayer's image server, falling back to the pokemontcg.io scan */
  const tid=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"";
  const tImgs=[tid&&`https://tcgplayer-cdn.tcgplayer.com/product/${tid}_in_1000x1000.jpg`,tid&&`https://product-images.tcgplayer.com/fit-in/437x437/${tid}.jpg`,img].filter(Boolean);
- const pick=TM.cards.length>1?`<div class="tk" role="group" aria-label="Matching cards">${TM.cards.map((k,i)=>`<button class="pill" type="button" data-ci="${i}" aria-pressed="${i===tci}">${esc(k.name)} <span class="mu">· ${esc(k.set||"")} · ${esc(k.number||"")}</span></button>`).join("")}</div>`:"";
  const hasHist=vs2.some(v=>v.hist&&v.hist.length>1);
  /* TCGplayer sold cards and live listings for this product (loaded once per product, then redrawn) */
  if(tid&&!tGraded&&!TPD.has(tid)){TPD.set(tid,{loading:true});
@@ -1157,7 +1156,7 @@ function drawTcg(){
  if(!tGraded){const ac=TCOND.map(([n])=>n).find(n=>tconds.has(n)&&byC[n]&&byC[n].price!=null)||"Near Mint";const sv=tSeal?byC.Sealed:null;window._alCard=tSeal?{name:c.name,set:c.set||"",num:c.number||"",tcg:tid?String(tid):"",cond:"Sealed",print:tprint||"",jp:/japan/i.test(c.set||""),img:tImgs[0]||"",mkt:sv&&sv.price!=null?sv.price:null,sealed:true}:{name:c.name,set:c.set||"",num:c.number||"",tcg:tid?String(tid):"",cond:ac,print:tprint||"",jp:/japan/i.test(c.set||""),img:tImgs[0]||"",mkt:byC[ac]&&byC[ac].price!=null?byC[ac].price:null}}
  const selP=TCOND.filter(([n])=>tconds.has(n)&&byC[n]&&byC[n].price!=null).map(([n,a,col])=>`<span class="tc-pv"><small style="color:${col}">${a}</small>${pf(byC[n].price)}</span>`).join("");
  const tgSL=(document.querySelector("#tcd .tgscr")||{}).scrollLeft||0;
- $("tcg").innerHTML=pick+`<div class="tc"><div style="flex:1;min-width:0"><b>${esc(c.name)}</b> <span class="mu">${esc(c.set||"")} · ${esc(c.number||"")}${c.rarity?" · "+esc(c.rarity):""}</span>
+ $("tcg").innerHTML=`<div class="tc"><div style="flex:1;min-width:0"><b>${esc(c.name)}</b> <span class="mu">${esc(c.set||"")} · ${esc(c.number||"")}${c.rarity?" · "+esc(c.rarity):""}</span>
 ${selP?`<div class="tc-pr" aria-label="Market price for the selected condition">${selP}<span class="mu tc-pl">${tGraded?"Median of recent sales":esc(tprint)+" market"}</span></div>`:""}
 ${tcgLastSold(tpd)}${tcgLowList(tpd)}</div><div class="tc-r">${tImgs.length?`<button type="button" class="tci-b" data-zoom="1" aria-label="Enlarge the card picture"><img class="tci" id="tci" src="${esc(tImgs[0])}" alt="${esc(c.name)} card" data-alt="${esc(tImgs.slice(1).join(" "))}"></button>`:""}<div class="tc-btns">${c.tcgUrl?`<a class="btn" href="${esc(safeUrl(c.tcgUrl))}" target="_blank" rel="noopener">Open TCGplayer</a>`:""}<button class="btn o" type="button" data-addpf="1">+ Add to portfolio</button><button class="btn o" type="button" data-addtr="1">⇄ Add to trade</button>${!tid?"":`<button class="btn o" type="button" data-altcg="1">Set alert</button>`}</div></div></div>
 <div class="bar fs" id="tpr" role="group" aria-label="${tGraded?"Grading company":"Printing"}">${tGraded?TGRADERS.map(g=>`<button class="pill" type="button" data-tgr="${g}" aria-pressed="${g===tGrader}">${g}</button>`).join(""):prints.map(p=>`<button class="pill" type="button" data-tp="${esc(p)}" aria-pressed="${p===tprint}">${esc(p)}</button>`).join("")}</div>
@@ -1435,8 +1434,7 @@ $("tcg").onclick=e=>{const dot=e.target.closest&&e.target.closest("[data-tpi]");
  if(d.tboll){tboll=!tboll;drawTcg();return}
  if(d.tgrd){tGradedSet(!tGraded);drawTcg();return}
  if(d.tgr){if(d.tgr!==tGrader){tGrConds[tGrader]=[...tconds];tGrader=d.tgr;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"]);tprK=""}drawTcg();return}
- if(d.ci!=null){tci=+d.ci;tprint=""}
- else if(d.tp!=null)tprint=d.tp;
+ if(d.tp!=null)tprint=d.tp;
  else if(d.tc){tconds.has(d.tc)?tconds.delete(d.tc):tconds.add(d.tc)}
  else if(d.tr)trng=d.tr;else return;
  drawTcg()};
@@ -1490,6 +1488,9 @@ ${tover?`<div class="lg"><span><i style="background:var(--mut)"></i>Sold</span><
  if(tover&&ok)tpSlider(d);
  if(showCh)drawTcgChart(vs,tover?d:null);else readout(vs,null);
  if(tsel!=null&&tpts[tsel])tpPick(tsel);else tsel=null}
+/* a search without an exact card behind it shows one card: the first whose number is in the search ("199/165"), else the first */
+function tciFor(q,cards){const m=/(?:^|\s)#?([a-z]*\d+[a-z]*)\s*\/\s*[a-z]*\d+/i.exec(q);if(!m)return 0;const n=x=>String(x||"").split("/")[0].replace(/^#/,"").trim().toLowerCase().replace(/^([a-z]*)0+(?=\d)/,"$1"),w=n(m[1]);
+ return Math.max(0,cards.findIndex(c=>n(c.number)===w))}
 async function loadTcg(){
  const q=$("q").value.trim(),bx=$("tcg");
  if(!q){bx.innerHTML='<p class="sm">Search for a card first, then come back to this tab.</p>';return}
@@ -1512,7 +1513,7 @@ async function loadTcg(){
   if(!j.cards||!j.cards.length){if(pinned("")){return}TM=null;renderTcgBasic(basic,q,"No condition prices found for this search.");return}
   /* a known product that the search didn't return: show that product, not the first search result */
   if(want.id&&!j.cards.some(c=>c.tcgId===want.id)&&pinned(""))return;
-  TM=j;tci=want.id?Math.max(0,j.cards.findIndex(c=>c.tcgId===want.id)):0;tprint=tprintWant;tprintWant="";drawTcg()}
+  TM=j;tci=want.id?Math.max(0,j.cards.findIndex(c=>c.tcgId===want.id)):tciFor(q,j.cards);tprint=tprintWant;tprintWant="";drawTcg()}
  catch(e){if(q!==$("q").value.trim())return;if(pinned("Condition prices unavailable ("+e.message+")."))return;tcgQ=q;TM=null;renderTcgBasic(basic,q,"Condition prices unavailable ("+e.message+"). Showing TCGplayer's overall prices instead.")}}
 $("tb").onclick=e=>{const k=e.target.dataset.t;if(!k)return;tab=k;ppZoomReset();
  [...$("tb").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===k));
@@ -1547,11 +1548,18 @@ function csvText(){const c=v=>{v=v==null?"":String(v);if(/^[=+\-@\t\r]/.test(v))
  return rows.map(r=>r.map(c).join(",")).join("\n")}
 $("ex").onclick=()=>{try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csvText()],{type:"text/csv"}));a.download="price-plot-"+($("q").value.trim().replace(/[^a-z0-9]+/gi,"-").slice(0,40)||"export")+".csv";document.body.appendChild(a);a.click();a.remove()}catch(e){$("status").textContent="Couldn't export: "+e.message}};
 function saved(){try{return JSON.parse(localStorage.getItem("pp_saved")||"[]").filter(s=>typeof s==="string").slice(0,30)}catch{return[]}}
-function savePut(a){try{localStorage.setItem("pp_saved",JSON.stringify([...new Set(a.filter(Boolean))].slice(0,30)))}catch{}renderSaved()}
+/* the exact card behind each saved search, when it was saved with that card open on the TCGplayer tab */
+function savedCards(){try{return JSON.parse(localStorage.getItem("pp_saved_cards")||"{}")||{}}catch{return {}}}
+function saveCard(q){if(tab!=="tcg"||tcgQ!==q)return;let w=null;
+ if(tSealed&&!TM){if(!tSealed.cond||tSealed.cond==="Sealed")w={id:String(tSealed.tcgId),set:tSealed.set||"",print:"",sealed:{name:tSealed.name,set:tSealed.set||"",image:tSealed.image||"",print:tSealed.print||""}};else w={id:String(tSealed.tcgId),set:tSealed.set||"",print:tSealed.print||""}}
+ else if(TM&&TM.cards[tci]&&TM.cards[tci].tcgId){const c=TM.cards[tci];w={id:String(c.tcgId),set:c.set||"",print:tprint||""}}
+ if(w)try{localStorage.setItem("pp_saved_cards",JSON.stringify({...savedCards(),[q]:w}))}catch{}}
+function savePut(a){const keep=savedCards();for(const k of Object.keys(keep))if(!a.includes(k))delete keep[k];try{localStorage.setItem("pp_saved_cards",JSON.stringify(keep))}catch{}
+ try{localStorage.setItem("pp_saved",JSON.stringify([...new Set(a.filter(Boolean))].slice(0,30)))}catch{}renderSaved()}
 // only the save button sits under the tabs; the saved searches themselves are in the Saved list on the Refine line
 function renderSaved(){$("sv").innerHTML=`<button class="pill" type="button" data-s="+" aria-live="polite">★ Save this search</button>`}
 let svT=0;
-$("sv").onclick=e=>{if(e.target.dataset.s!=="+")return;const q=$("q").value.trim();if(!q)return;const a=saved();if(!a.includes(q))savePut([q,...a]);
+$("sv").onclick=e=>{if(e.target.dataset.s!=="+")return;const q=$("q").value.trim();if(!q)return;const a=saved();if(!a.includes(q))savePut([q,...a]);saveCard(q);
  const b=$("sv").querySelector("button");b.textContent="★ Saved";clearTimeout(svT);svT=setTimeout(renderSaved,1800)};
 renderSaved();
 /* light / dark mode: light unless dark was picked on this device */
