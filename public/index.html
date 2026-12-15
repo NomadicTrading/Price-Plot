@@ -1548,11 +1548,11 @@ function csvText(){const c=v=>{v=v==null?"":String(v);if(/^[=+\-@\t\r]/.test(v))
 $("ex").onclick=()=>{try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csvText()],{type:"text/csv"}));a.download="price-plot-"+($("q").value.trim().replace(/[^a-z0-9]+/gi,"-").slice(0,40)||"export")+".csv";document.body.appendChild(a);a.click();a.remove()}catch(e){$("status").textContent="Couldn't export: "+e.message}};
 function saved(){try{return JSON.parse(localStorage.getItem("pp_saved")||"[]").filter(s=>typeof s==="string").slice(0,30)}catch{return[]}}
 function savePut(a){try{localStorage.setItem("pp_saved",JSON.stringify([...new Set(a.filter(Boolean))].slice(0,30)))}catch{}renderSaved()}
-function renderSaved(){$("sv").innerHTML=`<button class="pill" type="button" data-s="+">★ Save this search</button>`+saved().map((s,i)=>`<button class="pill" type="button" data-s="${i}">${esc(s)}</button><button class="pill" type="button" data-x="${i}" aria-label="Remove ${esc(s)}">×</button>`).join("")}
-$("sv").onclick=e=>{const d=e.target.dataset,a=saved();
- if(d.s==="+"){const q=$("q").value.trim();if(q&&!a.includes(q)){a.unshift(q);try{localStorage.setItem("pp_saved",JSON.stringify(a.slice(0,30)))}catch{}}renderSaved()}
- else if(d.s!=null){$("q").value=a[+d.s]||"";tcgQ="";load();if(tab==="tcg")loadTcg()}
- else if(d.x!=null){a.splice(+d.x,1);try{localStorage.setItem("pp_saved",JSON.stringify(a))}catch{}renderSaved()}};
+// only the save button sits under the tabs; the saved searches themselves are in the Saved list on the Refine line
+function renderSaved(){$("sv").innerHTML=`<button class="pill" type="button" data-s="+" aria-live="polite">★ Save this search</button>`}
+let svT=0;
+$("sv").onclick=e=>{if(e.target.dataset.s!=="+")return;const q=$("q").value.trim();if(!q)return;const a=saved();if(!a.includes(q))savePut([q,...a]);
+ const b=$("sv").querySelector("button");b.textContent="★ Saved";clearTimeout(svT);svT=setTimeout(renderSaved,1800)};
 renderSaved();
 /* light / dark mode: light unless dark was picked on this device */
 function setTheme(t,keep){document.documentElement.dataset.theme=t;
