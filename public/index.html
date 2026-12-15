@@ -390,6 +390,11 @@ label.pill{display:inline-block}
 .ptn{cursor:pointer;text-decoration-color:var(--blue);text-underline-offset:2px}.ptn:hover,.ptn:focus-visible{text-decoration:underline;color:var(--link)}
 .ed-all{margin:4px 0 10px}.ed-all[open]{padding-bottom:10px}.ed-all>:not(summary){margin-left:10px;margin-right:10px}.ed-af{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 10px}.ed-af [hidden]{display:none!important}.ed-hint{font-size:12.5px}.ed-bar .sq-add{width:100%}
 .pf-tools{display:flex;align-items:center;gap:8px;margin-top:10px}.pf-tools .rf-b{padding:5px 12px;font-size:13.5px;min-height:36px;flex:none}.pf-tools #pfo{margin-left:auto;max-width:62%}.rf.pf-rf{margin:8px 0 2px}.pf-rf:empty{display:none}.rf{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:-4px}.rf .pill{padding:5px 12px;font-size:13.5px;min-height:32px}.rf-c{background:var(--soft)}
+/* Recent and Saved, at the right end of the Refine line; on phones the picked Refine settings get their own line */
+.rf-rs{display:flex;gap:6px;margin-left:auto;order:1}.rf-rs .pill[aria-expanded="true"]{background:var(--sel);color:var(--bg);border-color:var(--sel)}.rf-cs{display:flex;flex-wrap:wrap;gap:6px;order:2;flex-basis:100%}.rf-cs:empty{display:none}.rf .rf-p{order:3}
+@media (min-width:700px){.rf-cs{order:0;flex:1 1 0;min-width:0}}
+.rs-r{display:flex;align-items:center}.rs-r .sug-r{flex:1;min-width:0;min-height:44px}.rs-x{flex:none;width:44px;height:44px;border:0;background:none;color:var(--mut);font:inherit;font-size:15px;cursor:pointer;border-radius:50%}.rs-x:hover{background:var(--soft)}
+.rs-i{flex:none;width:40px;display:flex;justify-content:center;color:var(--mut)}.rs-h{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:2px 10px;min-height:40px;font-weight:700}
 .rf-p{flex-basis:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;border-radius:12px;background:var(--soft);margin-top:2px}.rf-p label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut);min-width:0}.rf-p [hidden]{display:none!important}
 .rf-p select,.rf-p input{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;min-height:38px;width:100%;min-width:0}.rf-a{grid-column:1/-1;display:flex;justify-content:flex-end;gap:16px}
 .sug-more{display:block;width:100%;padding:12px;margin-top:2px;border:0;border-radius:10px;background:var(--soft);color:var(--link);font:inherit;font-size:14px;font-weight:600;cursor:pointer}.mg{max-width:460px;max-height:calc(100dvh - 32px)}.mg-s{margin:10px 0 2px;font-size:14px}.mg-l{margin:2px 0 0;padding-left:18px;font-size:13px;color:var(--mut)}.mg-l li{margin:2px 0}.mg-p{margin:8px 0;padding:8px 10px;border-radius:10px;background:var(--soft);font-size:13.5px}.mg-p select{margin-top:6px;width:100%;font:inherit;font-size:14px;color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px;min-height:36px}
@@ -492,7 +497,7 @@ label.pill{display:inline-block}
 .tr-cols .tr-f label{gap:2px}.tr-eq{color:var(--fg);font-weight:600;margin-right:2px}
 </style></head><body>
 <header><div class="wrap hd"><a class="brand" href="/" aria-label="Price Plot home"><img src="/brand/icon-small.svg" width="36" height="36" alt=""><span>Price<span class="pp-dot">·</span>Plot</span></a><div class="seg thm" id="thm" role="group" aria-label="Light or dark mode"><button type="button" data-th="light">Light</button><button type="button" data-th="dark">Dark</button></div>
-<form id="f"><button class="cam" id="camb" type="button" aria-label="Search with your camera" title="Search with your camera"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg></button><input id="q" type="search" placeholder="Search a card, e.g. charizard 4/102 base set" aria-label="Search listings" autocomplete="off" enterkeyhint="search" autofocus><button class="go" type="submit">Search</button></form><div class="rf" id="rf"></div><div id="sug" class="sug" role="listbox" aria-label="Cards on TCGplayer" hidden></div></div></header>
+<form id="f"><button class="cam" id="camb" type="button" aria-label="Search with your camera" title="Search with your camera"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg></button><input id="q" type="search" placeholder="Search a card, e.g. charizard 4/102 base set" aria-label="Search listings" autocomplete="off" enterkeyhint="search" autofocus><button class="go" type="submit">Search</button></form><div class="rf" id="rf"></div><div id="sug" class="sug" role="listbox" aria-label="Cards on TCGplayer" hidden></div><div id="rsp" class="sug" role="region" hidden></div></div></header>
 <main class="wrap">
 <div class="seg tabs" id="tb" role="group" aria-label="Data source"><button type="button" data-t="pf" aria-pressed="false">Portfolio</button><button type="button" data-t="tcg" aria-pressed="false">TCGplayer</button><button type="button" data-t="ebay" aria-pressed="true">eBay</button></div>
 <div class="bar" id="sv"></div>
@@ -868,11 +873,12 @@ const RF_OPTS={type:[["","Cards & sealed"],["cards","Cards"],["sealed","Sealed"]
  rarity:[["","Any rarity"],...["Common","Uncommon","Rare","Holo Rare","Double Rare","Ultra Rare","Illustration Rare","Special Illustration Rare","Hyper Rare","Secret Rare","Shiny Rare","ACE SPEC Rare","Promo"].map(x=>[x,x])],
  print:[["","Any printing"],...["Normal","Holofoil","Reverse Holofoil","1st Edition Holofoil","1st Edition","Unlimited Holofoil","Unlimited"].map(x=>[x,x])],
  stype:[["","Any sealed"],["box","Booster Box"],["etb","Elite Trainer Box"],["bundle","Booster Bundle"],["tin","Tin"],["collection","Collection / Premium"],["pack","Pack / Blister"],["case","Case"]]};
-let RF=(()=>{try{return JSON.parse(localStorage.getItem("pp_refine")||"{}")||{}}catch{return {}}})(),rfOpen=false;
+let RF=(()=>{try{return JSON.parse(localStorage.getItem("pp_refine")||"{}")||{}}catch{return {}}})(),rfOpen=false,rsOpen="";
 const rfOn=()=>Object.entries(RF).filter(([k,v])=>v&&(k!=="stype"||RF.type==="sealed"));
 const rfLabel=(k,v)=>k==="set"?"Set: "+v:(RF_OPTS[k].find(o=>o[0]===v)||[,v])[1];
 function rfDraw(){const on=rfOn();
- $("rf").innerHTML=`<button type="button" class="pill rf-b" data-rf="toggle" aria-expanded="${rfOpen}">Refine${on.length?` · ${on.length}`:""} ▾</button>${on.map(([k,v])=>`<button type="button" class="pill rf-c" data-rfx="${k}" aria-label="Remove ${esc(rfLabel(k,v))}">${esc(rfLabel(k,v))} ✕</button>`).join("")}
+ $("rf").innerHTML=`<button type="button" class="pill rf-b" data-rf="toggle" aria-expanded="${rfOpen}">Refine${on.length?` · ${on.length}`:""} ▾</button><div class="rf-cs">${on.map(([k,v])=>`<button type="button" class="pill rf-c" data-rfx="${k}" aria-label="Remove ${esc(rfLabel(k,v))}">${esc(rfLabel(k,v))} ✕</button>`).join("")}</div>
+ <div class="rf-rs">${[["recent","Recent"],["saved","Saved"]].map(([k,l])=>`<button type="button" class="pill" data-rs="${k}" aria-expanded="${rsOpen===k}" aria-controls="rsp">${l}</button>`).join("")}</div>
  ${rfOpen?`<div class="rf-p">${["type","lang","rarity","print"].map(k=>`<label><span>${{type:"Type",lang:"Language",rarity:"Rarity",print:"Printing"}[k]}</span><select data-rfk="${k}">${RF_OPTS[k].map(([v,l])=>`<option value="${esc(v)}" ${v===(RF[k]||"")?"selected":""}>${esc(l)}</option>`).join("")}</select></label>`).join("")}
   <label ${RF.type==="sealed"?"":"hidden"}><span>Sealed product</span><select data-rfk="stype">${RF_OPTS.stype.map(([v,l])=>`<option value="${esc(v)}" ${v===(RF.stype||"")?"selected":""}>${esc(l)}</option>`).join("")}</select></label>
   <label><span>Set</span><input data-rfk="set" value="${esc(RF.set||"")}" placeholder="e.g. Evolving Skies" autocomplete="off"></label>
@@ -881,15 +887,48 @@ function rfSet(k,v){if(v)RF[k]=v;else delete RF[k];if(k==="type"&&v!=="sealed")d
 // run the suggestions again for what's typed
 function rfRerun(){const q=$("q").value.trim();if(q.length<3)return;sugQ="";$("q").dispatchEvent(new Event("input"))}
 $("rf").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
- if(b.dataset.rf==="toggle"){rfOpen=!rfOpen;rfDraw();if(rfOpen){const s=$("rf").querySelector("select");if(s)s.focus()}}
+ if(b.dataset.rs)return rsShow(rsOpen===b.dataset.rs?"":b.dataset.rs);
+ if(b.dataset.rf==="toggle"){rsShow("");rfOpen=!rfOpen;rfDraw();if(rfOpen){const s=$("rf").querySelector("select");if(s)s.focus()}}
  else if(b.dataset.rf==="clear"){RF={};try{localStorage.removeItem("pp_refine")}catch{}rfDraw();rfRerun()}
  else if(b.dataset.rfx)rfSet(b.dataset.rfx,"")});
 $("rf").addEventListener("change",e=>{const k=e.target.dataset.rfk;if(k)rfSet(k,e.target.value.trim())});
 $("rf").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset.rfk==="set"){e.preventDefault();rfSet("set",e.target.value.trim())}});
 rfDraw();
+/* Recent and Saved, on the Refine line. Recent: the last 30 searches and cards opened from the search bar, newest first
+   (pp_recent); a card opens the same exact card again. Saved: the searches kept with "Save this search" (pp_saved). */
+const RC_KEY="pp_recent",RC_MAX=30;
+function recents(){try{const a=JSON.parse(localStorage.getItem(RC_KEY)||"[]");return Array.isArray(a)?a.filter(x=>x&&(typeof x.q==="string"||(x.c&&x.c.name))).slice(0,RC_MAX):[]}catch{return[]}}
+const recPut=a=>{try{localStorage.setItem(RC_KEY,JSON.stringify(a.slice(0,RC_MAX)))}catch{}};
+const recId=x=>x.c?"c|"+[x.c.tcgId||x.c.id||"",x.c.name,x.c.set||"",x.c.numberText||x.c.number||"",x.c.print||""].join("|"):"q|"+x.q.toLowerCase();
+function recAdd(x){if(x.c)x={c:{...x.c,nm:null}};/* prices go stale, so they're looked up again */const id=recId(x);recPut([x,...recents().filter(y=>recId(y)!==id)])}
+const rsIcon=k=>`<span class="rs-i"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:18px;height:18px">${k==="saved"?'<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>':'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'}</svg></span>`;
+const rsRow=(i,body,label)=>`<div class="rs-r"><button type="button" class="sug-r" data-rsi="${i}">${body}</button><button type="button" class="rs-x" data-rsx="${i}" aria-label="Remove ${esc(label)}">✕</button></div>`;
+function rsDraw(){const p=$("rsp");p.setAttribute("aria-label",rsOpen==="saved"?"Saved searches":"Recent searches");
+ if(rsOpen==="recent"){const L=recents();
+  p.innerHTML=L.length?`<div class="rs-h"><span>Recent</span><button type="button" class="cs-back" data-rsclear="1">Clear all</button></div>`+L.map((x,i)=>{if(!x.c)return rsRow(i,`${rsIcon("q")}<span class="sug-m"><b>${esc(x.q)}</b></span>`,x.q);
+   const c=x.c,num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):""),im=/^https:\/\//.test(c.image||"")?c.image:"";
+   return rsRow(i,`${im?`<img src="${esc(im)}" alt="" loading="lazy">`:'<span class="ph"></span>'}<span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+String(num).replace(/^#+/,""):"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed||c.print?`<i class="sug-p">${c.sealed?"Sealed":esc(c.print)}</i>`:""}</span>`,c.name)}).join("")
+  :`<div class="sug-n">No recent searches yet. Cards you search for or open show up here.</div>`}
+ else{const L=saved(),q=$("q").value.trim();
+  p.innerHTML=`<div class="rs-h"><span>Saved</span></div>${q&&!L.includes(q)?`<button type="button" class="sug-more" data-rssave="1">★ Save “${esc(q)}”</button>`:""}`
+   +(L.length?L.map((x,i)=>rsRow(i,`${rsIcon("saved")}<span class="sug-m"><b>${esc(x)}</b></span>`,x)).join(""):`<div class="sug-n">No saved searches yet.${q?"":" Search for a card, then open Saved to keep it here."}</div>`)}}
+function rsShow(k){if(k===rsOpen)return;rsOpen=k;if(k){rfOpen=false;sugHide()}rfDraw();const p=$("rsp");p.hidden=!k;if(!k)return;
+ rsDraw();sugPlace(p);p.scrollTop=0}
+$("rsp").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset,rec=rsOpen==="recent";
+ if(d.rsclear){recPut([]);rsDraw()}
+ else if(d.rssave){savePut([$("q").value.trim(),...saved()]);rsDraw()}
+ else if(d.rsx!=null){const a=rec?recents():saved();a.splice(+d.rsx,1);(rec?recPut:savePut)(a);rsDraw()}
+ else if(d.rsi!=null){const x=(rec?recents():saved())[+d.rsi];if(!x)return;rsShow("");
+  if(rec&&x.c){sugItems=[x.c];sugQ="";sugPick(0)}
+  else{const q=rec?x.q:x;$("q").value=q;sugQ=q;if(rec){recAdd({q});srOpen(q)}else searchDirect()}}});
+// a tap anywhere else, typing, or Escape closes it (composedPath: the tapped button may have just been redrawn)
+document.addEventListener("click",e=>{if(rsOpen&&!e.composedPath().some(n=>n.id==="rsp"||(n.dataset&&n.dataset.rs)))rsShow("")});
+$("q").addEventListener("input",()=>rsShow(""));
+addEventListener("keydown",e=>{if(e.key==="Escape"&&rsOpen&&!document.querySelector(".ppm-ov")){const k=rsOpen;rsShow("");const b=$("rf").querySelector(`[data-rs="${k}"]`);if(b)b.focus()}});
+addEventListener("resize",()=>{if(rsOpen)sugPlace($("rsp"))});
 const sugEl=$("sug");
 function sugHide(){sugEl.hidden=true;sugAt=-1;$("q").removeAttribute("aria-activedescendant")}
-function sugPlace(){const f=$("f"),r=$("rf"),under=r&&r.offsetHeight?r:f;sugEl.style.left=f.offsetLeft+"px";sugEl.style.top=(under.offsetTop+under.offsetHeight+6)+"px";sugEl.style.width=f.offsetWidth+"px"}
+function sugPlace(el=sugEl){const f=$("f"),r=$("rf"),under=r&&r.offsetHeight?r:f;el.style.left=f.offsetLeft+"px";el.style.top=(under.offsetTop+under.offsetHeight+6)+"px";el.style.width=f.offsetWidth+"px"}
 function sugShow(html){const st=sugEl.hidden?0:sugEl.scrollTop;sugEl.innerHTML=html;sugPlace();sugEl.hidden=false;sugEl.scrollTop=st}
 // the next page of results, when the list is scrolled near its end (or Show more is tapped)
 async function sugMoreLoad(){if(!sugMore||sugBusy||!sugPs)return;const ps=sugPs;sugBusy=true;sugRender();
@@ -904,7 +943,7 @@ function sugRender(){
   return `<button type="button" class="sug-r" role="option" id="sug-${i}" data-si="${i}" aria-selected="${i===sugAt}">${c.image?`<img src="${esc(safeUrl(c.image)||"")}" alt="" loading="lazy">`:'<span class="ph"></span>'}
   <span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+num:"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed?`<i class="sug-p">Sealed</i>`:c.print?`<i class="sug-p">${esc(c.print)}</i>`:c.rarity?`<i class="sug-p">${esc(c.rarity)}</i>`:""}${c.near?` <i class="sug-p sug-near">Close number</i>`:""}</span>
   <span class="sug-v">${c.nm!=null?pf(c.nm):"–"}<small>${c.sealed?"sealed":c.overall?"market":"NM"}</small></span></button>`}).join("")+(sugMore?`<button type="button" class="sug-more" data-smore="1">${sugBusy?"Loading more…":"Show more"}</button>`:""))}
-function sugPick(i){const c=sugItems[i];if(!c)return;
+function sugPick(i){const c=sugItems[i];if(!c)return;recAdd({c});
  // a Chinese card (TCGplayer has none): its own card sheet, from TCGdex, with an eBay price estimate
  if(c.cn){sugHide();if(window.ppCnCard)window.ppCnCard(c);return}
  const num=c.numberText||(c.number?c.number+(c.printedTotal&&/^\d+$/.test(c.number)?"/"+c.printedTotal:""):"");
@@ -934,7 +973,7 @@ addEventListener("resize",()=>{if(!sugEl.hidden)sugPlace()});
 // a search with an empty box: reloads the open tab
 function searchDirect(){sugHide();tWant={id:"",set:""};clearTimeout(sugT);if(sugCtl)sugCtl.abort();tcgQ="";if(tab==="tcg"){loadTcg();return} // the eBay search waits until the eBay tab is opened
  if(tab==="pf"){ebayQ="";const b=$("tb").querySelector('[data-t="ebay"]');if(b){ebayQ=$("q").value.trim();b.click()}}load()}
-$("f").onsubmit=e=>{e.preventDefault();const q=$("q").value.trim();if(!q)return searchDirect();clearTimeout(sugT);if(sugCtl)sugCtl.abort();sugHide();srOpen(q)};
+$("f").onsubmit=e=>{e.preventDefault();const q=$("q").value.trim();if(!q)return searchDirect();clearTimeout(sugT);if(sugCtl)sugCtl.abort();sugHide();recAdd({q});srOpen(q)};
 /* Search results page: pressing Search opens every TCGplayer match for what's typed (the same lookup as adding a card to
    the portfolio or a trade), full screen, in the same rows as the suggestions. More load as you scroll until there are
    none left. Tapping one opens that card on the TCGplayer tab. */
@@ -972,7 +1011,7 @@ function srOpen(q){$("srq").value=q;if(!srOpenNow){srOpenNow=true;sr.hidden=fals
 function srClose(fromHistory){if(!srOpenNow)return;srsHide();srOpenNow=false;sr.hidden=true;document.documentElement.style.overflow="";srPs=null;if(!fromHistory&&history.state&&history.state.sres)try{history.back()}catch{}}
 addEventListener("popstate",()=>{if(srOpenNow){const z=document.querySelector(".ppm-ov.zoom");if(z)z.click();srClose(true)}});
 $("srl").addEventListener("scroll",srFill,{passive:true});
-$("srf").onsubmit=e=>{e.preventDefault();const q=$("srq").value.trim();if(!q)return;srsHide();$("q").value=q;sugQ=q;srRun(q);$("srq").blur()};
+$("srf").onsubmit=e=>{e.preventDefault();const q=$("srq").value.trim();if(!q)return;srsHide();$("q").value=q;sugQ=q;recAdd({q});srRun(q);$("srq").blur()};
 // suggestions as you type a new search on the results page, the same as under the main search bar
 let srsT=0,srsCtl=null,srsItems=[],srsQ="";
 const srs=$("srs");
@@ -1508,6 +1547,7 @@ function csvText(){const c=v=>{v=v==null?"":String(v);if(/^[=+\-@\t\r]/.test(v))
  return rows.map(r=>r.map(c).join(",")).join("\n")}
 $("ex").onclick=()=>{try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csvText()],{type:"text/csv"}));a.download="price-plot-"+($("q").value.trim().replace(/[^a-z0-9]+/gi,"-").slice(0,40)||"export")+".csv";document.body.appendChild(a);a.click();a.remove()}catch(e){$("status").textContent="Couldn't export: "+e.message}};
 function saved(){try{return JSON.parse(localStorage.getItem("pp_saved")||"[]").filter(s=>typeof s==="string").slice(0,30)}catch{return[]}}
+function savePut(a){try{localStorage.setItem("pp_saved",JSON.stringify([...new Set(a.filter(Boolean))].slice(0,30)))}catch{}renderSaved()}
 function renderSaved(){$("sv").innerHTML=`<button class="pill" type="button" data-s="+">★ Save this search</button>`+saved().map((s,i)=>`<button class="pill" type="button" data-s="${i}">${esc(s)}</button><button class="pill" type="button" data-x="${i}" aria-label="Remove ${esc(s)}">×</button>`).join("")}
 $("sv").onclick=e=>{const d=e.target.dataset,a=saved();
  if(d.s==="+"){const q=$("q").value.trim();if(q&&!a.includes(q)){a.unshift(q);try{localStorage.setItem("pp_saved",JSON.stringify(a.slice(0,30)))}catch{}}renderSaved()}
