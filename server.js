@@ -523,6 +523,12 @@ app.get("/api/graded", async (req, res) => {
       const [p, ...lists] = await Promise.all([req.query.noprices ? null : piPrices(card.id), ...want.map((g) => piSales(card.id, grader, g.slice(grader.length + 1)))]);
       const list = lists.flat();
       out.salesFor = want;
+      // PSA population by grade (PokeInvest has it for PSA only), kept a week since it moves slowly
+      if (grader === "PSA" && !req.query.noprices) try {
+        const pk = "pipop:" + card.id; let pop = await kv.get(pk);
+        if (!pop) { const j = await piGet(`/population/${encodeURIComponent(card.id)}`); pop = j && j.population ? { by: j.population, gem: j.gem_rate_pct ?? null, at: j.psa_last_updated || null } : { none: true }; await kv.set(pk, pop, 7 * 86400); }
+        if (!pop.none) out.pop = { by: Object.fromEntries(Object.entries(pop.by).filter(([k]) => /^psa_\d+$/.test(k)).map(([k, v]) => ["PSA " + k.slice(4), v])), total: pop.by.total ?? null, gem: pop.gem, at: pop.at };
+      } catch (e) { out.warnings.push("PSA population unavailable right now."); }
       out.prices = ((p && p.graded) || []).filter((r) => r.median_usd > 0).map((r) => { const g = String(r.grader).toUpperCase() === "BECKETT" ? "BGS" : String(r.grader).toUpperCase(); const n = parseFloat(String(r.grade).replace(/[^0-9.]/g, "")); return n ? { cond: gName(g, n, piSub(r.grade)), grader: g, median: r.median_usd, n: r.sales, days: r.window_days || null, low: r.low_usd ?? null, high: r.high_usd ?? null, newest: r.newest_sale && r.newest_sale.usd ? { date: r.newest_sale.date, usd: r.newest_sale.usd } : null } : null; }).filter(Boolean);
       out.sales = list.filter((s) => /ebay/i.test(s.platform) && /ebay\./i.test(s.url)).map((s) => { const n = parseFloat(String(s.grade).replace(/[^0-9.]/g, "")); return n ? { date: s.date, price: s.price, cond: gName(s.grader, n, piSub(s.grade) || (n === 10 ? parseGrade(s.title).sub : null)), grader: s.grader, title: s.title, url: s.url, offer: /offer/i.test(s.type) } : null; }).filter(Boolean);
     }

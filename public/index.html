@@ -1069,7 +1069,7 @@ function tGradedLoad(c,tid){const k=tid+"|"+tGrader+"|"+printKey(tprint),have=GD
  const gd={loading:true};GDD.set(k,gd);const want=[...tconds].filter(g=>g.startsWith(tGrader+" ")).slice(0,4);
  fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:want.join(",")}))
   .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j})
-  .then(j=>GDD.set(k,{sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(j.salesFor||want),pend:new Set()}),
+  .then(j=>GDD.set(k,{pop:j.pop||null,sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(j.salesFor||want),pend:new Set()}),
    e=>GDD.set(k,{error:e.message}))
   .then(redraw);
  return gd}
@@ -1087,6 +1087,7 @@ function drawTcg(){
  const tid0=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"";
  const gd=tGraded&&tid0?tGradedLoad(c,tid0):null;
  if(tGraded)TCOND=tGradeList(gd&&!gd.error?gd:null);
+ tGPop=tGraded&&gd&&gd.pop?gd.pop:null;
  tGPr=tGraded&&gd&&gd.prices?Object.fromEntries(gd.prices.filter(p=>p.cond.startsWith(tGrader+" ")).map(p=>[p.cond,p])):{};
  const vs=c.variants.filter(v=>v.print===tprint&&(v.lang||"English")==="English");
  let vs2=tGraded?(gd&&!gd.loading&&!gd.error?tGradedVs(gd):[]):vs.length?vs:c.variants.filter(v=>v.print===tprint);
@@ -1240,9 +1241,9 @@ function tpPoints(d,t0){
  return{sold,act,weeks,wpts}}
 /* one table per printing: market price and 30-day change, then TCGplayer sales and listings, for every condition */
 let tMk={},tSales=false;
-let tGPr={};
+let tGPr={},tGPop=null;
 function tcgTable(PA){const box=$("ttab");if(!box)return;
- const ns=TCOND.filter(([n])=>tMk[n]||(tGraded&&tGPr[n])||(PA&&(PA.sold.some(x=>x.c2===n)||PA.act.some(x=>x.c2===n)||PA.weeks.some(x=>x.c2===n))));
+ const ns=TCOND.filter(([n])=>tMk[n]||(tGraded&&(tGPr[n]||(tGPop&&tGPop.by[n]>0)))||(PA&&(PA.sold.some(x=>x.c2===n)||PA.act.some(x=>x.c2===n)||PA.weeks.some(x=>x.c2===n))));
  if(!ns.length){box.innerHTML='<p class="sm">No TCGplayer prices for this printing.</p>';return}
  const sales=tSales,wait=sales&&!PA,dash=wait?"…":"–";
  const rows=ns.map(([n,a,col])=>{const v=tMk[n];let cells="";
@@ -1254,8 +1255,9 @@ function tcgTable(PA){const box=$("ttab");if(!box)return;
     rng=rl==null?"–":"$"+Math.round(rl).toLocaleString()+(Math.round(rh)>Math.round(rl)?"–"+Math.round(rh).toLocaleString():"");last=ls?pf(ls.v):"–";low=l.length?pf(Math.min(...l.map(x=>x.v))):"–";lq=l.reduce((t,x)=>t+x.qty,0)}
    else{qn=dash;lq=dash}
    cells=`<td>${qn}</td><td>${rng}</td><td>${last}</td><td>${low}</td><td>${lq}</td>`}
-  return `<tr${tconds.has(n)?' class="on"':""}><td><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${col};margin-right:6px"></i>${a}</td><td><b>${v&&v.price!=null?pf(v.price):"–"}</b></td><td>${v?pct(v.ch30):"–"}</td>${cells}</tr>`}).join("");
- box.innerHTML=`<div class="ttw"><table class="ttb${sales?" wide":""}"><tr><th>${sales?"":"Condition"}</th><th>Market</th><th>30 days</th>${sales?`<th>Sold${tGraded?"*":""}</th><th>Sold range</th><th>Last sold</th><th>Lowest listed</th><th>Listed</th>`:""}</tr>${rows}</table></div>${tGraded&&sales?`<p class="sm" style="margin-top:6px">*Sold, Sold range and Last sold are PokeInvest's count of recent sales for each grade (all marketplaces), over the window behind its market price.</p>`:""}`}
+  const popC=tGraded?`<td>${tGPop&&tGPop.by[n]!=null?(+tGPop.by[n]).toLocaleString():"–"}</td>`:"";
+  return `<tr${tconds.has(n)?' class="on"':""}><td><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${col};margin-right:6px"></i>${a}</td><td><b>${v&&v.price!=null?pf(v.price):"–"}</b></td>${popC}<td>${v?pct(v.ch30):"–"}</td>${cells}</tr>`}).join("");
+ box.innerHTML=`<div class="ttw"><table class="ttb${sales?" wide":""}"><tr><th>${sales?"":"Condition"}</th><th>Market</th>${tGraded?"<th>Pop</th>":""}<th>30 days</th>${sales?`<th>Sold${tGraded?"*":""}</th><th>Sold range</th><th>Last sold</th><th>Lowest listed</th><th>Listed</th>`:""}</tr>${rows}</table></div>${tGraded?`<p class="sm" style="margin-top:6px">${tGrader==="PSA"?(tGPop?`Pop is PSA's population for each grade${tGPop.total?` (${(+tGPop.total).toLocaleString()} graded`+(tGPop.gem!=null?`, ${tGPop.gem}% 10s`:"")+")":""}${tGPop.at?", as of "+esc(tGPop.at):""}. `:""):`Population by grade is only available for PSA. `}${sales?"*Sold, Sold range and Last sold are PokeInvest's count of recent sales for each grade (all marketplaces), over the window behind its market price.":""}</p>`:""}`}
 function tpStats(P,d,t0){
  const sm=$("tsm");
  if(sm)sm.textContent=!d||d.loading?"Loading TCGplayer sales and listings…":d.error?"Sales and listings unavailable right now ("+d.error+").":P&&!P.sold.length&&!P.act.length&&!P.weeks.length?"No sales or listings for these conditions in this range.":"";
