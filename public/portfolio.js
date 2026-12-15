@@ -100,7 +100,7 @@ const trGpxKey = (c) => queryFor(c, shortGrade(c.grade)).toLowerCase() + (isJp(c
 const trAgo = (t) => { const h = Math.round((Date.now() - t) / 36e5); return h < 1 ? "just now" : h < 24 ? h + "h ago" : Math.round(h / 24) + "d ago"; };
 // a graded card with no price that the row can fetch one for
 const trGAsk = (c) => trGraded(c) && !(c.own > 0) && trEach(c) == null;
-const trGBtn = (c) => trPiCredit(c) + (c.pxSrc === "pi" ? "" : trPsaHTML(c)) + (trGAsk(c) ? `<button type="button" class="pill tr-gb" data-tgp="${c.id}" ${c.gBusy ? "disabled" : ""}>${c.gBusy === 3 ? "Checking PokeInvest…" : c.gBusy === 2 ? "Checking PSA…" : c.gBusy ? "Checking eBay…" : "Get eBay price"}</button>` : "");
+const trGBtn = (c) => (c.pxSrc === "pi" ? "" : trPsaHTML(c)) + (trGAsk(c) ? `<button type="button" class="pill tr-gb" data-tgp="${c.id}" ${c.gBusy ? "disabled" : ""}>${c.gBusy === 3 ? "Checking PokeInvest…" : c.gBusy === 2 ? "Checking PSA…" : c.gBusy ? "Checking eBay…" : "Get eBay price"}</button>` : "");
 /* Slabs (PSA, BGS, CGC, TAG): PokeInvest's median of real sales at that grader and grade, found by the card's
    TCGplayer id and printing. PokeInvest asks for a "Prices by PokeInvest" link wherever its prices show. */
 async function trSlabPrice(c) {
@@ -121,7 +121,8 @@ async function trSlabPrice(c) {
   } catch {}
   delete c.gBusy; trSave(); trDraw(); return ok;
 }
-const trPiCredit = (c) => (c.pxSrc === "pi" && !(c.own > 0) ? `<div class="tr-psa"><span class="mu">Prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></span></div>` : "");
+// one small line under the trade's totals when any slab is priced by PokeInvest (it asks for this credit)
+const trCredit = () => ([...TRD.give, ...TRD.get].some((c) => c.pxSrc === "pi" && c.px > 0 && !(c.own > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : "");
 /* PSA graded cards: PSA's own record of sold prices for that card and grade (no eBay lookup). Found by the slab's
    cert number when it was looked up that way, otherwise by the card's name and number. Falls back to "Get eBay price". */
 let trPsaOn = null;
@@ -374,7 +375,7 @@ function trBalHTML() {
       ${m.mode === "trade" ? `<span>Cash offer for their cards <b>${money(m.cash)}</b> <span class="mu">at ${TRD.cashPct}%</span></span>` : ""}`;
   return `<div class="tr-top"><div>${kind ? `<div class="mu" style="font-size:12.5px">${kind}</div>` : ""}${big}${sub ? `<div class="mu" style="font-size:12.5px">${sub}</div>` : ""}</div><div class="tr-btns"><button class="pill" type="button" data-tx="sum" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>Trade summary</button>${TRD.editOf ? "" : `<button class="pill" type="button" data-tx="new" ${TRD.give.length || TRD.get.length || +TRD.cashIn || +TRD.cashOut ? "" : "disabled"}>New trade</button>`}</div></div>
     <div class="tr-st">${st}</div>
-    ${m.missing ? `<div class="mu" style="font-size:12.5px">${m.missing} card${m.missing === 1 ? " has" : "s have"} no price yet and count as $0.</div>` : ""}`;
+    ${m.missing ? `<div class="mu" style="font-size:12.5px">${m.missing} card${m.missing === 1 ? " has" : "s have"} no price yet and count as $0.</div>` : ""}` + trCredit();
 }
 // the one cash box: who pays (you or them) follows the cash in it, or which way the deal leans when there's none
 const trCashDir = () => (+TRD.cashOut > 0 ? "you" : +TRD.cashIn > 0 ? "they" : trMode() === "sell" ? "they" : "you");
