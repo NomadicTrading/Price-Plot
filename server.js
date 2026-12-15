@@ -512,13 +512,17 @@ app.get("/api/graded", async (req, res) => {
     if (!card) out.warnings.push("PokeInvest doesn't have this card, so there are no graded sales.");
     else {
       out.card = { name: card.name, set: card.set };
-      const [p, list] = await Promise.all([piPrices(card.id), piSales(card.id, "", "")]);
-      out.prices = ((p && p.graded) || []).filter((r) => r.median_usd > 0).map((r) => { const g = String(r.grader).toUpperCase() === "BECKETT" ? "BGS" : String(r.grader).toUpperCase(); const n = parseFloat(String(r.grade).replace(/[^0-9.]/g, "")); return n ? { cond: gName(g, n, piSub(r.grade)), grader: g, median: r.median_usd, n: r.sales, days: r.window_days || null, low: r.low_usd ?? null, high: r.high_usd ?? null } : null; }).filter(Boolean);
+      // sales one grade at a time: PokeInvest returns 50 sales a lookup without a key, newest first
+      const want = String(req.query.grades || "").split(",").map((x) => x.trim()).filter((x) => x.startsWith(grader + " ")).slice(0, 4);
+      const [p, ...lists] = await Promise.all([req.query.noprices ? null : piPrices(card.id), ...want.map((g) => piSales(card.id, grader, g.slice(grader.length + 1)))]);
+      const list = lists.flat();
+      out.salesFor = want;
+      out.prices = ((p && p.graded) || []).filter((r) => r.median_usd > 0).map((r) => { const g = String(r.grader).toUpperCase() === "BECKETT" ? "BGS" : String(r.grader).toUpperCase(); const n = parseFloat(String(r.grade).replace(/[^0-9.]/g, "")); return n ? { cond: gName(g, n, piSub(r.grade)), grader: g, median: r.median_usd, n: r.sales, days: r.window_days || null, low: r.low_usd ?? null, high: r.high_usd ?? null, newest: r.newest_sale && r.newest_sale.usd ? { date: r.newest_sale.date, usd: r.newest_sale.usd } : null } : null; }).filter(Boolean);
       out.sales = list.filter((s) => /ebay/i.test(s.platform) && /ebay\./i.test(s.url)).map((s) => { const n = parseFloat(String(s.grade).replace(/[^0-9.]/g, "")); return n ? { date: s.date, price: s.price, cond: gName(s.grader, n, piSub(s.grade) || (n === 10 ? parseGrade(s.title).sub : null)), grader: s.grader, title: s.title, url: s.url, offer: /offer/i.test(s.type) } : null; }).filter(Boolean);
     }
   } catch (e) { out.warnings.push("Graded sales unavailable right now: " + e.message); }
   // live eBay listings of this card's slabs for the chosen grader
-  try {
+  if (!req.query.nolistings) try {
     const q = [name.replace(/\([^)]*\)/g, " "), String(num).split("/")[0], grader === "BGS" ? "BGS" : grader].join(" ").replace(/\s+/g, " ").trim();
     const k = q.toLowerCase(), hit = gradedLists.get(k);
     let items = hit && Date.now() - hit.at < 30 * 60e3 ? hit.items : null;

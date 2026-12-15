@@ -1057,13 +1057,22 @@ function tGradedVs(gd){const now=Date.now()/1000;
   const price=pr?pr.median:tMed(ss.filter(x=>x.t>now-90*86400).map(x=>x.v));
   if(price==null&&!hist.length)return null;
   return{cond:n,print:"",price,ch30:m1!=null&&m0?(m1/m0-1)*100:null,hist}}).filter(Boolean)}
-function tGradedLoad(c,tid){const k=tid+"|"+tGrader+"|"+printKey(tprint);if(GDD.has(k))return GDD.get(k);
- const gd={loading:true};GDD.set(k,gd);
- fetch("/api/graded?"+new URLSearchParams({tcg:tid,grader:tGrader,print:tprint||"",name:String(c.name||"").replace(/\s*-\s*\d.*$/,""),num:c.numberText||(c.number&&c.printedTotal&&/^\d+$/.test(c.number)?c.number+"/"+c.printedTotal:c.number||""),set:c.set||""}))
+const tGArgs=c=>({grader:tGrader,print:tprint||"",name:String(c.name||"").replace(/\s*-\s*\d.*$/,""),num:c.numberText||(c.number&&c.printedTotal&&/^\d+$/.test(c.number)?c.number+"/"+c.printedTotal:c.number||""),set:c.set||""});
+const tGSales=j=>(j.sales||[]).filter(x=>x.grader===tGrader).map(x=>({...x,ship:null,qty:1,lang:"",print:""}));
+/* one load per card, grader and printing: live listings, PokeInvest's per-grade summary, and the sales of the grades
+   picked; picking another grade later loads that grade's sales (PokeInvest gives 50 a lookup, newest first) */
+function tGradedLoad(c,tid){const k=tid+"|"+tGrader+"|"+printKey(tprint),have=GDD.get(k);
+ const redraw=()=>{if(tab==="tcg"&&tGraded&&TM&&TM.cards[tci]===c)drawTcg()};
+ if(have){if(!have.loading&&!have.error){const miss=[...tconds].filter(g=>g.startsWith(tGrader+" ")&&!have.salesFor.has(g)&&!have.pend.has(g)).slice(0,4);
+   if(miss.length){miss.forEach(g=>have.pend.add(g));
+    fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:miss.join(","),noprices:"1",nolistings:"1"})).then(r=>r.json()).then(j=>{have.sold.push(...tGSales(j));(j.salesFor||miss).forEach(g=>have.salesFor.add(g))},()=>{}).then(()=>{miss.forEach(g=>have.pend.delete(g));redraw()})}}
+  return have}
+ const gd={loading:true};GDD.set(k,gd);const want=[...tconds].filter(g=>g.startsWith(tGrader+" ")).slice(0,4);
+ fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:want.join(",")}))
   .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j})
-  .then(j=>GDD.set(k,{sold:(j.sales||[]).filter(x=>x.grader===tGrader).map(x=>({...x,ship:null,qty:1,lang:"",print:""})),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null}),
+  .then(j=>GDD.set(k,{sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(j.salesFor||want),pend:new Set()}),
    e=>GDD.set(k,{error:e.message}))
-  .then(()=>{if(tab==="tcg"&&tGraded&&TM&&TM.cards[tci]===c)drawTcg()});
+  .then(redraw);
  return gd}
 function tGradedSet(on){if(on===tGraded)return;
  if(on){tRawConds=tconds;tGraded=true;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"])}
@@ -1079,6 +1088,7 @@ function drawTcg(){
  const tid0=c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"";
  const gd=tGraded&&tid0?tGradedLoad(c,tid0):null;
  if(tGraded)TCOND=tGradeList(gd&&!gd.error?gd:null);
+ tGPr=tGraded&&gd&&gd.prices?Object.fromEntries(gd.prices.filter(p=>p.cond.startsWith(tGrader+" ")).map(p=>[p.cond,p])):{};
  const vs=c.variants.filter(v=>v.print===tprint&&(v.lang||"English")==="English");
  let vs2=tGraded?(gd&&!gd.loading&&!gd.error?tGradedVs(gd):[]):vs.length?vs:c.variants.filter(v=>v.print===tprint);
  if(tSeal){const v=vs2.find(x=>x.hist&&x.hist.length)||vs2[0];vs2=v?[{...v,cond:"Sealed"}]:[]}
@@ -1229,20 +1239,22 @@ function tpPoints(d,t0){
  return{sold,act,weeks,wpts}}
 /* one table per printing: market price and 30-day change, then TCGplayer sales and listings, for every condition */
 let tMk={},tSales=false;
+let tGPr={};
 function tcgTable(PA){const box=$("ttab");if(!box)return;
- const ns=TCOND.filter(([n])=>tMk[n]||(PA&&(PA.sold.some(x=>x.c2===n)||PA.act.some(x=>x.c2===n)||PA.weeks.some(x=>x.c2===n))));
+ const ns=TCOND.filter(([n])=>tMk[n]||(tGraded&&tGPr[n])||(PA&&(PA.sold.some(x=>x.c2===n)||PA.act.some(x=>x.c2===n)||PA.weeks.some(x=>x.c2===n))));
  if(!ns.length){box.innerHTML='<p class="sm">No TCGplayer prices for this printing.</p>';return}
  const sales=tSales,wait=sales&&!PA,dash=wait?"…":"–";
  const rows=ns.map(([n,a,col])=>{const v=tMk[n];let cells="";
   if(sales){let qn="",rng=dash,last=dash,low=dash,lq="";
-   if(PA){const s=PA.sold.filter(x=>x.c2===n),l=PA.act.filter(x=>x.c2===n),wk=PA.weeks.filter(x=>x.c2===n),ls=s.length?s.reduce((p,q)=>q.t>p.t?q:p):null;
+   if(PA&&tGraded){const pr=(tGPr[n]||null),l=PA.act.filter(x=>x.c2===n);qn=pr?pr.n:"–";rng=pr&&pr.low!=null?"$"+Math.round(pr.low).toLocaleString()+(Math.round(pr.high)>Math.round(pr.low)?"–"+Math.round(pr.high).toLocaleString():""):"–";last=pr&&pr.newest?pf(pr.newest.usd):"–";low=l.length?pf(Math.min(...l.map(x=>x.v))):"–";lq=l.reduce((t,x)=>t+x.qty,0)}
+   else if(PA){const s=PA.sold.filter(x=>x.c2===n),l=PA.act.filter(x=>x.c2===n),wk=PA.weeks.filter(x=>x.c2===n),ls=s.length?s.reduce((p,q)=>q.t>p.t?q:p):null;
     qn=wk.length?wk.reduce((t,x)=>t+x.qty,0):s.reduce((t,x)=>t+x.qty,0);
     const rl=wk.length?Math.min(...wk.map(x=>x.lo)):s.length?Math.min(...s.map(x=>x.v)):null,rh=wk.length?Math.max(...wk.map(x=>x.v)):s.length?Math.max(...s.map(x=>x.v)):null;
     rng=rl==null?"–":"$"+Math.round(rl).toLocaleString()+(Math.round(rh)>Math.round(rl)?"–"+Math.round(rh).toLocaleString():"");last=ls?pf(ls.v):"–";low=l.length?pf(Math.min(...l.map(x=>x.v))):"–";lq=l.reduce((t,x)=>t+x.qty,0)}
    else{qn=dash;lq=dash}
    cells=`<td>${qn}</td><td>${rng}</td><td>${last}</td><td>${low}</td><td>${lq}</td>`}
   return `<tr${tconds.has(n)?' class="on"':""}><td><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${col};margin-right:6px"></i>${a}</td><td><b>${v&&v.price!=null?pf(v.price):"–"}</b></td><td>${v?pct(v.ch30):"–"}</td>${cells}</tr>`}).join("");
- box.innerHTML=`<div class="ttw"><table class="ttb${sales?" wide":""}"><tr><th>${sales?"":"Condition"}</th><th>Market</th><th>30 days</th>${sales?"<th>Sold</th><th>Sold range</th><th>Last sold</th><th>Lowest listed</th><th>Listed</th>":""}</tr>${rows}</table></div>`}
+ box.innerHTML=`<div class="ttw"><table class="ttb${sales?" wide":""}"><tr><th>${sales?"":"Condition"}</th><th>Market</th><th>30 days</th>${sales?`<th>Sold${tGraded?"*":""}</th><th>Sold range</th><th>Last sold</th><th>Lowest listed</th><th>Listed</th>`:""}</tr>${rows}</table></div>${tGraded&&sales?`<p class="sm" style="margin-top:6px">*Sold, Sold range and Last sold are PokeInvest's count of recent sales for each grade (all marketplaces), over the window behind its market price.</p>`:""}`}
 function tpStats(P,d,t0){
  const sm=$("tsm");
  if(sm)sm.textContent=!d||d.loading?"Loading TCGplayer sales and listings…":d.error?"Sales and listings unavailable right now ("+d.error+").":P&&!P.sold.length&&!P.act.length&&!P.weeks.length?"No sales or listings for these conditions in this range.":"";
