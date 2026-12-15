@@ -486,6 +486,12 @@ app.get("/api/slab/sales", async (req, res) => {
   try { const j = await piGet(`/sales/${id}${q ? "?" + q : ""}`); const s = (j && j.sales) || []; res.json({ keys: j ? Object.keys(j) : null, top: j ? Object.fromEntries(Object.entries(j).filter(([k]) => k !== "sales")) : null, n: s.length, first: s[0] || null, last: s[s.length - 1] || null, platforms: [...new Set(s.map((x) => x.platform))] }); }
   catch (e) { res.json({ error: e.message }); }
 });
+// Hidden: the shape of PokeInvest's prices or population answer for a card. /api/slab/peek?kind=population&id=517045
+app.get("/api/slab/peek", async (req, res) => {
+  const id = String(req.query.id || "").replace(/[^a-z0-9_]/gi, "").slice(0, 20), kind = req.query.kind === "population" ? "population" : "prices";
+  try { const j = kind === "prices" ? await piPrices(id) : await piGet(`/population/${id}`); res.json(JSON.parse(JSON.stringify(j, (k, v) => (Array.isArray(v) && v.length > 14 ? v.slice(0, 14) : v)))); }
+  catch (e) { res.json({ error: e.message }); }
+});
 app.get("/api/slab/check", (req, res) => res.json({ key: !!PI_KEY, freeUsedToday: pi.day === new Date().toISOString().slice(0, 10) ? pi.free : 0, freeLimit: PI_FREE_DAY, freeUsedUp: pi.freeOut, keyUsed: pi.keyUsed, keyLimit: pi.keyLimit, lastError: pi.lastErr || null }));
 // eBay sold slabs for the eBay tab, from PokeInvest's record (eBay sales only, each linking to its ended listing)
 async function piEbaySlabs(tcg, grader, print, name, num, set) {
