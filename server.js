@@ -537,16 +537,27 @@ app.get("/api/graded", async (req, res) => {
   } catch (e) { out.warnings.push("Graded sales unavailable right now: " + e.message); }
   // live eBay listings of this card's slabs for the chosen grader
   if (!req.query.nolistings) try {
-    const q = [name.replace(/\([^)]*\)/g, " "), String(num).split("/")[0], grader === "BGS" ? "BGS" : grader].join(" ").replace(/\s+/g, " ").trim();
+    // the full number ("2/146") in the search, so eBay leaves out the same Pokémon's other cards
+    const q = [name.replace(/\([^)]*\)/g, " "), String(num).trim(), grader === "BGS" ? "BGS" : grader].join(" ").replace(/\s+/g, " ").trim();
     const k = q.toLowerCase(), hit = gradedLists.get(k);
     let items = hit && Date.now() - hit.at < 30 * 60e3 ? hit.items : null;
     if (!items) { items = await active(q); gradedLists.set(k, { at: Date.now(), items }); if (gradedLists.size > 300) gradedLists.delete(gradedLists.keys().next().value); }
     const n0 = String(num).split("/")[0].replace(/^0+(?=\d)/, "").toLowerCase(), words = norm(name).replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/).filter((w) => w.length > 1 && w !== "ex");
     const ed = piEd(print), titleEd = (t) => piEd(t);
+    const setW = norm(set).replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["pokemon", "the", "and", "set", "promo", "promos", "black", "star"].includes(w) && !/^(sv|swsh|sm|xy)\d*$/.test(w));
     out.listings = items.filter((x) => {
       const t = norm(x.title);
       if (JUNK.test(t) || /\b(frame|display|case only|stand|holder|magnetic|one touch|toploader|graded card slab case)\b/.test(t) || !words.every((w) => t.includes(w))) return false;
-      if (n0 && !new RegExp(`(^|[^0-9a-z])0*${n0.replace(/[^0-9a-z]/g, "")}([^0-9]|$)`, "i").test(x.title)) return false;
+      // the card's own number: "2/146" (or 002/146) in the title, or "#2" / a lone "2" next to the set's name.
+      // A bare number alone isn't enough: "Dragonite 2" also matches other Dragonites with a 2 in the title.
+      if (n0) {
+        const nn = n0.replace(/[^0-9a-z]/g, ""), den = (String(num).split("/")[1] || "").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+        const full = den && new RegExp(`(^|[^0-9a-z])0*${nn}\\s*/\\s*0*${den}([^0-9]|$)`, "i").test(x.title);
+        const other = new RegExp(`(^|[^0-9a-z])0*\\d{1,3}\\s*/\\s*0*\\d{1,3}([^0-9]|$)`).test(x.title) && !full; // another card's number
+        const bare = new RegExp(`(#\\s*0*${nn}|(^|\\s)0*${nn})([^0-9a-z/]|$)`, "i").test(x.title);
+        const setHit = setW.length ? setW.filter((w) => t.includes(w)).length >= Math.min(2, setW.length) : false;
+        if (!full && (other || !(bare && setHit))) return false;
+      }
       if ((ed === "1st") !== (titleEd(x.title) === "1st")) return false;
       return true;
     }).map((x) => { const gi = parseGrade(x.title); return gi.grader === grader && gi.grade ? { price: x.price, ship: x.ship, cond: gName(grader, gi.grade, gi.sub), title: x.title, url: x.url, seller: x.seller, qty: 1 } : null; }).filter(Boolean);
