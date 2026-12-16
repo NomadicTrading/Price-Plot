@@ -2326,11 +2326,20 @@ function glRow(x, i) {
       <div class="pm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b> ${condBadge(x)}<div class="mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</div><div class="mu">${glPaid(x)}</div></div>
       <div class="gl-v" style="color:${glCol(v)}"><b>${glAmt(v)}</b><span>${v >= 0 ? "+" : "−"}${Math.abs((v / (x.cost * x.qty)) * 100).toFixed(1)}%</span>${selMode ? "" : `<button class="pill sm2" type="button" data-ed="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button>`}</div></div></div>`;
 }
-// gains against losses, for the selected cards while any are selected
+// the bar above the graphs, for the selected cards while any are selected. It opens on what you paid (red) and your
+// profit on top of it (green); tapping it switches to the cards that are up (green) against the ones down (red)
 function glBar() {
-  const p = glPicked(), a = p.length ? p : glCards(), up = a.filter((x) => glOf(x) >= 0.005), dn = a.filter((x) => glOf(x) <= -0.005), add = (l) => l.reduce((s, x) => s + glOf(x), 0), u = add(up), d = Math.abs(add(dn));
-  return `<div class="gl-bar" aria-hidden="true">${u ? `<i style="flex:${u};background:var(--up)"></i>` : ""}${d ? `<i style="flex:${d};background:var(--dn)"></i>` : ""}</div>
-    <div class="gl-ud"><span><b style="color:var(--up)">+${money(u)}</b> on ${up.length} up</span><span><b style="color:var(--dn)">−${money(d)}</b> on ${dn.length} down</span></div>`;
+  const p = glPicked(), a = p.length ? p : glCards(), seg = (v, c, op) => (v > 0 ? `<i style="flex:${v};background:var(${c})${op ? ";opacity:" + op : ""}"></i>` : ""), lab = (c, v, t) => `<span><b style="color:var(${c})">${v}</b> ${t}</span>`;
+  let bar, l, r, next;
+  if (GL.ud) {
+    const up = a.filter((x) => glOf(x) >= 0.005), dn = a.filter((x) => glOf(x) <= -0.005), add = (q) => Math.abs(q.reduce((s, x) => s + glOf(x), 0)), u = add(up), d = add(dn);
+    bar = seg(u, "--up") + seg(d, "--dn"); l = lab("--up", "+" + money(u), `on ${up.length} up`); r = lab("--dn", "−" + money(d), `on ${dn.length} down`); next = "paid and profit";
+  } else {
+    const T = totals(a), g = T.costed - T.cost;
+    // at a loss, the faded end is the part of what you paid that's gone
+    bar = g >= 0 ? seg(T.cost, "--dn") + seg(g, "--up") : seg(T.costed, "--dn") + seg(-g, "--dn", 0.35); l = lab("--dn", money(T.cost), "paid"); r = g >= 0 ? lab("--up", "+" + money(g), "profit") : lab("--dn", "−" + money(-g), "loss"); next = "cards up and down";
+  }
+  return `<button type="button" class="gl-bb" data-gl="bar:1" aria-label="Show ${next}"><span class="gl-bar">${bar}</span><span class="gl-ud">${l}<svg class="gl-sw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg>${r}</span></button>`;
 }
 // the graph picked above the list; while cards are selected it's about them
 function glGraph() {
@@ -2361,13 +2370,14 @@ function renderGL(box) {
     <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}</div>`;
   glTileAt(); fetchImgs(rows); return true;
 }
-function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, all: "", d: { z: 1, x: 0, y: 0 }, z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
+function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, ud: false, all: "", d: { z: 1, x: 0, y: 0 }, z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
 function glClose(viaHistory) { if (!GL.open) return; GL.open = false; editing = null; selMode = false; selIds.clear(); render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
 addEventListener("popstate", () => { const s = history.state; if (GL.open && !(s && (s.ppg || s.ppd))) glClose(true); });
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest(".gl [data-gl]");
   if (b) { const [k, v] = b.dataset.gl.split(/:(.*)/);
     if (k === "back") return glClose(); if (k === "open") return openDetail(v);
+    if (k === "bar") { GL.ud = !GL.ud; b.parentNode.innerHTML = glBar(); return; }
     if (k === "zoom") { const t = document.querySelector(".gl-tv"); if (t) glZoomTo(t, 1, 0, 0); else glDotView(1, 0, 0); return; }
     if (k === "all") { GL.all = v; GL.z = 1; GL.sx = GL.sy = 0; } else if (k === "mode") { GL.mode = v; GL.sel = null; GL.all = ""; GL.d = { z: 1, x: 0, y: 0 }; GL.z = 1; GL.sx = GL.sy = 0; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
