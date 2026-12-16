@@ -185,7 +185,7 @@ async function trPrice(c) {
   const k = [c.cond, c.var, c.grade].join("|"); if (c.pxK === k) return; c.pxK = k; c.px = null; c.pxNote = ""; c.pxSrc = "";
   if (trGraded(c)) {
     const g = shortGrade(c.grade).toLowerCase(), m = P.items.find((x) => isGraded(x) && x.mkt > 0 && mName(x.name) === mName(c.name) && mNum(x.num) === mNum(c.num) && shortGrade(x.grade).toLowerCase() === g);
-    if (m) { c.px = m.mkt; c.pxNote = "Collectr"; return trDraw(); }
+    if (m && !gpStale(m)) { c.px = m.mkt; c.pxNote = gpSrc(m) ? m.mktNote || "graded sales" : "Collectr"; c.pxSrc = m.mktSrc === "pi" ? "pi" : ""; return trDraw(); }
     // not in the portfolio: an eBay price saved on this device in the last 3 days, otherwise the row offers "Get eBay price"
     const sv = trGpx()[trGpxKey(c)];
     if (sv && sv.px > 0 && Date.now() - sv.at < TR_GPX_MS) { c.px = sv.px; c.pxNote = sv.note + " · saved " + trAgo(sv.at); c.pxSrc = sv.src || ""; } else c.pxNote = "";
@@ -1587,7 +1587,7 @@ let pfMkTok = 0;
 async function pfFormMkt(fm) {
   const x = P.items.find((y) => y.id === fm.dataset.fid), ov = fm.querySelector('[name="ovr"]'), sel = fm.querySelector('select[name="cond"]'); if (!x || !ov || !sel) return;
   const gr = fm.querySelector('[name="grade"]'), pr = fm.querySelector('[name="var"]'), g = gr ? gr.value.trim() : "";
-  if (g && !/^ungraded$/i.test(g)) return; // graded cards keep Collectr's price
+  if (g && !/^ungraded$/i.test(g)) { if (!isGraded(x) || shortGrade(g) !== shortGrade(x.grade)) ov.placeholder = "Graded price on save"; return; }
   const v = cfParse(sel.value), print = pr ? pr.value : x.var || "", tok = ++pfMkTok;
   let mk = null;
   if (!isGraded(x) && v.cond === x.cond && (v.cp || 0) === (x.cp || 0) && print === (x.var || "")) mk = cfOn(x) ? cfBlend(x.mkt, x.mktHi, x.cp) : x.mkt;
@@ -1738,7 +1738,7 @@ function planMerge(incoming, scopePfs, collectrPfs, links) {
       if (!e.tcgId && r.tcgId) e.tcgId = r.tcgId; if (!e.img && r.img) { e.img = r.img; e.big = r.big; }
       // graded cards are valued at Collectr's price, so each import brings its latest; raw cards use TCGplayer's,
       // and Collectr's only fills one that has no price yet
-      if (r.mkt != null && (isGraded(e) || e.mkt == null)) e.mkt = r.mkt;
+      if (r.mkt != null && (isGraded(e) || e.mkt == null)) { e.mkt = r.mkt; if (isGraded(e)) { delete e.mktSrc; delete e.mktNote; delete e.mktV; delete e.gWant; } }
       if (r.watch) e.watch = true;
       if (r.cost > 0 && !(e.cost > 0) && e.qty > 0) { e.cost = r.cost; plan.costFilled++; } else if (e.cost > 0) plan.costKept++;
     }
@@ -2183,7 +2183,7 @@ function rowHTML(x) {
   if (editing === x.id) return `<div class="pr" data-id="${x.id}">${form(x)}</div>`;
   return `<div class="pr${selMode ? " selm" : ""}${selMode && selIds.has(x.id) ? " sel" : ""}" data-id="${x.id}"><button class="prx" type="button" data-trash="${x.id}" tabindex="-1" aria-label="Remove ${esc(x.name)}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button><div class="prc">${selMode ? `<span class="pr-ck" role="checkbox" aria-checked="${selIds.has(x.id)}" aria-label="Select ${esc(x.name)}"></span>` : ""}${thumb(x)}<div class="pm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b> ${condBadge(x)}
   <div class="mu">${meta}${view === "all" && x.pf ? ` · <i>${esc(x.pf)}</i>` : ""}</div>
-  <div class="mu">${view === "watch" ? "" : x.qty + " × "}${x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x)) + (view !== "watch" && x.qty > 1 ? " = " + money(line) : "")}${x.ovr > 0 ? ` <span title="Your own price, set in Collectr or here">(your price)</span>` : x.mkt == null ? (pfq.includes(x) || pfRunning ? " (looking up price…)" : " (no price)") : x.mktSrc === "ebay" && !isGraded(x) ? ` <span title="The middle eBay asking price when you added it (TCGplayer sells no Chinese cards)">(eBay asking price)</span>` : x.mktV !== 2 && !isGraded(x) ? ` <span title="Collectr's price until TCGplayer's is found">(Collectr${pfq.includes(x) || (pfRunning && !x.pTry) ? " · looking up TCGplayer…" : x.pWhy ? " · " + esc(x.pWhy) : ""})</span>` : cfOn(x) ? ` <span title="Between TCGplayer's ${esc(x.cond)} and ${esc(cfHi(x.cond))} prices">(est.${x.mktHi > 0 ? "" : " · looking up " + COND_CODE[cfHi(x.cond)] + " price"})</span>` : x.mktEst ? ` <span title="No recent ${esc(x.cond || "")} sales on TCGplayer, so this is the Near Mint price with the usual discount for this condition">(est.)</span>` : ""}</div>${gain != null ? `<div class="mu pr-g">vs. ${money(x.cost)} paid · <span style="color:var(${gain >= 0 ? "--up" : "--dn"});font-weight:600;white-space:nowrap">${gain >= 0 ? "+" : "−"}${money(Math.abs(gain))} (${gain >= 0 ? "+" : "−"}${Math.abs((gain / (x.cost * x.qty)) * 100).toFixed(1)}%)</span></div>` : ""}
+  <div class="mu">${view === "watch" ? "" : x.qty + " × "}${x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x)) + (view !== "watch" && x.qty > 1 ? " = " + money(line) : "")}${x.ovr > 0 ? ` <span title="Your own price, set in Collectr or here">(your price)</span>` : x.mkt == null ? (gpNow.has(x) ? ` (looking up ${esc(shortGrade(x.grade))} price…)` : isGraded(x) ? (x.pWhy ? ` (no price: ${esc(x.pWhy)})` : " (no price)") : pfq.includes(x) || pfRunning ? " (looking up price…)" : " (no price)") : gpSrc(x) ? ` <span title="${esc(x.mktNote || "")}">(${esc(shortGrade(x.grade))} sales)</span>` : x.mktSrc === "ebay" && !isGraded(x) ? ` <span title="The middle eBay asking price when you added it (TCGplayer sells no Chinese cards)">(eBay asking price)</span>` : x.mktV !== 2 && !isGraded(x) ? ` <span title="Collectr's price until TCGplayer's is found">(Collectr${pfq.includes(x) || (pfRunning && !x.pTry) ? " · looking up TCGplayer…" : x.pWhy ? " · " + esc(x.pWhy) : ""})</span>` : cfOn(x) ? ` <span title="Between TCGplayer's ${esc(x.cond)} and ${esc(cfHi(x.cond))} prices">(est.${x.mktHi > 0 ? "" : " · looking up " + COND_CODE[cfHi(x.cond)] + " price"})</span>` : x.mktEst ? ` <span title="No recent ${esc(x.cond || "")} sales on TCGplayer, so this is the Near Mint price with the usual discount for this condition">(est.)</span>` : ""}</div>${gain != null ? `<div class="mu pr-g">vs. ${money(x.cost)} paid · <span style="color:var(${gain >= 0 ? "--up" : "--dn"});font-weight:600;white-space:nowrap">${gain >= 0 ? "+" : "−"}${money(Math.abs(gain))} (${gain >= 0 ? "+" : "−"}${Math.abs((gain / (x.cost * x.qty)) * 100).toFixed(1)}%)</span></div>` : ""}
   ${x.notes ? `<div class="mu">${noteHTML(x)}</div>` : ""}</div>
   <div class="pv"><div class="pv-t"><b>${x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x))}</b>${selMode ? "" : `<button class="alb" type="button" data-alx="${x.id}" aria-label="Set alert for ${esc(x.name)}" title="Set alert"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></button>`}</div>${selMode ? "" : `<div><button class="pill sm2" type="button" data-cmp="${x.id}">Comp</button><button class="pill sm2" type="button" data-ed="${x.id}">Edit</button>${view !== "watch" && x.qty > 0 ? `<button class="pill sm2 trb" type="button" data-trd="${x.id}" aria-label="Add ${esc(x.name)} to the trade" title="Add to trade">⇄</button>` : ""}</div>`}</div></div></div>`;
 }
@@ -2234,7 +2234,7 @@ function form(x) {
   ${f("notes", "Notes", x.notes)}
   ${x.id && !isGraded(x) ? `<label style="grid-column:1/-1">TCGplayer link <span class="mu" style="font-weight:400">(wrong picture or price? paste the right card's link)</span><input name="tcgUrl" type="url" inputmode="url" autocomplete="off" value="${esc(x.tcgId ? "https://www.tcgplayer.com/product/" + x.tcgId : "")}" placeholder="https://www.tcgplayer.com/product/…"></label>` : ""}</div>
   <div class="bar"><button class="pill on" type="submit">Save</button><button class="pill" type="button" data-cx="1">Cancel</button>${x.id ? `<button class="pill dl" type="button" data-del="${x.id}">Delete</button>` : ""}</div>
-  <div class="sm">Leave “Your price” blank to use the market price (TCGplayer's; Collectr's for graded cards). The % beside Paid each is of that market price.</div></form>`;
+  <div class="sm">Leave “Your price” blank to use the market price (TCGplayer's for raw cards). Add a grade and the card switches to that grade's price from real sales. The % beside Paid each is of that market price.</div></form>`;
 }
 // the card list under the search box: its count, the rows shown so far and the Show more button
 /* The list's layout: rows (with Comp, Edit and ⇄), a grid of pictures, or a 4-across grid; remembered on this phone.
@@ -2265,6 +2265,7 @@ function listHTML(list) {
   const rows = list.slice(0, shown);
   return `<div class="pfv-r"><div class="sm" style="flex:1;min-width:0">${list.length.toLocaleString()} ${list.length === 1 ? "entry" : "entries"}${findTxt.trim() || pffOn().length ? (list.length === 1 ? " matches" : " match") : ""}${fv != null && view !== "watch" ? ` · worth <b>${money(fv)}</b>` : ""}${selMode ? "" : ` · <span class="mu">press and hold a card to select several</span>`}</div>${pfvHTML()}</div>
   <div id="pfl2"${pfLayout === "list" ? "" : ` class="pfg${pfLayout === "c4" ? " c4" : ""}"`}>${rows.map(pfLayout === "list" ? rowHTML : tileHTML).join("")}</div>
+  ${rows.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
   ${list.length > shown ? `<button class="pill" type="button" data-pa="more" style="margin-top:10px">Show ${Math.min(PAGE, list.length - shown)} more</button>` : ""}`;
 }
 // redraw only the list, leaving the search box (and everything above it) untouched, so typing doesn't move the page
@@ -2834,6 +2835,8 @@ let pfq = [], pfRunning = 0, pfTotal = 0, pfDone = 0;
 // Collectr's price shows only until TCGplayer's arrives. Graded cards keep Collectr's: TCGplayer sells no graded cards.
 const needsPrice = (x, now) => x.qty > 0 && !isGraded(x) && (((x.mktV !== 2 || now - (x.pT || 0) > 864e5) && !(x.pTry && now - x.pTry < 864e5)) || (cfOn(x) && !(x.mktHi > 0) && !(x.pHiTry && now - x.pHiTry < 864e5)));
 function fillPrices() {
+  // graded prices found here are looked at again every 3 days (the old one stays if nothing newer is found)
+  for (const x of P.items) if (x.qty > 0 && isGraded(x) && !gpNow.has(x) && !(x.pTry && Date.now() - x.pTry < 864e5) && ((gpSrc(x) && Date.now() - (x.pT || 0) > 3 * 864e5) || x.gWant)) gpLook(x);
   const now = Date.now(), want = P.items.filter((x) => needsPrice(x, now) && !pfq.includes(x));
   if (!want.length) return; pfq.push(...want); pfTotal += want.length; pricePump(); pfProgress();
 }
@@ -2849,7 +2852,51 @@ function pfProgress() {
   if (s && !pending) s.textContent = pfText();
   if (b) { b.hidden = !on; b.setAttribute("aria-valuemax", pfTotal); b.setAttribute("aria-valuenow", pfDone); b.firstElementChild.style.width = (on ? Math.min(100, (pfDone / pfTotal) * 100) : 0).toFixed(1) + "%"; }
 }
+/* A graded card's own price: when you add or change a grade, the raw price goes and the price for that grade is looked
+   up: another copy of the same slab in your portfolio, then PokeInvest's median of real sales, then PSA's sold record
+   (PSA slabs, only when it's surely the same card). No eBay lookups, and never an estimate from the raw price. */
+const gpNow = new Set(); let gpLine = Promise.resolve();
+const gpSrc = (x) => isGraded(x) && (x.mktSrc === "pi" || x.mktSrc === "psa"); // priced here, not by Collectr
+// a graded card still holding the raw price it had before its grade was added
+const gpStale = (x) => isGraded(x) && x.mktV === 2 && !x.mktSrc;
+// 10s that sell apart from the grade's ordinary 10
+const gpSpecial = (x) => /black\s*label/i.test(x.grade || "") || (/pristine|perfect/i.test(x.grade || "") && /^(CGC|TAG)/i.test(x.grade || ""));
+async function gpFind(x) {
+  const gi = selGrade(shortGrade(x.grade));
+  if (!gi) return { why: "type the grader and number, like PSA 10" };
+  if (gpSpecial(x)) return { why: "no separate price for this 10" };
+  if (langOf(x) === "other") return { why: "no graded prices for this language" };
+  const twin = P.items.find((y) => y !== x && y.mkt > 0 && isGraded(y) && !gpStale(y) && !gpSpecial(y) && shortGrade(y.grade) === shortGrade(x.grade) && mVar(y.var) === mVar(x.var) && mName(y.name) === mName(x.name) && mNum(y.num) === mNum(x.num) && mSetFit(x, y) > 0);
+  if (twin) return { px: twin.mkt, src: twin.mktSrc, note: twin.mktNote, t: twin.pT };
+  if (!x.tcgId) { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: x.name, set: x.set || "", num: x.num || "", cat: x.cat || "" })).catch(() => null);
+    if (j && j.tcgId) { x.tcgId = j.tcgId; if (!x.img && j.img) { x.img = j.img; x.big = j.big; x.imgT = Date.now(); } } }
+  const card = { tcg: x.tcgId || "", print: x.var || "", name: ebName(x.name), num: x.num || "", set: x.set || "" }, ask = async (u, q) => { try { const r = await fetch(u + new URLSearchParams(q)), j = await r.json(); return r.ok ? j : { fail: r.status !== 404 }; } catch { return { fail: true }; } };
+  let fail = false;
+  if (x.tcgId && ["PSA", "BGS", "CGC", "TAG"].includes(gi.g)) { const j = await ask("/api/slab?", { ...card, grader: gi.g, grade: String(gi.n) }); if (j.px > 0) return { px: j.px, src: "pi", note: j.note }; fail = !!j.fail; }
+  if (gi.g === "PSA") { const j = await ask("/api/psaprice?", { ...card, grade: String(gi.n), jp: isJp(x) ? "1" : "" }); if (j.px > 0 && (j.sure || j.saved)) return { px: j.px, src: "psa", note: j.note }; }
+  return { why: fail ? "graded prices didn't answer, trying again tomorrow" : `no ${shortGrade(x.grade)} sales found`, fail };
+}
+// opt.fresh: the grade just changed, so the raw price and (if you didn't retype it) your own raw price go;
+// opt.say: tell you how it went
+function gpLook(x, opt = {}) {
+  const key = [x.grade, x.var, x.name, x.num].join("|"), same = () => P.items.includes(x) && isGraded(x) && [x.grade, x.var, x.name, x.num].join("|") === key;
+  if (opt.fresh) { x.mkt = null; for (const k of ["mktV", "mktSrc", "mktNote", "mktEst", "mktLive", "mktHi", "pHiT", "pT", "pWhy", "cp"]) delete x[k]; x.gWant = true; }
+  const i = pfq.indexOf(x); if (i >= 0) { pfq.splice(i, 1); pfTotal = Math.max(0, pfTotal - 1); }
+  gpNow.add(x);
+  return (gpLine = gpLine.then(async () => {
+    if (!same()) return;
+    const f = await gpFind(x).catch(() => ({ why: "graded prices didn't answer, trying again tomorrow" })); if (!same()) return;
+    x.pTry = Date.now(); const g = shortGrade(x.grade);
+    if (f.px > 0) {
+      const own = opt.dropOwn && x.ovr > 0 ? x.ovr : 0; if (own) x.ovr = 0;
+      x.mkt = f.px; delete x.mktV; delete x.mktEst; delete x.pWhy; delete x.gWant; x.pT = f.t || Date.now();
+      if (f.src) { x.mktSrc = f.src; x.mktNote = f.note || ""; } else { delete x.mktSrc; delete x.mktNote; }
+      if (opt.say) toast(`${x.name} is now at its ${g} price: ${money(f.px)}${own ? ` (replaced your ${money(own)} raw price)` : ""}`);
+    } else if (x.mkt == null) { x.pWhy = f.why; if (!f.fail) delete x.gWant; if (opt.say) toast(`${x.name}: ${f.why}${x.ovr > 0 ? ". Your own price is kept." : ". You can type one under Your price in Edit."}`); }
+  }).catch(() => {}).then(() => { gpNow.delete(x); store(); snap(); if (!detail && !editing && !tradeOpen) (gpNow.size ? renderList : render)(); }));
+}
 async function priceOne(x) {
+  if (isGraded(x)) return true; // graded while it waited in line: TCGplayer's raw price isn't its price
   if (langOf(x) === "other") { x.pWhy = "TCGplayer doesn't sell cards in this language"; return false; }
   if (!x.tcgId) { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: x.name, set: x.set || "", num: x.num || "", cat: x.cat || "" })).catch(() => null);
     if (j && j.tcgId) { x.tcgId = j.tcgId; if (!x.img && j.img) { x.img = j.img; x.big = j.big; x.imgT = Date.now(); } } }
@@ -2858,6 +2905,7 @@ async function priceOne(x) {
   if (cfOn(x) && (!(x.mktHi > 0) || Date.now() - (x.pHiT || 0) > 864e5)) await priceHi(x);
   if (x.mktLive && x.mktV === 2 && Date.now() - x.mktLive < 864e5 && x.mkt > 0) return true;
   const j = await getJSON("/api/tcgprice?" + new URLSearchParams({ id: x.tcgId, cond: x.cond || "Near Mint", print: x.var || "", jp: isJp(x) ? "1" : "" })).catch(() => null);
+  if (isGraded(x)) return true;
   if (!j) { x.pWhy = "TCGplayer didn't answer, trying again tomorrow"; return false; }
   if (!(j.market > 0)) { x.pWhy = j.why || "no TCGplayer price"; return false; }
   x.mkt = j.market; x.mktEst = !!j.est; x.mktV = 2; x.pT = Date.now(); delete x.mktSrc; delete x.pWhy; return true;
@@ -3614,8 +3662,9 @@ function sqApplyEdits() {
   const list = sqEdits(); if (!list.length) return;
   selBackup("bulk edit");
   for (const it of list) { const x = P.items.find((y) => y.id === it.pid); if (!x) continue;
-    if (TR_GRADES.includes(it.mcond)) x.grade = it.mcond; else { x.cond = it.mcond; x.grade = "Ungraded"; }
+    if (TR_GRADES.includes(it.mcond)) x.grade = it.mcond; else { if (isGraded(x)) { x.mkt = null; delete x.mktSrc; delete x.mktNote; delete x.gWant; } x.cond = it.mcond; x.grade = "Ungraded"; }
     delete x.mktLive; delete x.pWhy; delete x.pTry;
+    if (isGraded(x)) { gpLook(x, { fresh: true, dropOwn: true }); it.mcond = null; it.pxK = null; continue; }
     if (!isGraded(x) && it.pxK === sqPxKey(it) && it.px > 0 && !(x.ovr > 0)) { x.mkt = it.px; x.mktEst = !!it.pxEst; x.mktV = 2; x.pT = Date.now(); } else { delete x.pT; if (!isGraded(x)) x.mktV = 1; }
     it.mcond = null; it.pxK = null; }
   store(); snap(); render(); fillPrices(); sqRender();
@@ -3841,11 +3890,16 @@ function saveForm(fm) {
   if (old && (old.cond !== x.cond || old.var !== x.var || old.name !== x.name || !x.cp)) { delete x.mktHi; delete x.pHiT; x.pHiTry = 0; }
   if (!x.cp) delete x.cp;
   const unpriced = old && old.ovr > 0 && !(x.ovr > 0); if (unpriced) x.pTry = 0;
+  // a grade added or changed: the card moves to its graded price
+  const regraded = isGraded(x) && (!old || !isGraded(old) || shortGrade(old.grade) !== shortGrade(x.grade) || gpSpecial(old) !== gpSpecial(x) || gpStale(old) || (gpSrc(old) && old.var !== x.var));
+  const dropOwn = regraded && old && old.ovr > 0 && old.ovr === x.ovr;
+  if (old && isGraded(old) && !isGraded(x)) { x.mkt = null; delete old.mktSrc; delete x.mktSrc; delete old.mktNote; delete x.mktNote; delete old.gWant; delete x.gWant; }
   if (old) Object.assign(old, x); else P.items.push(x);
+  if (regraded || (isGraded(x) && unpriced && x.mkt == null)) gpLook(old || x, { fresh: true, dropOwn, say: true });
   editing = null; store(); snap(); render();
   // you removed your own price: look this card's TCGplayer price up now, ahead of the background queue
   const it = old || x;
-  if (unpriced && it.mkt == null) {
+  if (unpriced && it.mkt == null && !isGraded(it)) {
     const i = pfq.indexOf(it); if (i >= 0) { pfq.splice(i, 1); pfTotal = Math.max(0, pfTotal - 1); }
     priceOne(it).then((ok) => { it.pTry = Date.now(); store(); snap(); if (!detail && !editing) render(); if (!ok) toast(`TCGplayer has no price for ${it.name} in ${it.cond || "this condition"}`); });
   }
@@ -3911,9 +3965,10 @@ let ED = null; // { ids, d: Map(id -> draft fields), px: Map(key -> price | null
 const edGr = (d) => (d.grade && !/^ungraded$/i.test(d.grade) ? shortGrade(d.grade) : "");
 const edKey = (x, d) => [x.tcgId || "", d.cond || "Near Mint", d.var || "", edGr(d)].join("|");
 const edChanged = (x, d) => ["cond", "var", "pf", "notes"].some((k) => (d[k] || "") !== (x[k] || "")) || edGr(d) !== (isGraded(x) ? shortGrade(x.grade) : "") || +d.qty !== +x.qty || +(d.cost || 0) !== +(x.cost || 0);
+const edRegr = (x, d) => !!edGr(d) && edGr(d) !== (isGraded(x) ? shortGrade(x.grade) : ""); // a grade added or changed
 // the price each for a card as edited: its own price while condition, printing and grade are unchanged
 function edPrice(x, d) {
-  if (x.ovr > 0) return x.ovr;
+  if (x.ovr > 0 && !edRegr(x, d)) return x.ovr;
   const same = (d.cond || "") === (x.cond || "") && (d.var || "") === (x.var || "") && edGr(d) === (isGraded(x) ? shortGrade(x.grade) : "");
   if (same) return x.mkt != null ? x.mkt : null;
   if (edGr(d)) return P.items.find((y) => y !== x && y.mkt != null && isGraded(y) && shortGrade(y.grade) === edGr(d) && mName(y.name) === mName(x.name) && mNum(y.num) === mNum(x.num))?.mkt ?? null;
@@ -3929,8 +3984,8 @@ async function edLookup(x, d) {
 function edPriceHTML(x, d) {
   const px = edPrice(x, d), q = Math.max(0, Math.round(+d.qty || 0)), changed = px !== undefined && !((d.cond || "") === (x.cond || "") && (d.var || "") === (x.var || "") && edGr(d) === (isGraded(x) ? shortGrade(x.grade) : ""));
   if (px === undefined) return `<span class="mu">Looking up the price…</span>`;
-  if (px == null) return `<span class="mu">${edGr(d) ? "No price for that grade yet (Collectr's is used once saved, if you have it)" : "No price yet"}</span>`;
-  return `<span class="mu">${x.ovr > 0 ? "Your price" : edGr(d) ? "Collectr" : "TCGplayer"}</span> <b>${money(px)}</b>${q !== 1 ? ` <span class="mu">× ${q} = ${money(px * q)}</span>` : ""}${changed ? ` <span class="ed-new">new</span>` : ""}`;
+  if (px == null) return `<span class="mu">${edGr(d) ? "The graded price is looked up when you apply" : "No price yet"}</span>`;
+  return `<span class="mu">${x.ovr > 0 && !edRegr(x, d) ? "Your price" : edGr(d) ? "Graded price" : "TCGplayer"}</span> <b>${money(px)}</b>${q !== 1 ? ` <span class="mu">× ${q} = ${money(px * q)}</span>` : ""}${changed ? ` <span class="ed-new">new</span>` : ""}`;
 }
 function edRowHTML(x) {
   const d = ED.d.get(x.id), g = edGr(d), cur = g || d.cond || "Near Mint", mk = edPrice(x, d);
@@ -4019,11 +4074,13 @@ function edApply() {
   const chg = ED.ids.map((id) => P.items.find((y) => y.id === id)).filter((x) => x && edChanged(x, ED.d.get(x.id))); if (!chg.length) return;
   selBackup("bulk edit");
   for (const x of chg) {
-    const d = ED.d.get(x.id), was = [x.cond, x.var, isGraded(x) ? shortGrade(x.grade) : ""].join("|"), px = edPrice(x, d);
+    const d = ED.d.get(x.id), was = [x.cond, x.var, isGraded(x) ? shortGrade(x.grade) : ""].join("|"), px = edPrice(x, d), regr = edRegr(x, d), wasGr = isGraded(x);
     if (x.cond !== d.cond || edGr(d)) { delete x.cp; delete x.mktHi; delete x.pHiT; } x.cond = d.cond; x.var = d.var; x.grade = edGr(d) ? d.grade : "Ungraded"; x.qty = Math.max(0, Math.round(+d.qty || 0)); x.cost = Math.round((+d.cost || 0) * 100) / 100; x.pf = d.pf;
     if ([x.cond, x.var, isGraded(x) ? shortGrade(x.grade) : ""].join("|") !== was) {
       delete x.mktLive; delete x.pWhy; delete x.pTry;
-      if (px > 0 && !(x.ovr > 0)) { x.mkt = px; x.mktEst = false; x.mktV = isGraded(x) ? x.mktV : 2; x.pT = Date.now(); } else { delete x.pT; if (!isGraded(x)) x.mktV = 1; }
+      if (wasGr && !isGraded(x)) { x.mkt = null; delete x.mktSrc; delete x.mktNote; delete x.gWant; }
+      if (regr) gpLook(x, { fresh: true, dropOwn: true });
+      else if (px > 0 && !(x.ovr > 0)) { x.mkt = px; x.mktEst = false; x.mktV = isGraded(x) ? x.mktV : 2; x.pT = Date.now(); } else { delete x.pT; if (!isGraded(x)) x.mktV = 1; }
     }
   }
   store(); snap(); ED = null; const ov = $("pfed"); if (ov) ov.remove(); selMode = false; selIds.clear(); render(); fillPrices();
