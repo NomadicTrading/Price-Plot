@@ -2112,7 +2112,7 @@ function chart() {
 }
 /* ---------- gain and loss: tap the green or red number under the portfolio total ----------
    Every card with a price paid (in the portfolio you're looking at), what it cost against what it's worth now: a bar of
-   gains against losses, three graphs (Breakdown over time, Tiles, Paid vs. Market) and the cards themselves. */
+   gains against losses, three graphs (Breakdown over time, Tiles, Cost vs. Market) and the cards themselves. */
 const GL_KEY = "pp_gl", GLH_KEY = "pp_gl_hist";
 let GL = { open: false, d: { z: 1, x: 0, y: 0 }, mode: "split", range: "all", f: "all", sel: null, hl: "", n: 50, y: 0 };
 try { const g = localStorage.getItem(GL_KEY); if (["split", "tiles", "dots"].includes(g)) GL.mode = g; } catch {}
@@ -2256,7 +2256,7 @@ function glPinch(t) {
   // a trackpad pinch on a computer (or Ctrl and the wheel)
   t.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); const r = t.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, z0 = GL.z || 1, z = Math.max(1, Math.min(GL.zm, z0 * Math.exp(-e.deltaY * 0.01))); glZoomTo(t, z, ((t.scrollLeft + x) / z0) * z - x, ((t.scrollTop + y) / z0) * z - y); }, { passive: false });
 }
-/* Paid vs. Market. Pinch to zoom: the dollar scales change and the dots stay a tappable size. GL.d is the view: z how far
+/* Cost vs. Market. Pinch to zoom: the dollar scales change and the dots stay a tappable size. GL.d is the view: z how far
    in, x and y how far along (in graph widths and heights). */
 const GD = { W: 360, H: 320, l: 46, r: 8, t: 10, b: 38, max: 40 }; GD.w = GD.W - GD.l - GD.r; GD.h = GD.H - GD.t - GD.b;
 // round dollar amounts between two prices, far enough apart to read
@@ -2284,13 +2284,13 @@ function glDotsSVG(cards, picked) {
       ${tx.map((v) => `<text x="${X(v).toFixed(1)}" y="${H - b + 15}" text-anchor="middle" class="pc-t">${tk(v)}</text>`).join("")}
       <g clip-path="url(#gl-cp)"><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/></g>
       ${d.y + 1 > d.x + 0.3 ? `<text x="${l + 8}" y="${t + 16}" class="gl-tx" fill="var(--up)">Profit</text>` : ""}${d.y < d.x + 0.7 ? `<text x="${W - r - 8}" y="${H - b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Loss</text>` : ""}
-      <text x="${l + w / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">Price paid</text>
+      <text x="${l + w / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">Cost</text>
       ${seen.filter((z) => !hi(z)).map(dot).join("")}
       ${a1 - a0 > 0.35 ? `<text class="gl-be" text-anchor="middle" transform="translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${((-ang * 180) / Math.PI).toFixed(1)})">Break even</text>` : ""}${seen.filter(hi).map(dot).join("")}`;
 }
 function glDots(cards, picked) {
   return `<div class="gl-dw"><div class="gl-dh"><span class="mu">Market value</span><button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.d.z > 1 ? "" : " hidden"}>Reset zoom</button></div>
-    <svg class="gl-sv${GL.d.z > 1 ? " in" : ""}" viewBox="0 0 ${GD.W} ${GD.H}" role="img" aria-label="Price paid for each card against its market value">${glDotsSVG(cards, picked)}</svg></div>${picked ? "" : glPick(cards, "")}`;
+    <svg class="gl-sv${GL.d.z > 1 ? " in" : ""}" viewBox="0 0 ${GD.W} ${GD.H}" role="img" aria-label="Cost of each card against its market value">${glDotsSVG(cards, picked)}</svg></div>${picked ? "" : glPick(cards, "")}`;
 }
 function glDotView(z, x, y) {
   const lim = (v) => Math.max(0, Math.min(z - 1, v)); z = Math.max(1, Math.min(GD.max, z)); if (z < 1.02) z = 1; GL.d = { z, x: lim(x), y: lim(y) };
@@ -2368,7 +2368,7 @@ function glMoreWatch() {
 function renderGL(box) {
   const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
   const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), T = totals(cards), net = T.costed - T.cost;
-  const one = view !== "all" && view !== "watch", modes = [...(one ? [] : [["split", "Breakdown"]]), ["tiles", "Tiles"], ["dots", "Paid vs. Market"]], mode = modes.some(([k]) => k === GL.mode) ? GL.mode : modes[0][0];
+  const one = view !== "all" && view !== "watch", modes = [...(one ? [] : [["split", "Breakdown"]]), ["tiles", "Tiles"], ["dots", "Cost vs. Market"]], mode = modes.some(([k]) => k === GL.mode) ? GL.mode : modes[0][0];
   const list = glList(), rows = list.slice(0, GL.n);
   box.innerHTML = `<div class="gl"><div class="cdx-top gl-top"><button class="pill" type="button" data-gl="back">‹ Portfolio</button><h3>Gain and loss</h3></div>
     <div class="gl-sum"><span class="mu">${cards.length.toLocaleString()} ${cards.length === 1 ? "entry" : "entries"} with a price paid${one ? " in " + esc(view) : ""}</span><b style="color:${glCol(net)}">${glAmt(net)} <span class="gl-pc">(${net >= 0 ? "+" : "−"}${Math.abs((net / T.cost) * 100).toFixed(1)}%)</span></b><span class="mu">${money(T.cost)} paid, now worth <b>${money(T.costed)}</b></span></div>
@@ -2396,7 +2396,7 @@ document.addEventListener("click", (e) => {
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "sel") GL.sel = GL.sel === v ? null : v; else GL[k] = v; // a second tap on a tile lets it go
     const y = scrollY; render(); scrollTo(0, y); return; }
-  // the paid vs. market graph: the card whose dot is nearest the tap
+  // the cost vs. market graph: the card whose dot is nearest the tap
   const s = e.target.closest && e.target.closest(".gl-sv"); if (!s) return;
   const bx = s.getBoundingClientRect(), x = e.clientX, y0 = e.clientY; let best = null, bd = 30;
   s.querySelectorAll("circle").forEach((c) => { const q = Math.hypot(bx.left + (+c.getAttribute("cx") / 360) * bx.width - x, bx.top + (+c.getAttribute("cy") / 320) * bx.height - y0); if (q < bd) { bd = q; best = c.dataset.id; } });
