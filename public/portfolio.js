@@ -2219,8 +2219,8 @@ async function loadPrints(x) {
   const cur = sel.value || x.var || "";
   sel.innerHTML = printOpts(list && list.length ? list : PRINTS_ANY, cur);
 }
-/* Grade: pick the grading company (the ones whose prices can be looked up), then one of its grades. The card's grade
-   itself is kept in a hidden box, so one that isn't in these lists (an SGC slab, say) stays as it is until changed. */
+/* Grade: one list of every grade whose price can be looked up ("PSA 9"), grouped by grading company. A grade that isn't
+   in it (an SGC slab, say) is added to the list for that card, so it stays as it is until changed. */
 const halfGrades = (hi) => { const o = []; for (let v = hi; v >= 1; v -= 0.5) o.push(String(v)); return o; };
 const GR_SCALES = { // [what's saved after the company's name, what's shown]
   PSA: ["10", "9", "8", "7", "6", "5", "4", "3", "2", "1"].map((g) => [g, g]),
@@ -2229,26 +2229,13 @@ const GR_SCALES = { // [what's saved after the company's name, what's shown]
   TAG: [["10 Pristine", "Pristine 10"], ["10", "Gem Mint 10"], ["9", "9"], ...halfGrades(8.5).map((g) => [g, g])],
 };
 const GR_NAMES = { PSA: "PSA", BGS: "Beckett (BGS)", CGC: "CGC", TAG: "TAG" };
-function gradeOpts(co, cur) {
-  const l = GR_SCALES[co] || [], a = cur && !l.some(([v]) => v === cur) ? [[cur, cur], ...l] : l;
-  return `<option value="">Choose a grade</option>${a.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(t)}</option>`).join("")}`;
-}
 function gradeField(x) {
-  const g = isGraded(x) ? x.grade : "", gi = selGrade(shortGrade(g)), co = gi && GR_SCALES[gi.g] ? gi.g : "", cur = co ? gi.n + (gpSpecial(x) ? (co === "BGS" ? " Black Label" : " Pristine") : "") : "";
-  return `<input type="hidden" name="grade" value="${esc(g)}"><label>Grading company<select data-grc data-was="${esc(g)}"><option value="">None (raw card)</option>${Object.keys(GR_SCALES).map((k) => `<option value="${k}" ${k === co ? "selected" : ""}>${GR_NAMES[k]}</option>`).join("")}${g && !co ? `<option value="__was" selected>${esc(g)}</option>` : ""}</select></label>
-  <label data-grw${co ? "" : " hidden"}>Grade<select data-grg${co ? " required" : ""}>${gradeOpts(co, cur)}</select></label>`;
+  const g = isGraded(x) ? x.grade : "", gi = selGrade(shortGrade(g)), cur = gi ? gi.g + " " + gi.n + (gpSpecial(x) ? (gi.g === "BGS" ? " Black Label" : " Pristine") : "") : g;
+  let hit = !g;
+  // the card's own grade keeps its exact wording, so saving without touching it changes nothing
+  const groups = Object.entries(GR_SCALES).map(([co, l]) => `<optgroup label="${GR_NAMES[co]}">${l.map(([v, t]) => { const k = co + " " + v, on = !!g && k === cur; if (on) hit = true; return `<option value="${esc(on ? g : k)}" ${on ? "selected" : ""}>${co} ${esc(t)}</option>`; }).join("")}</optgroup>`).join("");
+  return `<label>Grade<select name="grade"><option value="">Raw (not graded)</option>${hit ? "" : `<option value="${esc(g)}" selected>${esc(shortGrade(g))}</option>`}${groups}</select></label>`;
 }
-document.addEventListener("change", (e) => {
-  const t = e.target, fm = t.dataset && (t.dataset.grc != null || t.dataset.grg != null) && t.closest("form.pe"); if (!fm) return;
-  const c = fm.querySelector("[data-grc]"), w = fm.querySelector("[data-grw]"), g = fm.querySelector("[data-grg]"), out = fm.querySelector('[name="grade"]');
-  if (t === c) {
-    const on = !!GR_SCALES[c.value]; w.hidden = !on; g.required = on; g.innerHTML = gradeOpts(c.value, "");
-    out.value = c.value === "__was" ? c.dataset.was : "";
-    // on to the grade: open its list where the browser allows it
-    if (on) { g.focus(); try { g.showPicker(); } catch {} }
-  } else out.value = g.value ? c.value + " " + g.value : "";
-  pfFormMkt(fm);
-});
 function form(x) {
   const f = (k, l, v, t = "text", extra = "") => `<label>${l}<input name="${k}" type="${t}" value="${esc(v ?? "")}" ${extra}></label>`;
   const pfs = [...new Set(P.items.map((y) => y.pf).filter(Boolean))];
