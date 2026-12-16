@@ -2314,14 +2314,14 @@ document.addEventListener("click", (e) => {
     if (k === "zoom") { const t = document.querySelector(".gl-tv"); if (t) glZoomTo(t, 1, 0, 0); return; }
     if (k === "mode") { GL.mode = v; GL.sel = null; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-    else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else GL[k] = v;
+    else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else if (k === "sel") GL.sel = GL.sel === v ? null : v; else GL[k] = v; // a second tap on a tile lets it go
     const y = scrollY; render(); scrollTo(0, y); return; }
   // the paid vs. worth graph: the card whose dot is nearest the tap
   const s = e.target.closest && e.target.closest(".gl-sv"); if (!s) return;
   const bx = s.getBoundingClientRect(), x = e.clientX, y0 = e.clientY; let best = null, bd = 30;
   s.querySelectorAll("circle").forEach((c) => { const q = Math.hypot(bx.left + (+c.getAttribute("cx") / 360) * bx.width - x, bx.top + (+c.getAttribute("cy") / 320) * bx.height - y0); if (q < bd) { bd = q; best = c.dataset.id; } });
   if (best && selMode) return selToggle(best);
-  if (best) { GL.sel = best; const y = scrollY; render(); scrollTo(0, y); }
+  if (best) { GL.sel = GL.sel === best ? null : best; const y = scrollY; render(); scrollTo(0, y); }
 });
 // any color, from the color wheel
 document.addEventListener("input", (e) => { if (!e.target.dataset || !e.target.dataset.pccu || !PC.pick) return; PC.cols[PC.pick] = e.target.value; pcSave();
