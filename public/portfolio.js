@@ -2212,6 +2212,16 @@ function glPick(cards, hint) {
   const x = cards.find((y) => y.id === GL.sel); if (!x) return `<p class="pc-n mu">${hint}</p>`; const g = glOf(x);
   return `<button type="button" class="gl-pk" data-gl="open:${x.id}"><span><b>${esc(x.name)}</b><span class="mu">${glPaid(x)}</span></span><b style="color:${glCol(g)}">${glAmt(g)} ›</b></button>`;
 }
+// a card on this page: its place in the list, what you paid against what it's worth, the gain or loss, and Edit.
+// Built on the portfolio's rows, so the name, photo, swipe to remove and press and hold all work the same.
+function glRow(x, i) {
+  if (editing === x.id) return rowHTML(x);
+  const v = glOf(x), on = selMode && selIds.has(x.id);
+  return `<div class="pr${selMode ? " selm" : ""}${on ? " sel" : ""}" data-id="${x.id}"><button class="prx" type="button" data-trash="${x.id}" tabindex="-1" aria-label="Remove ${esc(x.name)}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>
+    <div class="prc gl-c">${selMode ? `<span class="pr-ck" role="checkbox" aria-checked="${on}" aria-label="Select ${esc(x.name)}"></span>` : `<span class="gl-n">${i + 1}</span>`}${thumb(x)}
+      <div class="pm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b> ${condBadge(x)}<div class="mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</div><div class="mu">${glPaid(x)}</div></div>
+      <div class="gl-v" style="color:${glCol(v)}"><b>${glAmt(v)}</b><span>${v >= 0 ? "+" : "−"}${Math.abs((v / (x.cost * x.qty)) * 100).toFixed(1)}%</span>${selMode ? "" : `<button class="pill sm2" type="button" data-ed="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button>`}</div></div></div>`;
+}
 function renderGL(box) {
   const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
   const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), add = (a) => a.reduce((s, x) => s + g(x), 0), u = add(up), d = -add(dn), T = totals(cards), net = T.costed - T.cost;
@@ -2225,7 +2235,7 @@ function renderGL(box) {
     <div class="gl-ch">${mode === "split" ? glSplitChart(cards) : mode === "tiles" ? glTiles(cards) : glDots(cards)}</div>
     <div class="tk">${[["all", "All", cards], ["up", "Up", up], ["dn", "Down", dn]].map(([k, l, a]) => `<button class="pill" type="button" data-gl="f:${k}" aria-pressed="${GL.f === k}">${l} ${a.length}</button>`).join("")}</div>
     <div class="sm">Press and hold a card to select several.</div>
-    <div class="gl-rows">${rows.map(rowHTML).join("") || `<p class="sm">No cards here.</p>`}</div>
+    <div class="gl-rows">${rows.map(glRow).join("") || `<p class="sm">No cards here.</p>`}</div>
     ${rows.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
     ${list.length > rows.length ? `<button class="pill" type="button" data-gl="more:1" style="margin-top:10px">Show ${Math.min(50, list.length - rows.length)} more</button>` : ""}
     <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div></div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}`;
