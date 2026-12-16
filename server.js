@@ -542,24 +542,28 @@ async function piSales(id, grader, grade) {
   await kv.set(key, { list }, slow ? 7 * 86400 : 86400); return list;
 }
 const piSameGrade = (a, b) => { const n = (x) => String(x ?? "").replace(/[^0-9.]/g, ""); return n(a) !== "" && +n(a) === +n(b); };
+// Black Label and Pristine 10s have their own PokeInvest grades ("Pristine 10"), apart from a plain 10. A BGS 10 is
+// called Pristine on its own label, so for Beckett only Black Label is apart.
+const piTier = (s, grader) => (/black/i.test(s || "") ? "black" : /pristine|perfect/i.test(s || "") && grader !== "BGS" ? "pristine" : "");
 // The price for one slab: PokeInvest's median at that grader and grade, or its latest sale when there are only 1-2
 async function piSlab(c) {
   const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set); if (!card) return null;
-  const p = await piPrices(card.id), grader = c.grader === "BECKETT" ? "BGS" : c.grader;
-  const row = p && (p.graded || []).find((g) => String(g.grader).toUpperCase() === grader && piSameGrade(g.grade, c.grade));
+  const p = await piPrices(card.id), grader = c.grader === "BECKETT" ? "BGS" : c.grader, tier = c.tier || "";
+  const row = p && (p.graded || []).find((g) => String(g.grader).toUpperCase() === grader && piSameGrade(g.grade, c.grade) && piTier(g.grade, grader) === tier);
   const link = p && p.url ? p.url : "https://www.pokeinvest.io";
   if (row && row.median_usd > 0) {
     const days = row.window_days || 90;
     return { px: row.median_usd, note: `PokeInvest · middle of ${row.sales} sale${row.sales === 1 ? "" : "s"}, last ${days >= 360 ? "year" : days + " days"}`, n: row.sales, low: row.low_usd ?? null, high: row.high_usd ?? null, newest: row.newest_sale || null, card, link };
   }
-  const s = await piSales(card.id, grader, c.grade);
-  const at = s.filter((x) => x.grader === grader && piSameGrade(x.grade, c.grade)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const what = { black: "Black Label ", pristine: "Pristine " }[tier] || "";
+  const s = await piSales(card.id, grader, what + c.grade);
+  const at = s.filter((x) => x.grader === grader && piSameGrade(x.grade, c.grade) && (piTier(x.grade, grader) || (+c.grade === 10 ? piTier(x.title, grader) : "")) === tier).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   if (at.length) { const days = Math.max(0, Math.round((Date.now() - Date.parse(at[0].date)) / 864e5)); return { px: at[0].price, note: `PokeInvest · last sold ${days === 0 ? "today" : days + " day" + (days === 1 ? "" : "s") + " ago"} (only ${at.length} sale${at.length === 1 ? "" : "s"})`, n: at.length, newest: at[0].date, card, link, thin: true }; }
-  return { px: null, note: `No ${grader} ${c.grade} sales on PokeInvest`, card, link };
+  return { px: null, note: `No ${grader} ${what}${c.grade} sales on PokeInvest`, card, link };
 }
 app.get("/api/slab", async (req, res) => {
-  const q = { tcg: String(req.query.tcg || "").replace(/\D/g, "").slice(0, 12), grader: String(req.query.grader || "").toUpperCase(), grade: String(req.query.grade || "").replace(/[^0-9.]/g, "").slice(0, 4), print: String(req.query.print || "").slice(0, 40), name: String(req.query.name || "").slice(0, 120), num: String(req.query.num || "").slice(0, 20), set: String(req.query.set || "").slice(0, 80) };
-  if (!q.tcg || !["PSA", "BGS", "BECKETT", "CGC", "TAG"].includes(q.grader) || !q.grade) return res.status(400).json({ error: "Need the TCGplayer card, grader and grade" });
+  const q = { tcg: String(req.query.tcg || "").replace(/\D/g, "").slice(0, 12), grader: String(req.query.grader || "").toUpperCase(), grade: String(req.query.grade || "").replace(/[^0-9.]/g, "").slice(0, 4), tier: ["black", "pristine"].includes(req.query.tier) ? req.query.tier : "", print: String(req.query.print || "").slice(0, 40), name: String(req.query.name || "").slice(0, 120), num: String(req.query.num || "").slice(0, 20), set: String(req.query.set || "").slice(0, 80) };
+  if (!q.tcg || !["PSA", "BGS", "BECKETT", "CGC", "TAG", "ACE", "SGC"].includes(q.grader) || !q.grade) return res.status(400).json({ error: "Need the TCGplayer card, grader and grade" });
   try {
     const r = await piSlab(q);
     if (!r) return res.status(404).json({ error: "PokeInvest doesn't have this card", code: "nocard" });

@@ -96,7 +96,7 @@ function trGradedEst(d, now = Date.now()) {
 // Graded prices looked up on eBay are saved on this device for 3 days, so the same card and grade is free to add again.
 const TR_GPX = "pp_gpx", TR_GPX_MS = 3 * 864e5;
 const trGpx = () => { try { return JSON.parse(localStorage.getItem(TR_GPX) || "{}") || {}; } catch { return {}; } };
-const trGpxKey = (c) => queryFor(c, shortGrade(c.grade)).toLowerCase() + (isJp(c) ? "|jp" : "");
+const trGpxKey = (c) => queryFor(c, shortGrade(c.grade)).toLowerCase() + (isJp(c) ? "|jp" : "") + (gpTier(c) ? "|" + gpTier(c) : "");
 const trAgo = (t) => { const h = Math.round((Date.now() - t) / 36e5); return h < 1 ? "just now" : h < 24 ? h + "h ago" : Math.round(h / 24) + "d ago"; };
 // a graded card with no price that the row can fetch one for
 const trGAsk = (c) => trGraded(c) && !(c.own > 0) && trEach(c) == null;
@@ -104,12 +104,12 @@ const trGBtn = (c) => (c.pxSrc === "pi" ? "" : trPsaHTML(c)) + (trGAsk(c) ? `<bu
 /* Slabs (PSA, BGS, CGC, TAG): PokeInvest's median of real sales at that grader and grade, found by the card's
    TCGplayer id and printing. PokeInvest asks for a "Prices by PokeInvest" link wherever its prices show. */
 async function trSlabPrice(c) {
-  const gi = selGrade(shortGrade(c.grade)); if (!gi || !["PSA", "BGS", "CGC", "TAG"].includes(gi.g) || c.gBusy) return false;
+  const gi = selGrade(shortGrade(c.grade)); if (!gi || !PI_GRADERS.includes(gi.g) || c.gBusy) return false;
   const k = [c.cond, c.var, c.grade].join("|"); let ok = false; c.gBusy = 3; trDraw();
   try {
     if (!c.tcgId) { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: c.name, set: c.set || "", num: c.num || "", cat: "Pokemon" })).catch(() => null); if (j && j.tcgId) { c.tcgId = j.tcgId; if (!c.img && j.img) c.img = j.img; } }
     if (c.tcgId) {
-      const r = await fetch("/api/slab?" + new URLSearchParams({ tcg: c.tcgId, grader: gi.g, grade: String(gi.n), print: c.var || "", name: ebName(c.name), num: c.num || "", set: c.set || "" }));
+      const r = await fetch("/api/slab?" + new URLSearchParams({ tcg: c.tcgId, grader: gi.g, grade: String(gi.n), tier: gpTier(c), print: c.var || "", name: ebName(c.name), num: c.num || "", set: c.set || "" }));
       const j = await r.json().catch(() => ({}));
       if ([c.cond, c.var, c.grade].join("|") === k && !(c.px > 0)) {
         if (r.ok && j.px > 0) {
@@ -184,7 +184,7 @@ async function trGradedLookup(c) {
 async function trPrice(c) {
   const k = [c.cond, c.var, c.grade].join("|"); if (c.pxK === k) return; c.pxK = k; c.px = null; c.pxNote = ""; c.pxSrc = "";
   if (trGraded(c)) {
-    const g = shortGrade(c.grade).toLowerCase(), m = P.items.find((x) => isGraded(x) && x.mkt > 0 && mName(x.name) === mName(c.name) && mNum(x.num) === mNum(c.num) && shortGrade(x.grade).toLowerCase() === g);
+    const g = shortGrade(c.grade).toLowerCase(), m = P.items.find((x) => isGraded(x) && x.mkt > 0 && mName(x.name) === mName(c.name) && mNum(x.num) === mNum(c.num) && shortGrade(x.grade).toLowerCase() === g && gpTier(x) === gpTier(c));
     if (m && !gpStale(m)) { c.px = m.mkt; c.pxNote = gpSrc(m) ? m.mktNote || "graded sales" : "Collectr"; c.pxSrc = m.mktSrc === "pi" ? "pi" : ""; return trDraw(); }
     // not in the portfolio: an eBay price saved on this device in the last 3 days, otherwise the row offers "Get eBay price"
     const sv = trGpx()[trGpxKey(c)];
@@ -2349,23 +2349,36 @@ async function loadPrints(x) {
   const cur = sel.value || x.var || "";
   sel.innerHTML = printOpts(list && list.length ? list : PRINTS_ANY, cur);
 }
-/* Grade: one list of every grade whose price can be looked up ("PSA 9"), grouped by grading company. A grade that isn't
-   in it (an SGC slab, say) is added to the list for that card, so it stays as it is until changed. */
+/* Grade: one box ("PSA 9") that opens a short picker: the grading company first, then one of its grades. It lists the
+   companies and grades PokeInvest prices. A grade that isn't listed stays on its card as it is until you pick another. */
 const halfGrades = (hi) => { const o = []; for (let v = hi; v >= 1; v -= 0.5) o.push(String(v)); return o; };
-const GR_SCALES = { // [what's saved after the company's name, what's shown]
-  PSA: ["10", "9", "8", "7", "6", "5", "4", "3", "2", "1"].map((g) => [g, g]),
-  BGS: [["10 Black Label", "Black Label 10"], ["10", "Pristine 10"], ...halfGrades(9.5).map((g) => [g, g])],
-  CGC: [["10 Pristine", "Pristine 10"], ["10", "Gem Mint 10"], ...halfGrades(9.5).map((g) => [g, g])],
-  TAG: [["10 Pristine", "Pristine 10"], ["10", "Gem Mint 10"], ["9", "9"], ...halfGrades(8.5).map((g) => [g, g])],
-};
-const GR_NAMES = { PSA: "PSA", BGS: "Beckett (BGS)", CGC: "CGC", TAG: "TAG" };
+const wholeGrades = ["10", "9", "8", "7", "6", "5", "4", "3", "2", "1"];
+const GR_SCALES = { PSA: wholeGrades, BGS: ["10 Black Label", "10", ...halfGrades(9.5)], CGC: ["10 Pristine", "10", ...halfGrades(9.5)], TAG: ["10", "9", ...halfGrades(8.5)], ACE: wholeGrades, SGC: ["10", ...halfGrades(9.5)] };
+const GR_NAMES = { PSA: "PSA", BGS: "Beckett (BGS)", CGC: "CGC", TAG: "TAG", ACE: "ACE", SGC: "SGC" };
+const grTop = (v) => v.replace(/^10 (.+)$/, "$1 10"); // "10 Pristine" is shown as "Pristine 10"
+// a card's grade as this list writes it: "PSA 9", "BGS 10 Black Label"
+function grKey(g) { const gi = selGrade(shortGrade(g)), t = gpTier({ grade: g }); return gi ? gi.g + " " + gi.n + (t === "black" ? " Black Label" : t === "pristine" ? " Pristine" : "") : g || ""; }
+const grShow = (g) => { const k = grKey(g), m = /^(\S+) (10 .+)$/.exec(k); return m ? m[1] + " " + grTop(m[2]) : k; };
 function gradeField(x) {
-  const g = isGraded(x) ? x.grade : "", gi = selGrade(shortGrade(g)), cur = gi ? gi.g + " " + gi.n + (gpSpecial(x) ? (gi.g === "BGS" ? " Black Label" : " Pristine") : "") : g;
-  let hit = !g;
-  // the card's own grade keeps its exact wording, so saving without touching it changes nothing
-  const groups = Object.entries(GR_SCALES).map(([co, l]) => `<optgroup label="${GR_NAMES[co]}">${l.map(([v, t]) => { const k = co + " " + v, on = !!g && k === cur; if (on) hit = true; return `<option value="${esc(on ? g : k)}" ${on ? "selected" : ""}>${co} ${esc(t)}</option>`; }).join("")}</optgroup>`).join("");
-  return `<label>Grade<select name="grade"><option value="">Raw (not graded)</option>${hit ? "" : `<option value="${esc(g)}" selected>${esc(shortGrade(g))}</option>`}${groups}</select></label>`;
+  const g = isGraded(x) ? x.grade : "";
+  return `<div class="gr-f"><span id="gr-l">Grade</span><input type="hidden" name="grade" value="${esc(g)}"><button type="button" class="gr-b" data-grpick="1" aria-haspopup="dialog" aria-labelledby="gr-l gr-v"><span id="gr-v">${esc(g ? grShow(g) : "Raw (not graded)")}</span></button></div>`;
 }
+function grPick(btn) {
+  const fm = btn.closest("form.pe"), out = fm.querySelector('[name="grade"]'), cur = grKey(out.value), ov = document.createElement("div"); ov.className = "ppm-ov"; let co = "";
+  const close = () => { removeEventListener("keydown", key); ov.remove(); if (btn.isConnected) btn.focus(); };
+  const key = (e) => { if (e.key === "Escape") close(); };
+  const set = (g) => { if (g !== cur) out.value = g; btn.querySelector("span").textContent = out.value ? grShow(out.value) : "Raw (not graded)"; close(); pfFormMkt(fm); };
+  const draw = () => {
+    ov.innerHTML = `<div class="ppm" role="dialog" aria-modal="true" aria-labelledby="gr-h"><div class="gr-h">${co ? `<button type="button" class="pill" data-grback="1">‹ Back</button>` : ""}<h3 id="gr-h">${co ? `${GR_NAMES[co]} grade` : "Grading company"}</h3><button type="button" class="pe-x gr-x" data-grx="1" aria-label="Close">✕</button></div>
+      ${co ? `<div class="gr-g">${GR_SCALES[co].map((v) => { const on = cur === co + " " + v; return `<button type="button" class="${/ /.test(v) ? "wide" : ""}" data-grset="${co} ${v}" aria-pressed="${on}">${grTop(v)}</button>`; }).join("")}</div>`
+        : `<div class="gr-c"><button type="button" data-grset="" aria-pressed="${!cur}">Raw (not graded)</button>${Object.keys(GR_SCALES).map((k) => `<button type="button" data-grco="${k}" aria-pressed="${cur.startsWith(k + " ")}"><span>${GR_NAMES[k]}</span><span aria-hidden="true">›</span></button>`).join("")}</div>`}</div>`;
+    (ov.querySelector('[aria-pressed="true"]') || ov.querySelector(".gr-g button, .gr-c button")).focus();
+  };
+  ov.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) { if (e.target === ov) close(); return; } const d = b.dataset;
+    if (d.grx) close(); else if (d.grback) { co = ""; draw(); } else if (d.grco) { co = d.grco; draw(); } else if (d.grset != null) set(d.grset); });
+  addEventListener("keydown", key); document.body.appendChild(ov); draw();
+}
+document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-grpick]"); if (b) grPick(b); });
 function form(x) {
   const f = (k, l, v, t = "text", extra = "") => `<label>${l}<input name="${k}" type="${t}" value="${esc(v ?? "")}" ${extra}></label>`;
   const pfs = [...new Set(P.items.map((y) => y.pf).filter(Boolean))];
@@ -2395,7 +2408,7 @@ const pfvHTML = () => `<div class="pfv" role="group" aria-label="Layout">${[["li
 // the 4-across grid's condition badge, short so the price fits beside it: NM, LP, NM−, PSA 10
 function condShort(x) {
   if (isSealed(x)) return "";
-  if (isGraded(x)) return `<span class="cg gr">${esc(shortGrade(x.grade))}</span>`;
+  if (isGraded(x)) return `<span class="cg gr">${esc(shortGrade(x.grade) + ({ black: " BL", pristine: " Pristine" }[gpTier(x)] || ""))}</span>`;
   const t = cfOn(x) ? cfName(x.cond, x.cp) : COND_CODE[x.cond] || x.cond || "NM", col = condColor(x.cond);
   return `<span class="cg${col ? " cc" : ""}"${col ? ` style="--cc:${col}"` : ""}>${esc(t)}</span>`;
 }
@@ -2538,7 +2551,7 @@ function condColor(cond) {
 }
 function condBadge(x) {
   if (isSealed(x)) return "";
-  if (isGraded(x)) return `<span class="cg gr">${esc(shortGrade(x.grade))}</span>`;
+  if (isGraded(x)) return `<span class="cg gr">${esc(shortGrade(x.grade) + ({ black: " BL", pristine: " Pristine" }[gpTier(x)] || ""))}</span>`;
   const one = (txt, cond) => { const col = condColor(cond); return `<span class="cg${col ? " cc" : ""}"${col ? ` style="--cc:${col}"` : ""}>${esc(txt)}</span>`; };
   if (!cfOn(x)) return one(x.cond || "", x.cond);
   const lo = x.cond, hi = cfHi(lo);
@@ -3007,22 +3020,23 @@ const gpNow = new Set(); let gpLine = Promise.resolve();
 const gpSrc = (x) => isGraded(x) && (x.mktSrc === "pi" || x.mktSrc === "psa"); // priced here, not by Collectr
 // a graded card still holding the raw price it had before its grade was added
 const gpStale = (x) => isGraded(x) && x.mktV === 2 && !x.mktSrc;
-// 10s that sell apart from the grade's ordinary 10
-const gpSpecial = (x) => /black\s*label/i.test(x.grade || "") || (/pristine|perfect/i.test(x.grade || "") && /^(CGC|TAG)/i.test(x.grade || ""));
+// the 10s that sell apart from an ordinary 10: a Beckett Black Label, and CGC's and TAG's Pristine 10 (a plain BGS 10
+// is already called Pristine)
+function gpTier(x) { const g = x.grade || ""; return /black\s*label/i.test(g) ? "black" : /pristine|perfect/i.test(g) && !/^(BGS|Beckett)/i.test(g) ? "pristine" : ""; }
+const PI_GRADERS = ["PSA", "BGS", "CGC", "TAG", "ACE", "SGC"]; // the companies PokeInvest prices
 async function gpFind(x) {
   const gi = selGrade(shortGrade(x.grade));
   if (!gi) return { why: "type the grader and number, like PSA 10" };
-  if (gpSpecial(x)) return { why: "no separate price for this 10" };
   if (langOf(x) === "other") return { why: "no graded prices for this language" };
-  const twin = P.items.find((y) => y !== x && y.mkt > 0 && isGraded(y) && !gpStale(y) && !gpSpecial(y) && shortGrade(y.grade) === shortGrade(x.grade) && mVar(y.var) === mVar(x.var) && mName(y.name) === mName(x.name) && mNum(y.num) === mNum(x.num) && mSetFit(x, y) > 0);
+  const twin = P.items.find((y) => y !== x && y.mkt > 0 && isGraded(y) && !gpStale(y) && gpTier(y) === gpTier(x) && shortGrade(y.grade) === shortGrade(x.grade) && mVar(y.var) === mVar(x.var) && mName(y.name) === mName(x.name) && mNum(y.num) === mNum(x.num) && mSetFit(x, y) > 0);
   if (twin) return { px: twin.mkt, src: twin.mktSrc, note: twin.mktNote, t: twin.pT };
   if (!x.tcgId) { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: x.name, set: x.set || "", num: x.num || "", cat: x.cat || "" })).catch(() => null);
     if (j && j.tcgId) { x.tcgId = j.tcgId; if (!x.img && j.img) { x.img = j.img; x.big = j.big; x.imgT = Date.now(); } } }
   const card = { tcg: x.tcgId || "", print: x.var || "", name: ebName(x.name), num: x.num || "", set: x.set || "" }, ask = async (u, q) => { try { const r = await fetch(u + new URLSearchParams(q)), j = await r.json(); return r.ok ? j : { fail: r.status !== 404 }; } catch { return { fail: true }; } };
   let fail = false;
-  if (x.tcgId && ["PSA", "BGS", "CGC", "TAG"].includes(gi.g)) { const j = await ask("/api/slab?", { ...card, grader: gi.g, grade: String(gi.n) }); if (j.px > 0) return { px: j.px, src: "pi", note: j.note }; fail = !!j.fail; }
+  if (x.tcgId && PI_GRADERS.includes(gi.g)) { const j = await ask("/api/slab?", { ...card, grader: gi.g, grade: String(gi.n), tier: gpTier(x) }); if (j.px > 0) return { px: j.px, src: "pi", note: j.note }; fail = !!j.fail; }
   if (gi.g === "PSA") { const j = await ask("/api/psaprice?", { ...card, grade: String(gi.n), jp: isJp(x) ? "1" : "" }); if (j.px > 0 && (j.sure || j.saved)) return { px: j.px, src: "psa", note: j.note }; }
-  return { why: fail ? "graded prices didn't answer, trying again tomorrow" : `no ${shortGrade(x.grade)} sales found`, fail };
+  return { why: fail ? "graded prices didn't answer, trying again tomorrow" : `no ${grShow(x.grade)} sales found`, fail };
 }
 // opt.fresh: the grade just changed, so the raw price and (if you didn't retype it) your own raw price go;
 // opt.say: tell you how it went
@@ -3034,7 +3048,7 @@ function gpLook(x, opt = {}) {
   return (gpLine = gpLine.then(async () => {
     if (!same()) return;
     const f = await gpFind(x).catch(() => ({ why: "graded prices didn't answer, trying again tomorrow" })); if (!same()) return;
-    x.pTry = Date.now(); const g = shortGrade(x.grade);
+    x.pTry = Date.now(); const g = grShow(x.grade);
     if (f.px > 0) {
       const own = opt.dropOwn && x.ovr > 0 ? x.ovr : 0; if (own) x.ovr = 0;
       x.mkt = f.px; delete x.mktV; delete x.mktEst; delete x.pWhy; delete x.gWant; x.pT = f.t || Date.now();
@@ -4039,7 +4053,7 @@ function saveForm(fm) {
   if (!x.cp) delete x.cp;
   const unpriced = old && old.ovr > 0 && !(x.ovr > 0); if (unpriced) x.pTry = 0;
   // a grade added or changed: the card moves to its graded price
-  const regraded = isGraded(x) && (!old || !isGraded(old) || shortGrade(old.grade) !== shortGrade(x.grade) || gpSpecial(old) !== gpSpecial(x) || gpStale(old) || (gpSrc(old) && old.var !== x.var));
+  const regraded = isGraded(x) && (!old || !isGraded(old) || shortGrade(old.grade) !== shortGrade(x.grade) || gpTier(old) !== gpTier(x) || gpStale(old) || old.mkt == null || (gpSrc(old) && old.var !== x.var));
   const dropOwn = regraded && old && old.ovr > 0 && old.ovr === x.ovr;
   if (old && isGraded(old) && !isGraded(x)) { x.mkt = null; delete old.mktSrc; delete x.mktSrc; delete old.mktNote; delete x.mktNote; delete old.gWant; delete x.gWant; }
   if (old) Object.assign(old, x); else P.items.push(x);
