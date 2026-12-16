@@ -2190,29 +2190,58 @@ function glSquares(list, x, y, w, h) {
   return out;
 }
 // Every card that's up or down, its tile's area exactly in proportion to the dollars it has changed (green up, red down,
-// biggest first). Words are sized to their tile; − and + zoom in on the small ones, and the zoomed map scrolls.
-const GL_TH = 520, GL_ZM = [1, 2, 4, 8];
+// biggest first). Every tile holds its name and amount, sized to fit it. Pinch to zoom: everything scales together, like
+// a photo, so the smallest tiles' words become readable. The zoomed map scrolls.
+const GL_TH = 580;
+const glPen = document.createElement("canvas").getContext("2d"), glWd = new Map();
+const glEm = (t, b) => { const k = (b ? "b" : "n") + t; let v = glWd.get(k); if (v == null) { glPen.font = `${b ? "bold " : ""}100px "Helvetica Neue",Helvetica,Arial,sans-serif`; v = (glPen.measureText(t).width / 100) * 1.06; if (glWd.size > 8000) glWd.clear(); glWd.set(k, v); } return v; }; // a text's width, in ems
+// how many lines a name takes at font size f in a box w wide; 0 when its longest word doesn't fit
+function glLines(words, w, f) { let n = 1, x = 0; const sp = 0.28; for (const t of words) { const l = glEm(t, true); if (l * f > w) return 0; if (x && (x + sp + l) * f > w) { n++; x = l; } else x += (x ? sp : 0) + l; } return n; }
+// the largest size that shows the whole name and the amount; in a small tile with a long name, a readable size cut short
+function glType(name, amt, w, h) {
+  const words = name.split(/\s+/).filter(Boolean), aw = glEm(amt), LH = 1.2; let lo = 0, hi = Math.min(20, w / aw, h / (LH * 2)), top = hi, n = 1;
+  const ok = (f) => { const k = glLines(words, w, f); return k && (k + 1) * LH * f <= h ? k : 0; };
+  for (let i = 0; i < 12; i++) { const f = i ? (lo + hi) / 2 : hi, k = ok(f); if (k) { lo = f; n = k; if (!i) break; } else hi = f; }
+  const cut = Math.min(8, top, w / 4.6); if (cut > lo) return { f: cut, n: Math.max(1, Math.floor(h / (LH * cut) + 0.01) - 1) };
+  return { f: lo, n };
+}
 function glTiles(cards, picked) {
-  const on = new Set((picked || []).map((x) => x.id)), Z = GL.z || 1, W = 360, H = GL_TH, a = cards.map((x) => ({ x, g: glOf(x), v: Math.abs(glOf(x)) })).filter((z) => z.v >= 0.005).sort((p, q) => q.v - p.v);
+  const on = new Set((picked || []).map((x) => x.id)), W = 360, H = GL_TH, a = cards.map((x) => ({ x, g: glOf(x), v: Math.abs(glOf(x)) })).filter((z) => z.v >= 0.005).sort((p, q) => q.v - p.v);
   if (!a.length) return `<div class="sm">No card has gained or lost anything yet.</div>`;
+  let least = 20;
   const tile = (z) => {
-    const w = z.w * Z - 1, h = z.h * Z - 1, amt = (z.g > 0 ? "+" : "−") + "$" + (z.v < 10 ? z.v.toFixed(2) : Math.round(z.v).toLocaleString());
-    const pad = Math.min(6, w * 0.06, h * 0.08), f = Math.min(20, (w - pad * 2) / 5.2, (h - pad * 2) / 2.5), lines = Math.max(1, Math.floor((h - pad * 2) / (f * 1.2)) - 1);
-    return `<button type="button" class="gl-t ${z.g > 0 ? "gu" : "gd"}${on.size ? (on.has(z.x.id) ? " sel" : " dim") : GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(3)}%;top:${((z.y / H) * 100).toFixed(3)}%;width:${((z.w / W) * 100).toFixed(3)}%;height:${((z.h / H) * 100).toFixed(3)}%;padding:${pad.toFixed(1)}px;font-size:${Math.max(1, f).toFixed(1)}px" data-gl="sel:${z.x.id}" aria-label="${esc(z.x.name)} ${amt}">${f >= 5.8 ? `<b style="-webkit-line-clamp:${lines}">${esc(z.x.name)}</b><span>${amt}</span>` : ""}</button>`; };
-  const i = GL_ZM.indexOf(Z);
+    const amt = (z.g > 0 ? "+" : "−") + "$" + (z.v < 10 ? z.v.toFixed(2) : Math.round(z.v).toLocaleString()), pad = Math.min(6, z.w * 0.06, z.h * 0.06), t = glType(z.x.name, amt, z.w - pad * 2, z.h - pad * 2); least = Math.min(least, t.f);
+    return `<button type="button" class="gl-t ${z.g > 0 ? "gu" : "gd"}${on.size ? (on.has(z.x.id) ? " sel" : " dim") : GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(4)}%;top:${((z.y / H) * 100).toFixed(4)}%;width:${((z.w / W) * 100).toFixed(4)}%;height:${((z.h / H) * 100).toFixed(4)}%;--p:${pad.toFixed(3)}px;--f:${t.f.toFixed(3)}px" data-gl="sel:${z.x.id}" aria-label="${esc(z.x.name)} ${amt}"><b style="-webkit-line-clamp:${t.n}">${esc(z.x.name)}</b><span>${amt}</span></button>`; };
+  const body = glSquares(a, 0, 0, W, H).map(tile).join("");
+  GL.zm = Math.max(6, Math.min(30, 11 / least)); GL.z = Math.min(GL.z || 1, GL.zm); // far enough in to read the smallest tile
   return `<div class="gl-th"><div class="pc-lg"><span><i style="background:#1a7f37;height:10px;width:10px"></i>Up</span><span><i style="background:#c9281d;height:10px;width:10px"></i>Down</span></div>
-      <div class="gl-zm" role="group" aria-label="Zoom"><button type="button" data-gl="zoom:-1" aria-label="Zoom out" ${i ? "" : "disabled"}>−</button><span>${Z}×</span><button type="button" data-gl="zoom:1" aria-label="Zoom in" ${i < GL_ZM.length - 1 ? "" : "disabled"}>+</button></div></div>
-    <div class="gl-tv" style="height:${H}px"><div class="gl-tl" style="width:${Z * 100}%;height:${H * Z}px">${glSquares(a, 0, 0, W, H).map(tile).join("")}</div></div>${on.size ? "" : glPick(cards, "Tile size is the dollar change. Zoom in to read the small ones.")}`;
+      <button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.z > 1.01 ? "" : " hidden"}>Reset zoom</button></div>
+    <div class="gl-tv" style="height:${H}px"><div class="gl-tl" style="width:${GL.z * 100}%;height:${H * GL.z}px;--z:${GL.z}">${body}</div></div>${on.size ? "" : glPick(cards, "Tile size is the dollar change. Pinch to zoom in on the small ones.")}`;
 }
 // the zoomed map stays where you scrolled it when the page redraws
-document.addEventListener("scroll", (e) => { const t = e.target; if (t.classList && t.classList.contains("gl-tv") && t.isConnected) { GL.sx = t.scrollLeft; GL.sy = t.scrollTop; } }, true);
-function glTileAt() { const t = document.querySelector(".gl-tv"); if (t) { t.scrollLeft = GL.sx || 0; t.scrollTop = GL.sy || 0; } }
-function glZoom(d) {
-  const t = document.querySelector(".gl-tv"), z = GL.z || 1, n = GL_ZM[GL_ZM.indexOf(z) + d]; if (!n || !t) return;
-  // around the picked card if it's in view, otherwise the middle
-  const k = n / z, b = t.querySelector(".gl-t.sel"), vw = t.clientWidth, vh = t.clientHeight; let cx = t.scrollLeft + vw / 2, cy = t.scrollTop + vh / 2;
-  if (b && !selMode && d > 0) { cx = b.offsetLeft + b.offsetWidth / 2; cy = b.offsetTop + b.offsetHeight / 2; }
-  const lim = (v, m) => Math.max(0, Math.min(m, v)); GL.z = n; GL.sx = lim(cx * k - vw / 2, vw * (n - 1)); GL.sy = lim(cy * k - vh / 2, vh * (n - 1));
+document.addEventListener("scroll", (e) => { const t = e.target; if (t.classList && t.classList.contains("gl-tv") && t.isConnected && !t.pinch) { GL.sx = t.scrollLeft; GL.sy = t.scrollTop; } }, true);
+function glTileAt() { const t = document.querySelector(".gl-tv"); if (!t) return; t.scrollLeft = GL.sx || 0; t.scrollTop = GL.sy || 0; if (!t.ready) { t.ready = true; glPinch(t); } }
+// set the zoom for good: sizes and words are laid out again, so they're sharp
+function glZoomTo(t, z, sx, sy) {
+  const m = t.firstElementChild, lim = (v, n) => Math.max(0, Math.min(n, v)); z = lim(z, GL.zm); if (z < 1.02) z = 1;
+  m.style.transform = ""; m.style.willChange = ""; m.style.width = z * 100 + "%"; m.style.height = GL_TH * z + "px"; m.style.setProperty("--z", z);
+  GL.z = z; t.scrollLeft = GL.sx = lim(sx, t.clientWidth * (z - 1)); t.scrollTop = GL.sy = lim(sy, t.clientHeight * (z - 1));
+  const b = t.parentNode.querySelector(".gl-rz"); if (b) b.hidden = z <= 1.01;
+}
+function glPinch(t) {
+  const m = t.firstElementChild; let p = null, raf = 0;
+  const two = (e) => { const r = t.getBoundingClientRect(), [a, b] = e.touches; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }; };
+  // while the fingers move, the map is only stretched (smooth); it's laid out again when they lift
+  const draw = () => { raf = 0; if (!p) return; const lim = (v, n) => Math.max(0, Math.min(n, v)), k = p.z / p.z0;
+    p.sx = lim(p.u * p.z - p.x, t.clientWidth * (p.z - 1)); p.sy = lim(p.v * p.z - p.y, t.clientHeight * (p.z - 1)); m.style.transform = `translate(${p.l0 - p.sx}px,${p.t0 - p.sy}px) scale(${k})`; };
+  const end = () => { if (!p) return; cancelAnimationFrame(raf); raf = 0; draw(); const q = p; p = null; glZoomTo(t, q.z, q.sx, q.sy); t.pinch = false; };
+  t.addEventListener("touchstart", (e) => { if (e.touches.length !== 2) return end(); e.preventDefault(); const q = two(e), z0 = GL.z || 1; t.pinch = true; m.style.transformOrigin = "0 0"; m.style.willChange = "transform";
+    p = { d0: q.d, z0, z: z0, x: q.x, y: q.y, l0: t.scrollLeft, t0: t.scrollTop, u: (t.scrollLeft + q.x) / z0, v: (t.scrollTop + q.y) / z0, sx: t.scrollLeft, sy: t.scrollTop }; }, { passive: false });
+  t.addEventListener("touchmove", (e) => { if (!p || e.touches.length < 2) return; e.preventDefault(); const q = two(e); p.z = Math.max(1, Math.min(GL.zm, p.z0 * (q.d / p.d0))); p.x = q.x; p.y = q.y; if (!raf) raf = requestAnimationFrame(draw); }, { passive: false });
+  t.addEventListener("touchend", end); t.addEventListener("touchcancel", end);
+  for (const k of ["gesturestart", "gesturechange"]) t.addEventListener(k, (e) => e.preventDefault()); // Safari's own page zoom
+  // a trackpad pinch on a computer (or Ctrl and the wheel)
+  t.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); const r = t.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, z0 = GL.z || 1, z = Math.max(1, Math.min(GL.zm, z0 * Math.exp(-e.deltaY * 0.01))); glZoomTo(t, z, ((t.scrollLeft + x) / z0) * z - x, ((t.scrollTop + y) / z0) * z - y); }, { passive: false });
 }
 function glDots(cards, picked) {
   const on = new Set((picked || []).map((x) => x.id));
@@ -2282,7 +2311,8 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest(".gl [data-gl]");
   if (b) { const [k, v] = b.dataset.gl.split(/:(.*)/);
     if (k === "back") return glClose(); if (k === "open") return openDetail(v);
-    if (k === "zoom") glZoom(+v); else if (k === "mode") { GL.mode = v; GL.sel = null; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
+    if (k === "zoom") { const t = document.querySelector(".gl-tv"); if (t) glZoomTo(t, 1, 0, 0); return; }
+    if (k === "mode") { GL.mode = v; GL.sel = null; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else GL[k] = v;
     const y = scrollY; render(); scrollTo(0, y); return; }
