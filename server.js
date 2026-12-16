@@ -1002,6 +1002,56 @@ const takePrint = (q) => {
   else if (f.holo) prints = ["holofoil", "1st edition holofoil", "unlimited holofoil"];
   return { q, prints };
 };
+// Half-typed searches with more than one word ("azum neo", "chariz base", "azumarill gene"). TCGplayer's search finishes
+// a half-typed word only when it's the whole search; next to another word it finds nothing, or unrelated cards. So each
+// word is searched alone, the names and sets that come back show what it could be the start of (azum → Azumarill), and
+// the search is run again with the finished words. Only cards where every typed word starts a word of the card are kept.
+const sugWords = (t) => norm(t).split(/[^a-z0-9]+/).filter(Boolean);
+const sugHay = (c) => sugWords([c.name, c.set, c.rarity].join(" "));
+const sugNum = (v) => String(v || "").toLowerCase().replace(/^([a-z]*)0+(?=\d)/, "$1");
+// does every typed word start a word of the card's name, set or rarity? A typed number can be the card's number instead.
+function sugMatches(c, toks) {
+  const hay = sugHay(c), n = sugNum(c.number), raw = String(c.raw || "").split("/").map(sugNum).join("/");
+  return toks.every((t) => hay.some((h) => h.startsWith(t)) || (/\d/.test(t) && (t.includes("/") ? raw.startsWith(t) : !!n && n.startsWith(sugNum(t)))));
+}
+// the words typed, with "#085" and "85/202" kept as card numbers
+const sugToks = (q) => q.split(/\s+/).flatMap((w) => { const m = /^#?([a-z]{0,4}\d{1,4}[a-z]?)(?:\/([a-z]{0,4}\d{1,4}))?$/i.exec(w); return m ? [m[2] ? sugNum(m[1]) + "/" + sugNum(m[2]) : m[1].toLowerCase()] : sugWords(w); });
+const partWordCache = new Map(), partCache = new Map();
+async function sugPartial(q, { key, lines, sealed, setName, fits }) {
+  const hit = partCache.get(key); if (hit && hit.exp > Date.now()) return hit.list;
+  const toks = sugToks(q), words = [...new Set(toks.filter((t) => t.length > 2 && !/\d/.test(t)))].sort((a, b) => b.length - a.length).slice(0, 3);
+  if (!words.length || toks.length < 2) return [];
+  let failed = false;
+  const scan = (text, from = 0) => tcgScan(text, { from, size: 50, lines, sealed }).catch(() => tcgScan(text, { from, size: 24, lines, sealed })).catch(() => { failed = true; return []; });
+  const scanWord = async (w, from = 0) => {
+    const k = [w, from, (lines || []).join(), sealed].join("|"), h = partWordCache.get(k);
+    if (h && h.exp > Date.now()) return h.list;
+    const list = await scan(w, from);
+    if (list.length) { partWordCache.set(k, { exp: Date.now() + 6 * 3600e3, list }); if (partWordCache.size > 500) partWordCache.delete(partWordCache.keys().next().value); }
+    return list;
+  };
+  const alone = await Promise.all(words.map((w) => scanWord(w))), pool = alone.flat();
+  // what each word could be the start of, the most common first; a word that's already whole stays as typed
+  const ends = new Map(words.map((w) => {
+    const n = new Map(); let whole = false;
+    for (const c of pool) for (const h of new Set(sugHay(c))) if (h === w) whole = true; else if (h.startsWith(w)) n.set(h, (n.get(h) || 0) + 1);
+    return [w, whole || !n.size ? [w] : [...n].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([h]) => h)];
+  }));
+  let combos = [[]];
+  for (const t of toks) combos = combos.flatMap((c) => (ends.get(t) || [t]).map((e) => [...c, e]));
+  const full = combos.map((c) => c.filter((t) => !/^[a-z]{0,4}\d+[a-z]?(\/\w+)?$/.test(t)).join(" ")).filter((t) => t && t !== toks.join(" "));
+  const again = await Promise.all([...new Set(full)].slice(0, 6).map((t) => scan(setName && !t.includes(setName) ? `${t} ${setName}` : t)));
+  const pick = (cards) => { const seen = new Set(); return cards.filter((c) => !seen.has(c.tcgId) && seen.add(c.tcgId) && fits(c) && sugMatches(c, toks)); };
+  let list = pick([...again.flat(), ...pool]);
+  // still nothing: look deeper through the cards of the longest word
+  if (!list.length) list = pick((await Promise.all([50, 100, 150].map((from) => scanWord(words[0], from)))).flat());
+  // cards before sealed products (unless a sealed product was typed), then cards whose name has more of the typed words
+  const wantSealed = SEALED_RE.test(q), inName = (c) => { const nw = sugWords(c.name); return toks.filter((t) => nw.some((h) => h.startsWith(t))).length; };
+  list = list.map((c, i) => [c, i, c.sealed && !wantSealed ? 1 : 0, inName(c)]).sort((a, b) => a[2] - b[2] || b[3] - a[3] || a[1] - b[1]).map(([c]) => c).slice(0, 120);
+  if (failed && !list.length) throw new Error("TCGplayer didn't answer");
+  if (!failed) { partCache.set(key, { exp: Date.now() + 6 * 3600e3, list }); if (partCache.size > 1000) partCache.delete(partCache.keys().next().value); }
+  return list;
+}
 app.get("/api/suggest", async (req, res) => {
   const rawQ = String(req.query.q || "").replace(/\s+/g, " ").trim().slice(0, 80);
   // Chinese cards (the Refine language, a Chinese name, or "chinese"/"(CN)" in the search) come from TCGdex instead
@@ -1031,7 +1081,7 @@ app.get("/api/suggest", async (req, res) => {
   const run = async (p0) => {
   const key = [q.toLowerCase(), R.type, R.lang, R.set, R.rarity, R.print, R.stype, DX ? "dx" : "", p0].join("|"), hit = sugCache.get(key);
   if (hit && hit.exp > Date.now()) return hit.data;
-  let page = p0 - 1, items = [], more = false;
+  let page = p0 - 1, items = [], more = false, unsure = false; // unsure: the half-typed lookup didn't finish, so don't remember this answer
   for (let tries = 0; tries < (wantP ? 4 : 1); tries++) {
   page++;
   let prods; const raw = {};
@@ -1052,6 +1102,15 @@ app.get("/api/suggest", async (req, res) => {
   { const byNum = (await numJob).filter(fits); if (byNum.length) { const ids = new Set(byNum.map((c) => c.tcgId)); prods = [...byNum, ...prods.filter((c) => !ids.has(c.tcgId))]; } }
   { const dx = await dxJob; if (dx.length) { const ids = new Set(prods.map((c) => c.tcgId)); const add = dx.filter((c) => !ids.has(c.tcgId)); prods = [...prods.slice(0, PER), ...add, ...prods.slice(PER)]; } }
   more = raw.n >= PER;
+  // none of these cards has every word typed: one of the words is probably only half typed
+  if (!DX) {
+    const pk = [q.toLowerCase(), R.type, R.lang, R.set, R.rarity, R.stype].join("|"), toks = sugToks(q), wantSealed = R.type === "sealed" || SEALED_RE.test(q);
+    const known = page > 0 ? partCache.get(pk)?.list : null;
+    if (known?.length || (page === 0 && toks.length > 1 && !prods.some((c) => (!c.sealed || wantSealed) && sugMatches(c, toks)))) {
+      const found = known || await Promise.race([sugPartial(q, { key: pk, lines, sealed: R.type !== "cards", setName: R.set, fits }).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), 8000))]) || (unsure = true, []);
+      if (found.length) { prods = found.slice(page * PER, (page + 1) * PER); more = found.length > (page + 1) * PER; }
+    }
+  }
   const ORDER = ["normal", "holofoil", "reverse holofoil", "1st edition", "1st edition holofoil", "unlimited", "unlimited holofoil"];
   const rank = (p) => { const i = ORDER.indexOf(p.toLowerCase()); return i < 0 ? 99 : i; };
   // price histories for the first 6 cards, together, giving up after 6 seconds (the card's overall price is used instead)
@@ -1070,7 +1129,7 @@ app.get("/api/suggest", async (req, res) => {
   if (items.length || !more) break;
   }
   const data = { items, more, page };
-  if (items.length || more) { sugCache.set(key, { exp: Date.now() + 6 * 3600e3, data }); if (sugCache.size > 3000) sugCache.delete(sugCache.keys().next().value); }
+  if ((items.length || more) && !unsure) { sugCache.set(key, { exp: Date.now() + 6 * 3600e3, data }); if (sugCache.size > 3000) sugCache.delete(sugCache.keys().next().value); }
   return data;
   };
   let data; try { data = await run(page0); } catch (e) { return res.status(502).json({ error: e.message }); }
