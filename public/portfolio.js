@@ -2189,24 +2189,30 @@ function glSquares(list, x, y, w, h) {
   }
   return out;
 }
+// Every card that's up or down, its tile's area exactly in proportion to the dollars it has changed (green up, red down,
+// biggest first). Words are sized to their tile; − and + zoom in on the small ones, and the zoomed map scrolls.
+const GL_TH = 520, GL_ZM = [1, 2, 4, 8];
 function glTiles(cards, picked) {
-  // selected cards always get a tile (as many as fit), taking the place of the smallest others
-  const on = new Set((picked || []).map((x) => x.id));
-  const W = 360, side = (a, max) => { a = a.map((x) => ({ x, v: Math.abs(glOf(x)), on: on.has(x.id) })).sort((p, q) => q.on - p.on || q.v - p.v); return Object.assign(a.slice(0, max), { all: a.length, sum: a.reduce((s, z) => s + z.v, 0) }); };
-  const U = side(cards.filter((x) => glOf(x) >= 0.005), 12), D = side(cards.filter((x) => glOf(x) <= -0.005), 8), u = U.sum, d = D.sum, H = 390;
-  if (!(u + d)) return `<div class="sm">No card has gained or lost anything yet.</div>`;
-  // the smaller side keeps enough height for its tiles' names: one row of up to 4, two rows for more
-  const need = (n) => (n > 4 ? 104 : 52), hu = !d ? H : !u ? 0 : Math.round(Math.min(H - 4 - need(D.length), Math.max(need(U.length), ((H - 4) * u) / (u + d))));
-  // every tile gets its name and amount. Where small changes would make slivers, sizes are evened out a little, then
-  // fewer cards are shown (down to 8 a side), and only then evened out more. Bigger changes always get bigger tiles.
-  const fit = (a, y, h) => { if (!a.length) return []; let t = []; const lo = Math.min(8, a.length);
-    const go = (n, es) => es.some((e) => { t = glSquares(a.slice(0, n).sort((p, q) => q.v - p.v).map((z) => ({ ...z, amt: z.v, v: Math.pow(z.v, e) })), 0, y, W, h); return t.every((z) => z.w >= 72 && z.h >= 44); });
-    for (let n = a.length; n >= lo; n--) if (go(n, [1, 0.85, 0.7, 0.6])) return t;
-    go(lo, [0.5, 0.4, 0.3, 0.2, 0.1, 0]); return t; };
-  const TU = fit(U, 0, hu), TD = fit(D, u ? hu + 4 : 0, u ? H - hu - 4 : H);
-  const tile = (z, c) => { const nm = z.x.name, amt = (c === "gu" ? "+" : "−") + "$" + Math.round(z.amt).toLocaleString(), big = z.w * z.h > 14000 && z.w >= 100;
-    return `<button type="button" class="gl-t ${c}${big ? " gl-big" : z.w < 84 ? " gl-sm" : ""}${on.size ? (z.on ? " sel" : " dim") : GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(2)}%;top:${z.y.toFixed(1)}px;width:calc(${((z.w / W) * 100).toFixed(2)}% - 2px);height:${(z.h - 2).toFixed(1)}px" data-gl="sel:${z.x.id}" aria-label="${esc(nm)} ${amt}"><b style="-webkit-line-clamp:${Math.max(1, Math.min(4, Math.floor((z.h - 2 - 10) / (big ? 18.75 : 15)) - 1))}">${esc(nm)}</b><span>${amt}</span></button>`; };
-  return `<div class="gl-tl" style="height:${H}px">${TU.map((z) => tile(z, "gu")).join("")}${TD.map((z) => tile(z, "gd")).join("")}</div>${on.size ? (() => { const n = [...TU, ...TD].filter((z) => z.on).length; return n < on.size ? `<p class="pc-n mu">Showing ${n} of your ${on.size} selected cards: the biggest changes that fit.</p>` : ""; })() : glPick(cards, `${U.all > TU.length || D.all > TD.length ? `Your ${[TU.length && `${TU.length} biggest gain${TU.length > 1 ? "s" : ""}`, TD.length && `${TD.length} biggest loss${TD.length > 1 ? "es" : ""}`].filter(Boolean).join(" and ")}. ` : ""}Bigger tile, bigger change. Tap one to see the card.`)}`;
+  const on = new Set((picked || []).map((x) => x.id)), Z = GL.z || 1, W = 360, H = GL_TH, a = cards.map((x) => ({ x, g: glOf(x), v: Math.abs(glOf(x)) })).filter((z) => z.v >= 0.005).sort((p, q) => q.v - p.v);
+  if (!a.length) return `<div class="sm">No card has gained or lost anything yet.</div>`;
+  const tile = (z) => {
+    const w = z.w * Z - 1, h = z.h * Z - 1, amt = (z.g > 0 ? "+" : "−") + "$" + (z.v < 10 ? z.v.toFixed(2) : Math.round(z.v).toLocaleString());
+    const pad = Math.min(6, w * 0.06, h * 0.08), f = Math.min(20, (w - pad * 2) / 5.2, (h - pad * 2) / 2.5), lines = Math.max(1, Math.floor((h - pad * 2) / (f * 1.2)) - 1);
+    return `<button type="button" class="gl-t ${z.g > 0 ? "gu" : "gd"}${on.size ? (on.has(z.x.id) ? " sel" : " dim") : GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(3)}%;top:${((z.y / H) * 100).toFixed(3)}%;width:${((z.w / W) * 100).toFixed(3)}%;height:${((z.h / H) * 100).toFixed(3)}%;padding:${pad.toFixed(1)}px;font-size:${Math.max(1, f).toFixed(1)}px" data-gl="sel:${z.x.id}" aria-label="${esc(z.x.name)} ${amt}">${f >= 5.8 ? `<b style="-webkit-line-clamp:${lines}">${esc(z.x.name)}</b><span>${amt}</span>` : ""}</button>`; };
+  const i = GL_ZM.indexOf(Z);
+  return `<div class="gl-th"><div class="pc-lg"><span><i style="background:#1a7f37;height:10px;width:10px"></i>Up</span><span><i style="background:#c9281d;height:10px;width:10px"></i>Down</span></div>
+      <div class="gl-zm" role="group" aria-label="Zoom"><button type="button" data-gl="zoom:-1" aria-label="Zoom out" ${i ? "" : "disabled"}>−</button><span>${Z}×</span><button type="button" data-gl="zoom:1" aria-label="Zoom in" ${i < GL_ZM.length - 1 ? "" : "disabled"}>+</button></div></div>
+    <div class="gl-tv" style="height:${H}px"><div class="gl-tl" style="width:${Z * 100}%;height:${H * Z}px">${glSquares(a, 0, 0, W, H).map(tile).join("")}</div></div>${on.size ? "" : glPick(cards, "Tile size is the dollar change. Zoom in to read the small ones.")}`;
+}
+// the zoomed map stays where you scrolled it when the page redraws
+document.addEventListener("scroll", (e) => { const t = e.target; if (t.classList && t.classList.contains("gl-tv") && t.isConnected) { GL.sx = t.scrollLeft; GL.sy = t.scrollTop; } }, true);
+function glTileAt() { const t = document.querySelector(".gl-tv"); if (t) { t.scrollLeft = GL.sx || 0; t.scrollTop = GL.sy || 0; } }
+function glZoom(d) {
+  const t = document.querySelector(".gl-tv"), z = GL.z || 1, n = GL_ZM[GL_ZM.indexOf(z) + d]; if (!n || !t) return;
+  // around the picked card if it's in view, otherwise the middle
+  const k = n / z, b = t.querySelector(".gl-t.sel"), vw = t.clientWidth, vh = t.clientHeight; let cx = t.scrollLeft + vw / 2, cy = t.scrollTop + vh / 2;
+  if (b && !selMode && d > 0) { cx = b.offsetLeft + b.offsetWidth / 2; cy = b.offsetTop + b.offsetHeight / 2; }
+  const lim = (v, m) => Math.max(0, Math.min(m, v)); GL.z = n; GL.sx = lim(cx * k - vw / 2, vw * (n - 1)); GL.sy = lim(cy * k - vh / 2, vh * (n - 1));
 }
 function glDots(cards, picked) {
   const on = new Set((picked || []).map((x) => x.id));
@@ -2267,16 +2273,16 @@ function renderGL(box) {
     ${rows.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
     ${list.length > rows.length ? `<button class="pill" type="button" data-gl="more:1" style="margin-top:10px">Show ${Math.min(50, list.length - rows.length)} more</button>` : ""}
     <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}</div>`;
-  fetchImgs(rows); return true;
+  glTileAt(); fetchImgs(rows); return true;
 }
-function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
+function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
 function glClose(viaHistory) { if (!GL.open) return; GL.open = false; editing = null; selMode = false; selIds.clear(); render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
 addEventListener("popstate", () => { const s = history.state; if (GL.open && !(s && (s.ppg || s.ppd))) glClose(true); });
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest(".gl [data-gl]");
   if (b) { const [k, v] = b.dataset.gl.split(/:(.*)/);
     if (k === "back") return glClose(); if (k === "open") return openDetail(v);
-    if (k === "mode") { GL.mode = v; GL.sel = null; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
+    if (k === "zoom") glZoom(+v); else if (k === "mode") { GL.mode = v; GL.sel = null; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else GL[k] = v;
     const y = scrollY; render(); scrollTo(0, y); return; }
@@ -4131,7 +4137,7 @@ function selBarHTML() {
 function selSync() {
   document.querySelectorAll("#pf .pr[data-id]").forEach((r) => { const on = selIds.has(r.dataset.id); r.classList.toggle("sel", selMode && on); const k = r.querySelector(".pr-ck"); if (k) k.setAttribute("aria-checked", String(on)); });
   const b = $("pfsel"); if (b) b.innerHTML = selBarHTML();
-  if (GL.open) { const c = document.querySelector("#pf .gl-ch"); if (c) { const h = c.offsetHeight, y = c.getBoundingClientRect().bottom < 0; c.innerHTML = glGraph(); if (y) scrollBy(0, c.offsetHeight - h); } } // the list stays put if the graph above it changes height
+  if (GL.open) { const c = document.querySelector("#pf .gl-ch"); if (c) { const h = c.offsetHeight, y = c.getBoundingClientRect().bottom < 0; c.innerHTML = glGraph(); glTileAt(); if (y) scrollBy(0, c.offsetHeight - h); } } // the list stays put if the graph above it changes height
 }
 // redraw the portfolio while keeping a card at the same spot on screen (the one under your finger), so the page doesn't jump
 function pfZoom(id) { const x = P.items.find((y) => y.id === id); if (x) ppZoom([x.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_in_1000x1000.jpg` : "", x.big, x.img], x.name); }
