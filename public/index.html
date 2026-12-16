@@ -350,7 +350,7 @@ label.pill{display:inline-block}
 .sv-c{cursor:default;gap:10px}.sv-c.sv-cur{border-color:var(--blue)}.sv-open{display:flex;flex-direction:column;gap:12px;width:100%;text-align:left;font:inherit;color:var(--fg);background:none;border:0;padding:0;cursor:pointer}
 .sv-b{display:flex!important;gap:6px;justify-content:flex-end;border-top:1px solid var(--line);padding-top:10px}.sv-b .pill{margin:0}
 .sv-in{display:block;width:100%;box-sizing:border-box;font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin:10px 0 4px}
-.th-lk{font:inherit;font-size:12.5px;color:var(--link);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+.th-lk{font:inherit;font-size:12.5px;color:var(--link);background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}.th-from{position:relative}.th-from::after{content:"";position:absolute;inset:-10px -12px}
 /* trade summary: one compact page to screenshot */
 /* block (not flex) so the whole card scrolls into view: in a flex overlay iPhone Safari drops the bottom padding and cuts the end off */
 .ts-ov{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--soft);padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(40px + env(safe-area-inset-bottom,0px))}
@@ -1573,6 +1573,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=202"></script>
+<script src="/portfolio.js?v=203"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>

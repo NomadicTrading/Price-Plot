@@ -1362,6 +1362,33 @@ function thRevert(rec) {
     if (x) x.qty += c.took; else if (c.snap) P.items.push({ ...c.snap, qty: c.took }); }
   return miss;
 }
+// the trade a portfolio card came in on. A re-import can give the card a new id, so it's then matched by what it is,
+// but only when that points to a single trade.
+function thFor(x) {
+  const r = TH.find((t) => t.st !== "rev" && (t.get || []).some((c) => c.newId === x.id)); if (r) return r;
+  const same = (c) => (c.tcgId && x.tcgId ? String(c.tcgId) === String(x.tcgId) : mName(c.name) === mName(x.name) && mNum(c.num) === mNum(x.num)) && trGraded(c) === isGraded(x);
+  const a = TH.filter((t) => t.st === "done" && (t.get || []).some(same)); if (a.length < 2) return a[0] || null;
+  const d = a.filter((t) => t.get.some((c) => same(c) && c.item && c.item.added === x.added)); return d.length === 1 ? d[0] : null;
+}
+// a card's note; in "From a trade", the word "trade" opens that trade (plain text if it's no longer in your history)
+function noteHTML(x) {
+  const m = !selMode && /\bfrom a (trade)\b/i.exec(x.notes), t = m && thFor(x); if (!t) return esc(x.notes);
+  const i = m.index + m[0].length - m[1].length;
+  return `${esc(x.notes.slice(0, i))}<button type="button" class="th-lk th-from" data-thfrom="${t.id}" aria-label="Open the trade ${esc(x.name)} came in on">${esc(m[1])}</button>${esc(x.notes.slice(i + m[1].length))}`;
+}
+// a trade opened from a portfolio card: ‹ Portfolio (or the phone's back) returns to the same spot in the list
+let trFrom = null;
+function thOpenFrom(id) {
+  if (!TH.some((r) => r.id === id)) return;
+  trFrom = { y: scrollY, v: trView }; tradeOpen = true; trView = "hist"; trDet = id; editing = null;
+  try { history.pushState({ ppt: id }, ""); } catch {} render(); scrollTo(0, 0);
+}
+function thCloseFrom(viaHistory) {
+  if (!trFrom) return; const f = trFrom; trFrom = null; tradeOpen = false; trView = f.v; trDet = null; render();
+  if (tab === "pf") scrollTo(0, f.y);
+  if (!viaHistory && history.state && history.state.ppt) try { history.back(); } catch {}
+}
+addEventListener("popstate", () => { if (trFrom && !(history.state && history.state.ppt)) thCloseFrom(true); });
 const thLab = (c) => `${c.name} ${condLabel(c)}`;
 // a short description of what an edit changed
 function thDiff(a, b) {
@@ -1451,7 +1478,7 @@ function renderHistDetail(box, r) {
   const [st, cls] = thStat(r), then = thNet(r, false), now = thNet(r, true), miss = r.st === "done" ? thMissing(r) : 0;
   const gaveV = r.give.reduce((a, c) => a + (c.each || 0) * trQ(c), 0), gotV = r.get.reduce((a, c) => a + (c.each || 0) * trQ(c), 0);
   box.innerHTML = `<div class="tr th">
-    <div class="cdx-top"><button class="pill" type="button" data-th="list">‹ History</button><span class="th-st ${cls}">${st}</span></div>
+    <div class="cdx-top"><button class="pill" type="button" data-th="${trFrom ? "from" : "list"}">‹ ${trFrom ? "Portfolio" : "History"}</button><span class="th-st ${cls}">${st}</span></div>
     <h3 class="th-h">Trade · ${thDate(r.at)}</h3>
     <label class="th-note"><span class="mu">Who or where</span><input id="th-note" type="text" maxlength="80" value="${esc(r.note || "")}" placeholder="e.g. Card show, booth 14" autocomplete="off"></label>
     <div class="th-sum two"><span><span class="mu">Net at trade</span><b>${thSign(then.net)}</b><span class="mu">their cards at ${r.pct}%${r.val ? ` · position ${thSign(r.val.pos)}` : ""}</span></span>
@@ -1524,6 +1551,7 @@ document.addEventListener("click", (e) => {
   else if (d.svdel) svDelete(d.svdel);
   else if (d.thf) { thFilt = d.thf; render(); }
   else if (d.thopen) { trDet = d.thopen; thY = scrollY; render(); scrollTo(0, 0); }
+  else if (d.th === "from") thCloseFrom();
   else if (d.th === "list") { trDet = null; render(); scrollTo(0, thY || 0); }
   else if (d.th === "revert") thRevertAsk(d.thid);
   else if (d.th === "restore") thRestore(d.thid);
@@ -2156,7 +2184,7 @@ function rowHTML(x) {
   return `<div class="pr${selMode ? " selm" : ""}${selMode && selIds.has(x.id) ? " sel" : ""}" data-id="${x.id}"><button class="prx" type="button" data-trash="${x.id}" tabindex="-1" aria-label="Remove ${esc(x.name)}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button><div class="prc">${selMode ? `<span class="pr-ck" role="checkbox" aria-checked="${selIds.has(x.id)}" aria-label="Select ${esc(x.name)}"></span>` : ""}${thumb(x)}<div class="pm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b> ${condBadge(x)}
   <div class="mu">${meta}${view === "all" && x.pf ? ` · <i>${esc(x.pf)}</i>` : ""}</div>
   <div class="mu">${view === "watch" ? "" : x.qty + " × "}${x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x)) + (view !== "watch" && x.qty > 1 ? " = " + money(line) : "")}${x.ovr > 0 ? ` <span title="Your own price, set in Collectr or here">(your price)</span>` : x.mkt == null ? (pfq.includes(x) || pfRunning ? " (looking up price…)" : " (no price)") : x.mktSrc === "ebay" && !isGraded(x) ? ` <span title="The middle eBay asking price when you added it (TCGplayer sells no Chinese cards)">(eBay asking price)</span>` : x.mktV !== 2 && !isGraded(x) ? ` <span title="Collectr's price until TCGplayer's is found">(Collectr${pfq.includes(x) || (pfRunning && !x.pTry) ? " · looking up TCGplayer…" : x.pWhy ? " · " + esc(x.pWhy) : ""})</span>` : cfOn(x) ? ` <span title="Between TCGplayer's ${esc(x.cond)} and ${esc(cfHi(x.cond))} prices">(est.${x.mktHi > 0 ? "" : " · looking up " + COND_CODE[cfHi(x.cond)] + " price"})</span>` : x.mktEst ? ` <span title="No recent ${esc(x.cond || "")} sales on TCGplayer, so this is the Near Mint price with the usual discount for this condition">(est.)</span>` : ""}</div>${gain != null ? `<div class="mu pr-g">vs. ${money(x.cost)} paid · <span style="color:var(${gain >= 0 ? "--up" : "--dn"});font-weight:600;white-space:nowrap">${gain >= 0 ? "+" : "−"}${money(Math.abs(gain))} (${gain >= 0 ? "+" : "−"}${Math.abs((gain / (x.cost * x.qty)) * 100).toFixed(1)}%)</span></div>` : ""}
-  ${x.notes ? `<div class="mu">${esc(x.notes)}</div>` : ""}</div>
+  ${x.notes ? `<div class="mu">${noteHTML(x)}</div>` : ""}</div>
   <div class="pv"><div class="pv-t"><b>${x.mkt == null && !(x.ovr > 0) ? "—" : money(unit(x))}</b>${selMode ? "" : `<button class="alb" type="button" data-alx="${x.id}" aria-label="Set alert for ${esc(x.name)}" title="Set alert"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></button>`}</div>${selMode ? "" : `<div><button class="pill sm2" type="button" data-cmp="${x.id}">Comp</button><button class="pill sm2" type="button" data-ed="${x.id}">Edit</button>${view !== "watch" && x.qty > 0 ? `<button class="pill sm2 trb" type="button" data-trd="${x.id}" aria-label="Add ${esc(x.name)} to the trade" title="Add to trade">⇄</button>` : ""}</div>`}</div></div></div>`;
 }
 // "Paid each" with a small % box beside it: the % is of the card's market price. Typing either one fills in the other.
@@ -2247,6 +2275,7 @@ function renderList() {
 function render() {
   const box = $("pf"); if (!box) return;
   if (detail) { const x = detailItem(); if (x) return renderDetail(box, x); detail = null; }
+  if (!(tradeOpen && trView === "hist" && trDet)) trFrom = null;
   if (tradeOpen) { if (trView === "saved") return renderSaved(box); if (trView === "hist") { const r = trDet && TH.find((x) => x.id === trDet); if (r) return renderHistDetail(box, r); trDet = null; return renderHist(box); } return renderTrade(box); }
   const o = owned(P.items), T = totals(o), pfs = [...new Set(o.map((x) => x.pf || "Unsorted"))].sort(), w = P.items.filter((x) => x.watch).length;
   if (view !== "all" && view !== "watch" && !pfs.includes(view)) view = "all";
@@ -4057,6 +4086,7 @@ document.addEventListener("click", (e) => {
   { const r = e.target.closest(".pr[data-id]"); if (r && r.dataset.id === selJustId && Date.now() - selJust < 1500) { selJustId = ""; return; } } // the release after a press and hold
   if (!btn) { const row = !e.target.closest("a,input,select,label,form") && e.target.closest(".pr[data-id]"); if (row && selMode) selToggle(row.dataset.id); else if (row && editing !== row.dataset.id) openDetail(row.dataset.id); return; }
   const d = btn.dataset;
+  if (d.thfrom) return thOpenFrom(d.thfrom);
   if (d.pffo) { pffOpen = !pffOpen; render(); return; }
   if (d.pffc) { PFF = {}; try { localStorage.removeItem("pp_pffilter"); } catch {} shown = PAGE; render(); return; }
   if (d.pffx) { pffSet(d.pffx, ""); return; }
