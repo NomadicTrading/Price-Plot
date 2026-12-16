@@ -2119,15 +2119,17 @@ try { const g = localStorage.getItem(GL_KEY); if (["split", "tiles", "dots"].inc
 const glCounts = (x) => x.qty > 0 && x.cost > 0;
 const glKind = (x) => (isSealed(x) ? "s" : isGraded(x) ? "g" : "r");
 const glOf = (x) => (unit(x) - x.cost) * x.qty;
-const glSum = (a) => { const o = { r: 0, g: 0, s: 0, c: 0 }; for (const x of a) { o[glKind(x)] += unit(x) * x.qty; o.c += x.cost * x.qty; } for (const k in o) o[k] = Math.round(o[k] * 100) / 100; return o; };
+const glSum = (a) => { const o = { r: 0, g: 0, s: 0, c: 0, cr: 0, cg: 0, cs: 0 }; for (const x of a) { const k = glKind(x), c = x.cost * x.qty; o[k] += unit(x) * x.qty; o.c += c; o["c" + k] += c; } for (const k in o) o[k] = Math.round(o[k] * 100) / 100; return o; };
 const glHist = () => { try { const h = JSON.parse(localStorage.getItem(GLH_KEY) || "null"); return h && h.d ? h : null; } catch { return null; } };
-/* Each day keeps what the cards with a price paid were worth (raw, graded, sealed) and what they cost. Days before this
+/* Each day keeps what the cards with a price paid were worth (raw, graded, sealed) and what they cost (in all, and for each type). Days before this
    was kept are filled in once, from when each card you have was added, at that day's prices (e: 1, drawn lighter). */
 function glSave(day) {
   const a = P.items.filter(glCounts); let h = glHist(); if (!h && !a.length) return;
   if (!h) { h = { from: day, d: {} };
     const prev = (d) => { const t = new Date(d + "T12:00:00"); t.setDate(t.getDate() - 1); return pcDay(t); };
     for (const d of new Set(a.map((x) => x.added).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d || "") && d < day))) for (const y of [prev(d), d]) { const b = a.filter((x) => !x.added || x.added <= y); if (b.length) h.d[y] = { ...glSum(b), e: 1 }; } }
+  // days saved before the cost was kept for each type: worked out from the cards you'd added by then
+  for (const [d, y] of Object.entries(h.d)) if (y.cr == null) { const b = glSum(a.filter((x) => !x.added || x.added <= d)); y.cr = b.cr; y.cg = b.cg; y.cs = b.cs; }
   h.d[day] = glSum(a); try { localStorage.setItem(GLH_KEY, JSON.stringify(h)); } catch {}
 }
 const glCards = () => owned(P.items).filter((x) => x.cost > 0 && (view === "all" || view === "watch" || (x.pf || "Unsorted") === view));
@@ -2144,24 +2146,27 @@ function glSplitChart(cards) {
   const R = PC_R.find((r) => r[0] === GL.range) || PC_R[PC_R.length - 1], from = R[2] ? Date.now() - R[2] * 864e5 : 0;
   let rows = all.filter((r) => r.t >= from); const before = all.filter((r) => r.t < from).pop();
   if (before) rows = [{ ...before, t: from, carried: true }, ...rows]; if (rows.length < 2) rows = all.slice(-2);
+  // one type picked: the graph, its scale, the paid line and the drag readout are all that type's
+  const hl = PC_NAME[GL.hl] && cards.some((x) => glKind(x) === GL.hl) ? GL.hl : ""; if (hl) rows = rows.map((r) => ({ ...r, v: r[hl], c: r["c" + hl] || 0 }));
   const W = 360, H = 200, m = { l: 4, r: 42, t: 12, b: 22 }, t0 = rows[0].t, t1 = rows[rows.length - 1].t, hi = Math.max(1, ...rows.map((r) => Math.max(r.v, r.c))) * 1.12;
   const X = (t) => m.l + ((t - t0) / (t1 - t0 || 1)) * (W - m.l - m.r), Y = (v) => m.t + (1 - v / hi) * (H - m.t - m.b), pt = (r, v) => `${X(r.t).toFixed(1)},${Y(v).toFixed(1)}`;
   const step = pcStep(hi); let grid = ""; for (let g = 0; g <= hi; g += step) grid += `<line x1="${m.l}" x2="${W - m.r + 4}" y1="${Y(g).toFixed(1)}" y2="${Y(g).toFixed(1)}" class="pc-g"/><text x="${W - m.r + 8}" y="${(Y(g) + 4).toFixed(1)}" class="pc-t">${pcK(g)}</text>`;
-  const hl = PC_NAME[GL.hl] ? GL.hl : "", up = PC.order.slice().reverse(), O = hl ? [hl, ...up.filter((k) => k !== hl)] : up;
+  const O = hl ? [hl] : PC.order.slice().reverse();
   const at = (r, n) => O.slice(0, n).reduce((a, k) => a + r[k], 0);
-  const layers = (a, op) => O.map((k, n) => `<path d="M${a.map((r) => pt(r, at(r, n + 1))).join("L")}L${a.slice().reverse().map((r) => pt(r, at(r, n))).join("L")}Z" fill="${pcC(k)}" fill-opacity="${hl && k !== hl ? ".12" : op}"/>`).join("");
+  const layers = (a, op) => O.map((k, n) => `<path d="M${a.map((r) => pt(r, at(r, n + 1))).join("L")}L${a.slice().reverse().map((r) => pt(r, at(r, n))).join("L")}Z" fill="${pcC(k)}" fill-opacity="${op}"/>`).join("");
   // filled-in days lightly, saved days at full strength (the first saved day joins the two)
   const i = rows.findIndex((r) => !r.e), A = rows.slice(0, i + 1), B = rows.slice(i), last = rows[rows.length - 1], col = glCol(last.v - last.c);
   pcNow = { rows, X, Y, W, H, m, mode: "gl", paid: rows.map((r) => r.c) };
   const now = {}; for (const k of PC.order) { const c = cards.filter((x) => glKind(x) === k); now[k] = { v: c.reduce((a, x) => a + unit(x) * x.qty, 0), g: c.reduce((a, x) => a + glOf(x), 0), n: c.length }; }
-  return `<div class="pc-lg"><span><i style="background:${col}"></i>Worth</span><span><i class="dash" style="border-color:var(--fg)"></i>Paid</span></div>
-    <div class="pc-w"><svg class="pc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cards with a price paid: worth ${money(last.v)}, paid ${money(last.c)}">${grid}${A.length > 1 ? layers(A, ".38") : ""}${B.length > 1 ? layers(B, ".85") : ""}
-      ${hl ? "" : `<path d="M${rows.map((r) => pt(r, r.v)).join("L")}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`}
+  return `<div class="pc-lg"><span><i style="background:${col}"></i>${hl ? PC_NAME[hl] + " worth" : "Worth"}</span><span><i class="dash" style="border-color:var(--fg)"></i>${hl ? PC_NAME[hl] + " paid" : "Paid"}</span></div>
+    <div class="pc-w"><svg class="pc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${hl ? PC_NAME[hl] + " cards" : "Cards"} with a price paid: worth ${money(last.v)}, paid ${money(last.c)}">${grid}${A.length > 1 ? layers(A, ".38") : ""}${B.length > 1 ? layers(B, ".85") : ""}
+      <path d="M${rows.map((r) => pt(r, r.v)).join("L")}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
       <path d="M${rows.map((r) => pt(r, r.c)).join("L")}" fill="none" stroke="var(--fg)" stroke-width="1.8" stroke-dasharray="5 4"/>
       ${[[t0, "start"], [(t0 + t1) / 2, "middle"], [t1, "end"]].map(([t, a]) => `<text x="${X(t).toFixed(1)}" y="${H - 6}" text-anchor="${a}" class="pc-t">${pcD(t)}</text>`).join("")}
       <g class="pc-hov" style="display:none"><line class="pc-x" y1="${m.t}" y2="${H - m.b}"/><circle class="pc-dot" r="5"/></g></svg><div class="pc-tip" hidden></div></div>
     <div class="seg pc-rng" role="group" aria-label="Time range">${PC_R.map(([k, l]) => `<button type="button" data-gl="range:${k}" aria-pressed="${R[0] === k}">${l}</button>`).join("")}</div>
-    <div class="pc-chips">${PC.order.map((k) => `<button type="button" data-gl="hl:${k}" aria-pressed="${hl === k}" class="${hl && hl !== k ? "off" : ""}"><span><i style="background:${pcC(k)}"></i>${PC_NAME[k]}</span><b>${money(now[k].v)}</b>${now[k].n ? `<small style="color:${glCol(now[k].g)}">${glAmt(now[k].g)}</small>` : ""}</button>`).join("")}</div>
+    <div class="pc-chips">${PC.order.map((k) => `<button type="button" data-gl="hl:${k}" ${now[k].n ? "" : "disabled"} aria-pressed="${hl === k}" class="${hl && hl !== k ? "off" : ""}"><span><i style="background:${pcC(k)}"></i>${PC_NAME[k]}</span><b>${money(now[k].v)}</b>${now[k].n ? `<small style="color:${glCol(now[k].g)}">${glAmt(now[k].g)}</small>` : ""}</button>`).join("")}</div>
+    ${hl ? `<p class="pc-n mu">Showing ${PC_NAME[hl].toLowerCase()} only. Tap ${PC_NAME[hl]} again to see everything.</p>` : ""}
     ${A.length > 1 ? `<p class="pc-n mu">Saved daily since ${pcD(Date.parse(h.from + "T12:00:00"), true)}. The lighter part before that is the cards you'd added by then, at that day's prices.</p>` : ""}`;
 }
 // rectangles filling w × h, each sized by its value (largest first), kept as square as they can be
