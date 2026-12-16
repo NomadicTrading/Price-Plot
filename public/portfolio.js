@@ -2283,7 +2283,7 @@ function glDotsSVG(cards, picked) {
       ${ty.map((v) => `<line x1="${l}" x2="${W - r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="pc-g"/><text x="${l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="pc-t">${tk(v)}</text>`).join("")}
       ${tx.map((v) => `<text x="${X(v).toFixed(1)}" y="${H - b + 15}" text-anchor="middle" class="pc-t">${tk(v)}</text>`).join("")}
       <g clip-path="url(#gl-cp)"><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/></g>
-      ${d.y + 1 > d.x + 0.3 ? `<text x="${l + 8}" y="${t + 16}" class="gl-tx" fill="var(--up)">Worth more than you paid</text>` : ""}${d.y < d.x + 0.7 ? `<text x="${W - r - 8}" y="${H - b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Worth less</text>` : ""}
+      ${d.y + 1 > d.x + 0.3 ? `<text x="${l + 8}" y="${t + 16}" class="gl-tx" fill="var(--up)">Profit</text>` : ""}${d.y < d.x + 0.7 ? `<text x="${W - r - 8}" y="${H - b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Loss</text>` : ""}
       <text x="${l + w / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">What you paid</text>
       ${seen.filter((z) => !hi(z)).map(dot).join("")}
       ${a1 - a0 > 0.35 ? `<text class="gl-be" text-anchor="middle" transform="translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${((-ang * 180) / Math.PI).toFixed(1)})">Break even</text>` : ""}${seen.filter(hi).map(dot).join("")}`;
