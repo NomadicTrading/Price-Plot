@@ -2205,16 +2205,16 @@ function glDots(cards) {
   const ticks = [0]; for (let e = 1; e <= mx; e *= 10) for (const k of [1, 2.5, 5]) { const v = k * e; if (v <= mx && X(v) - X(ticks[ticks.length - 1]) >= 46 && v % 1 === 0) ticks.push(v); }
   const tk = (v) => (v >= 1e4 ? "$" + v / 1e3 + "k" : "$" + v.toLocaleString()), a = `${X(0)},${Y(0)}`, b = `${X(mx)},${Y(mx)}`;
   const sel = pts.find((z) => z.x.id === GL.sel), dot = (z) => `<circle cx="${X(z.p).toFixed(1)}" cy="${Y(z.n).toFixed(1)}" r="${z === sel ? 8 : pts.length > 80 ? 4 : 6}" fill="${glCol(z.n - z.p)}" stroke="${z === sel ? "#F59E0B" : "var(--bg)"}" stroke-width="${z === sel ? 3 : 1.5}"/>`;
-  return `<svg class="gl-sv" viewBox="0 0 ${W} ${H}" role="img" aria-label="What you paid for each card against what it's worth now">
+  return `<div class="pc-lg"><span><svg viewBox="0 0 23 4" style="width:23px;height:4px;flex:none" aria-hidden="true"><line x1="0" y1="2" x2="23" y2="2" stroke="var(--mut)" stroke-width="2" stroke-dasharray="5 4"/></svg>Break even</span></div><svg class="gl-sv" viewBox="0 0 ${W} ${H}" role="img" aria-label="What you paid for each card against what it's worth now">
       <polygon points="${a} ${b} ${X(0)},${Y(mx)}" fill="var(--up)" fill-opacity=".08"/><polygon points="${a} ${b} ${X(mx)},${Y(0)}" fill="var(--dn)" fill-opacity=".07"/>
       ${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="pc-g"/><text x="${m.l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="pc-t">${tk(v)}</text><text x="${X(v).toFixed(1)}" y="${H - m.b + 15}" text-anchor="middle" class="pc-t">${tk(v)}</text>`).join("")}
       <line x1="${X(0)}" y1="${Y(0)}" x2="${X(mx)}" y2="${Y(mx)}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/>
       <text x="${m.l + 8}" y="${m.t + 16}" class="gl-tx" fill="var(--up)">Worth more than you paid</text><text x="${W - m.r - 8}" y="${H - m.b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Worth less</text>
       <text x="${(m.l + W - m.r) / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">What you paid</text>
-      ${pts.filter((z) => z !== sel).map(dot).join("")}${sel ? dot(sel) : ""}</svg>${glPick(cards, "Each dot is a card, higher is worth more now. Tap one to see which.")}`;
+      ${pts.filter((z) => z !== sel).map(dot).join("")}${sel ? dot(sel) : ""}</svg>${glPick(cards, "")}`;
 }
 function glPick(cards, hint) {
-  const x = cards.find((y) => y.id === GL.sel); if (!x) return `<p class="pc-n mu">${hint}</p>`; const g = glOf(x);
+  const x = cards.find((y) => y.id === GL.sel); if (!x) return hint ? `<p class="pc-n mu">${hint}</p>` : ""; const g = glOf(x);
   return `<button type="button" class="gl-pk" data-gl="open:${x.id}"><span><b>${esc(x.name)}</b><span class="mu">${glPaid(x)}</span></span><b style="color:${glCol(g)}">${glAmt(g)} ›</b></button>`;
 }
 // a card on this page: its place in the list, what you paid against what it's worth, the gain or loss, and Edit.
