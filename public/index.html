@@ -1496,6 +1496,7 @@ async function loadTcg(){
  const q=$("q").value.trim(),bx=$("tcg");
  if(!q){bx.innerHTML='<p class="sm">Search for a card first, then come back to this tab.</p>';return}
  if(q===tcgQ)return;
+ if(tGraded)tGradedSet(false); // every newly picked card opens on its conditions, not the last card's Graded view
  bx.innerHTML='<p class="sm">Loading TCGplayer prices…</p>';
  const basic=await getTcg(q).catch(()=>null);
  if(q!==$("q").value.trim())return;
