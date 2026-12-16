@@ -2189,7 +2189,7 @@ function glSquares(list, x, y, w, h) {
   }
   return out;
 }
-// Every card that's up or down, its tile's area exactly in proportion to the dollars it has changed (green up, red down,
+// Opens on the top movers; All shows every card that's up or down, its tile's area exactly in proportion to the dollars it has changed (green up, red down,
 // biggest first). Every tile holds its name and amount, sized to fit it. Pinch to zoom: everything scales together, like
 // a photo, so the smallest tiles' words become readable. The zoomed map scrolls.
 const GL_TH = 580;
@@ -2205,18 +2205,30 @@ function glType(name, amt, w, h) {
   const cut = Math.min(8, top, w / 4.6); if (cut > lo) return { f: cut, n: Math.max(1, Math.floor(h / (LH * cut) + 0.01) - 1) };
   return { f: lo, n };
 }
+// one tile in a W × H map; pass back its text size through `t`
+function glTile(z, W, H, on, t = {}) {
+  const amt = (z.g > 0 ? "+" : "−") + "$" + (z.v < 10 ? z.v.toFixed(2) : Math.round(z.v).toLocaleString()), pad = Math.min(6, z.w * 0.06, z.h * 0.06); Object.assign(t, glType(z.x.name, amt, z.w - pad * 2, z.h - pad * 2));
+  return `<button type="button" class="gl-t ${z.g > 0 ? "gu" : "gd"}${on.size ? (on.has(z.x.id) ? " sel" : " dim") : GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(4)}%;top:${((z.y / H) * 100).toFixed(4)}%;width:${((z.w / W) * 100).toFixed(4)}%;height:${((z.h / H) * 100).toFixed(4)}%;--p:${pad.toFixed(3)}px;--f:${t.f.toFixed(3)}px" data-gl="sel:${z.x.id}" aria-label="${esc(z.x.name)} ${amt}"><b style="-webkit-line-clamp:${t.n}">${esc(z.x.name)}</b><span>${amt}</span></button>`;
+}
 function glTiles(cards, picked) {
-  const on = new Set((picked || []).map((x) => x.id)), W = 360, H = GL_TH, a = cards.map((x) => ({ x, g: glOf(x), v: Math.abs(glOf(x)) })).filter((z) => z.v >= 0.005).sort((p, q) => q.v - p.v);
+  const on = new Set((picked || []).map((x) => x.id)), W = 360, a = cards.map((x) => ({ x, g: glOf(x), v: Math.abs(glOf(x)) })).filter((z) => z.v >= 0.005).sort((p, q) => q.v - p.v);
   if (!a.length) return `<div class="sm">No card has gained or lost anything yet.</div>`;
-  let least = 20;
-  const tile = (z) => {
-    const amt = (z.g > 0 ? "+" : "−") + "$" + (z.v < 10 ? z.v.toFixed(2) : Math.round(z.v).toLocaleString()), pad = Math.min(6, z.w * 0.06, z.h * 0.06), t = glType(z.x.name, amt, z.w - pad * 2, z.h - pad * 2); least = Math.min(least, t.f);
-    return `<button type="button" class="gl-t ${z.g > 0 ? "gu" : "gd"}${on.size ? (on.has(z.x.id) ? " sel" : " dim") : GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(4)}%;top:${((z.y / H) * 100).toFixed(4)}%;width:${((z.w / W) * 100).toFixed(4)}%;height:${((z.h / H) * 100).toFixed(4)}%;--p:${pad.toFixed(3)}px;--f:${t.f.toFixed(3)}px" data-gl="sel:${z.x.id}" aria-label="${esc(z.x.name)} ${amt}"><b style="-webkit-line-clamp:${t.n}">${esc(z.x.name)}</b><span>${amt}</span></button>`; };
-  const body = glSquares(a, 0, 0, W, H).map(tile).join("");
+  const head = `<div class="gl-th"><div class="pc-lg"><span><i style="background:#1a7f37;height:10px;width:10px"></i>Up</span><span><i style="background:#c9281d;height:10px;width:10px"></i>Down</span></div>
+      <div class="seg gl-ta" role="group" aria-label="Which cards"><button type="button" data-gl="all:" aria-pressed="${!GL.all}">Top</button><button type="button" data-gl="all:1" aria-pressed="${!!GL.all}">All ${a.length.toLocaleString()}</button></div></div>`;
+  if (!GL.all) {
+    // the biggest gains over the biggest losses, each side to its own scale. Selected cards always get a tile (as many
+    // as there's room for), taking the place of the smallest others
+    const H = 390, top = (l, n) => l.sort((p, q) => on.has(q.x.id) - on.has(p.x.id) || q.v - p.v).slice(0, n).sort((p, q) => q.v - p.v), U = top(a.filter((z) => z.g > 0), 12), D = top(a.filter((z) => z.g < 0), 8), sum = (l) => l.reduce((s, z) => s + z.v, 0), u = sum(U), d = sum(D);
+    const need = (n) => (n > 4 ? 104 : 60), hu = !d ? H : !u ? 0 : Math.round(Math.min(H - 4 - need(D.length), Math.max(need(U.length), ((H - 4) * u) / (u + d))));
+    const put = (l, y, h) => (l.length ? glSquares(l, 0, y, W, h).map((z) => glTile(z, W, H, on)).join("") : ""), n = [...U, ...D].filter((z) => on.has(z.x.id)).length, many = (l, w, e) => l.length && `${l.length} biggest ${w}${l.length > 1 ? e : ""}`;
+    const note = on.size ? (n < on.size ? `Showing ${n} of your ${on.size} selected cards. Tap All to see the rest.` : "") : `Your ${[many(U, "gain", "s"), many(D, "loss", "es")].filter(Boolean).join(" and ")}. Tap All to see every card.`;
+    return `${head}<div class="gl-tl gl-t1" style="height:${H}px;--z:1">${put(U, 0, hu)}${put(D, u ? hu + 4 : 0, u ? H - hu - 4 : H)}</div>${on.size ? (note ? `<p class="pc-n mu">${note}</p>` : "") : glPick(cards, note)}`;
+  }
+  const H = GL_TH; let least = 20;
+  const body = glSquares(a, 0, 0, W, H).map((z) => { const t = {}, h = glTile(z, W, H, on, t); least = Math.min(least, t.f); return h; }).join("");
   GL.zm = Math.max(6, Math.min(30, 11 / least)); GL.z = Math.min(GL.z || 1, GL.zm); // far enough in to read the smallest tile
-  return `<div class="gl-th"><div class="pc-lg"><span><i style="background:#1a7f37;height:10px;width:10px"></i>Up</span><span><i style="background:#c9281d;height:10px;width:10px"></i>Down</span></div>
-      <button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.z > 1.01 ? "" : " hidden"}>Reset zoom</button></div>
-    <div class="gl-tv" style="height:${H}px"><div class="gl-tl" style="width:${GL.z * 100}%;height:${H * GL.z}px;--z:${GL.z}">${body}</div></div>${on.size ? "" : glPick(cards, "Tile size is the dollar change. Pinch to zoom in on the small ones.")}`;
+  return `${head}<div class="gl-tw"><div class="gl-tv" style="height:${H}px"><div class="gl-tl" style="width:${GL.z * 100}%;height:${H * GL.z}px;--z:${GL.z}">${body}</div></div>
+      <button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.z > 1.01 ? "" : " hidden"}>Reset zoom</button></div>${on.size ? "" : glPick(cards, "Tile size is the dollar change. Pinch to zoom in on the small ones.")}`;
 }
 // the zoomed map stays where you scrolled it when the page redraws
 document.addEventListener("scroll", (e) => { const t = e.target; if (t.classList && t.classList.contains("gl-tv") && t.isConnected && !t.pinch) { GL.sx = t.scrollLeft; GL.sy = t.scrollTop; } }, true);
@@ -2304,7 +2316,7 @@ function renderGL(box) {
     <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}</div>`;
   glTileAt(); fetchImgs(rows); return true;
 }
-function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
+function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, all: "", z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
 function glClose(viaHistory) { if (!GL.open) return; GL.open = false; editing = null; selMode = false; selIds.clear(); render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
 addEventListener("popstate", () => { const s = history.state; if (GL.open && !(s && (s.ppg || s.ppd))) glClose(true); });
 document.addEventListener("click", (e) => {
@@ -2312,7 +2324,7 @@ document.addEventListener("click", (e) => {
   if (b) { const [k, v] = b.dataset.gl.split(/:(.*)/);
     if (k === "back") return glClose(); if (k === "open") return openDetail(v);
     if (k === "zoom") { const t = document.querySelector(".gl-tv"); if (t) glZoomTo(t, 1, 0, 0); return; }
-    if (k === "mode") { GL.mode = v; GL.sel = null; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
+    if (k === "all") { GL.all = v; GL.z = 1; GL.sx = GL.sy = 0; } else if (k === "mode") { GL.mode = v; GL.sel = null; GL.all = ""; GL.z = 1; GL.sx = GL.sy = 0; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else if (k === "sel") GL.sel = GL.sel === v ? null : v; else GL[k] = v; // a second tap on a tile lets it go
     const y = scrollY; render(); scrollTo(0, y); return; }
