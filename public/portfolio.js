@@ -2123,15 +2123,21 @@ const glSum = (a) => { const o = { r: 0, g: 0, s: 0, c: 0, cr: 0, cg: 0, cs: 0 }
 const glHist = () => { try { const h = JSON.parse(localStorage.getItem(GLH_KEY) || "null"); return h && h.d ? h : null; } catch { return null; } };
 /* Each day keeps what the cards with a price paid were worth (raw, graded, sealed) and what they cost (in all, and for each type). Days before this
    was kept are filled in once, from when each card you have was added, at that day's prices (e: 1, drawn lighter). */
+// cards by the day each was added, at their prices now: one point on that day and one the day before, up to `day`
+function glBuilt(a, day) {
+  const out = {}, prev = (d) => { const t = new Date(d + "T12:00:00"); t.setDate(t.getDate() - 1); return pcDay(t); };
+  for (const d of new Set(a.map((x) => x.added).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d || "") && d < day))) for (const y of [prev(d), d]) out[y] = { ...glSum(a.filter((x) => !x.added || x.added <= y)), e: 1 };
+  return out;
+}
 function glSave(day) {
   const a = P.items.filter(glCounts); let h = glHist(); if (!h && !a.length) return;
   if (!h) { h = { from: day, d: {} };
-    const prev = (d) => { const t = new Date(d + "T12:00:00"); t.setDate(t.getDate() - 1); return pcDay(t); };
-    for (const d of new Set(a.map((x) => x.added).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d || "") && d < day))) for (const y of [prev(d), d]) { const b = a.filter((x) => !x.added || x.added <= y); if (b.length) h.d[y] = { ...glSum(b), e: 1 }; } }
+    h.d = glBuilt(a, day); for (const k in h.d) if (!h.d[k].c) delete h.d[k]; }
   // days saved before the cost was kept for each type: worked out from the cards you'd added by then
   for (const [d, y] of Object.entries(h.d)) if (y.cr == null) { const b = glSum(a.filter((x) => !x.added || x.added <= d)); y.cr = b.cr; y.cg = b.cg; y.cs = b.cs; }
   h.d[day] = glSum(a); try { localStorage.setItem(GLH_KEY, JSON.stringify(h)); } catch {}
 }
+const glPicked = () => (selMode && selIds.size ? glCards().filter((x) => selIds.has(x.id)) : []); // cards selected on this page
 const glCards = () => owned(P.items).filter((x) => x.cost > 0 && (view === "all" || view === "watch" || (x.pf || "Unsorted") === view));
 // the cards listed under the graph, for the All / Up / Down picked
 const glList = () => glCards().filter((x) => (GL.f === "up" ? glOf(x) >= 0.005 : GL.f === "dn" ? glOf(x) <= -0.005 : true)).sort((a, b) => (GL.f === "dn" ? glOf(a) - glOf(b) : glOf(b) - glOf(a)));
@@ -2139,8 +2145,10 @@ const selList = () => (GL.open ? glList() : filtered()); // what "Select all" co
 const glCol = (v) => `var(${v >= 0 ? "--up" : "--dn"})`;
 const glAmt = (v) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
 const glPaid = (x) => `${x.qty > 1 ? x.qty + " × " : ""}${money(x.cost)} paid → ${x.mkt == null && !(x.ovr > 0) ? "no price yet, counts as $0" : money(unit(x))}`;
-function glSplitChart(cards) {
-  const h = glHist(), td = today(), days = { ...(h ? h.d : {}), [td]: glSum(cards) };
+function glSplitChart(cards, picked) {
+  // selected cards: there's no saved daily price for a single card, so they're drawn from the day each was added
+  const y = new Date(); y.setDate(y.getDate() - 1); if (picked) cards = picked;
+  const h = glHist(), td = today(), yd = pcDay(y), days = picked ? { [yd]: { ...glSum(cards.filter((x) => !x.added || x.added <= yd)), e: 1 }, ...glBuilt(cards, td), [td]: glSum(cards) } : { ...(h ? h.d : {}), [td]: glSum(cards) };
   let all = Object.entries(days).filter(([d]) => d <= td).sort((a, b) => a[0].localeCompare(b[0])).map(([d, x]) => ({ d, ...x, v: x.r + x.g + x.s, t: Date.parse(d + "T12:00:00") })).filter((r) => r.t > 0);
   if (all.length < 2) return `<div class="sm">This graph starts today. Each day your prices update, another point is added.</div>`;
   const R = PC_R.find((r) => r[0] === GL.range) || PC_R[PC_R.length - 1], from = R[2] ? Date.now() - R[2] * 864e5 : 0;
@@ -2158,7 +2166,7 @@ function glSplitChart(cards) {
   const i = rows.findIndex((r) => !r.e), A = rows.slice(0, i + 1), B = rows.slice(i), last = rows[rows.length - 1], col = glCol(last.v - last.c);
   pcNow = { rows, X, Y, W, H, m, mode: "gl", paid: rows.map((r) => r.c) };
   const now = {}; for (const k of PC.order) { const c = cards.filter((x) => glKind(x) === k); now[k] = { v: c.reduce((a, x) => a + unit(x) * x.qty, 0), g: c.reduce((a, x) => a + glOf(x), 0), n: c.length }; }
-  return `<div class="pc-lg"><span><i style="background:${col}"></i>${hl ? PC_NAME[hl] + " worth" : "Worth"}</span><span><i class="dash" style="border-color:var(--fg)"></i>${hl ? PC_NAME[hl] + " paid" : "Paid"}</span></div>
+  return `<div class="pc-lg"><span><i style="background:${col}"></i>${hl ? (picked ? "Selected " + PC_NAME[hl].toLowerCase() : PC_NAME[hl]) + " worth" : picked ? "Selected worth" : "Worth"}</span><span><i class="dash" style="border-color:var(--fg)"></i>${hl ? (picked ? "Selected " + PC_NAME[hl].toLowerCase() : PC_NAME[hl]) + " paid" : picked ? "Selected paid" : "Paid"}</span></div>
     <div class="pc-w"><svg class="pc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${hl ? PC_NAME[hl] + " cards" : "Cards"} with a price paid: worth ${money(last.v)}, paid ${money(last.c)}">${grid}${A.length > 1 ? layers(A, ".38") : ""}${B.length > 1 ? layers(B, ".85") : ""}
       <path d="M${rows.map((r) => pt(r, r.v)).join("L")}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
       <path d="M${rows.map((r) => pt(r, r.c)).join("L")}" fill="none" stroke="var(--fg)" stroke-width="1.8" stroke-dasharray="5 4"/>
@@ -2167,7 +2175,7 @@ function glSplitChart(cards) {
     <div class="seg pc-rng" role="group" aria-label="Time range">${PC_R.map(([k, l]) => `<button type="button" data-gl="range:${k}" aria-pressed="${R[0] === k}">${l}</button>`).join("")}</div>
     <div class="pc-chips">${PC.order.map((k) => `<button type="button" data-gl="hl:${k}" ${now[k].n ? "" : "disabled"} aria-pressed="${hl === k}" class="${hl && hl !== k ? "off" : ""}"><span><i style="background:${pcC(k)}"></i>${PC_NAME[k]}</span><b>${money(now[k].v)}</b>${now[k].n ? `<small style="color:${glCol(now[k].g)}">${glAmt(now[k].g)}</small>` : ""}</button>`).join("")}</div>
     ${hl ? `<p class="pc-n mu">Showing ${PC_NAME[hl].toLowerCase()} only. Tap ${PC_NAME[hl]} again to see everything.</p>` : ""}
-    ${A.length > 1 ? `<p class="pc-n mu">Saved daily since ${pcD(Date.parse(h.from + "T12:00:00"), true)}. The lighter part before that is the cards you'd added by then, at that day's prices.</p>` : ""}`;
+    ${picked ? `<p class="pc-n mu">Your ${cards.length} selected card${cards.length === 1 ? "" : "s"}, from the day each was added, at today's prices.</p>` : A.length > 1 ? `<p class="pc-n mu">Saved daily since ${pcD(Date.parse(h.from + "T12:00:00"), true)}. The lighter part before that is the cards you'd added by then, at that day's prices.</p>` : ""}`;
 }
 // rectangles filling w × h, each sized by its value (largest first), kept as square as they can be
 function glSquares(list, x, y, w, h) {
@@ -2181,8 +2189,10 @@ function glSquares(list, x, y, w, h) {
   }
   return out;
 }
-function glTiles(cards) {
-  const W = 360, side = (a, max) => { a = a.map((x) => ({ x, v: Math.abs(glOf(x)) })).sort((p, q) => q.v - p.v); return Object.assign(a.slice(0, max), { all: a.length, sum: a.reduce((s, z) => s + z.v, 0) }); };
+function glTiles(cards, picked) {
+  // selected cards always get a tile (as many as fit), taking the place of the smallest others
+  const on = new Set((picked || []).map((x) => x.id));
+  const W = 360, side = (a, max) => { a = a.map((x) => ({ x, v: Math.abs(glOf(x)), on: on.has(x.id) })).sort((p, q) => q.on - p.on || q.v - p.v); return Object.assign(a.slice(0, max), { all: a.length, sum: a.reduce((s, z) => s + z.v, 0) }); };
   const U = side(cards.filter((x) => glOf(x) >= 0.005), 12), D = side(cards.filter((x) => glOf(x) <= -0.005), 8), u = U.sum, d = D.sum, H = 390;
   if (!(u + d)) return `<div class="sm">No card has gained or lost anything yet.</div>`;
   // the smaller side keeps enough height for its tiles' names: one row of up to 4, two rows for more
@@ -2190,28 +2200,30 @@ function glTiles(cards) {
   // every tile gets its name and amount. Where small changes would make slivers, sizes are evened out a little, then
   // fewer cards are shown (down to 8 a side), and only then evened out more. Bigger changes always get bigger tiles.
   const fit = (a, y, h) => { if (!a.length) return []; let t = []; const lo = Math.min(8, a.length);
-    const go = (n, es) => es.some((e) => { t = glSquares(a.slice(0, n).map((z) => ({ ...z, amt: z.v, v: Math.pow(z.v, e) })), 0, y, W, h); return t.every((z) => z.w >= 72 && z.h >= 44); });
+    const go = (n, es) => es.some((e) => { t = glSquares(a.slice(0, n).sort((p, q) => q.v - p.v).map((z) => ({ ...z, amt: z.v, v: Math.pow(z.v, e) })), 0, y, W, h); return t.every((z) => z.w >= 72 && z.h >= 44); });
     for (let n = a.length; n >= lo; n--) if (go(n, [1, 0.85, 0.7, 0.6])) return t;
     go(lo, [0.5, 0.4, 0.3, 0.2, 0.1, 0]); return t; };
   const TU = fit(U, 0, hu), TD = fit(D, u ? hu + 4 : 0, u ? H - hu - 4 : H);
   const tile = (z, c) => { const nm = z.x.name, amt = (c === "gu" ? "+" : "−") + "$" + Math.round(z.amt).toLocaleString(), big = z.w * z.h > 14000 && z.w >= 100;
-    return `<button type="button" class="gl-t ${c}${big ? " gl-big" : z.w < 84 ? " gl-sm" : ""}${GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(2)}%;top:${z.y.toFixed(1)}px;width:calc(${((z.w / W) * 100).toFixed(2)}% - 2px);height:${(z.h - 2).toFixed(1)}px" data-gl="sel:${z.x.id}" aria-label="${esc(nm)} ${amt}"><b style="-webkit-line-clamp:${Math.max(1, Math.min(4, Math.floor((z.h - 2 - 10) / (big ? 18.75 : 15)) - 1))}">${esc(nm)}</b><span>${amt}</span></button>`; };
-  return `<div class="gl-tl" style="height:${H}px">${TU.map((z) => tile(z, "gu")).join("")}${TD.map((z) => tile(z, "gd")).join("")}</div>${glPick(cards, `${U.all > TU.length || D.all > TD.length ? `Your ${[TU.length && `${TU.length} biggest gain${TU.length > 1 ? "s" : ""}`, TD.length && `${TD.length} biggest loss${TD.length > 1 ? "es" : ""}`].filter(Boolean).join(" and ")}. ` : ""}Bigger tile, bigger change. Tap one to see the card.`)}`;
+    return `<button type="button" class="gl-t ${c}${big ? " gl-big" : z.w < 84 ? " gl-sm" : ""}${on.size ? (z.on ? " sel" : " dim") : GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(2)}%;top:${z.y.toFixed(1)}px;width:calc(${((z.w / W) * 100).toFixed(2)}% - 2px);height:${(z.h - 2).toFixed(1)}px" data-gl="sel:${z.x.id}" aria-label="${esc(nm)} ${amt}"><b style="-webkit-line-clamp:${Math.max(1, Math.min(4, Math.floor((z.h - 2 - 10) / (big ? 18.75 : 15)) - 1))}">${esc(nm)}</b><span>${amt}</span></button>`; };
+  return `<div class="gl-tl" style="height:${H}px">${TU.map((z) => tile(z, "gu")).join("")}${TD.map((z) => tile(z, "gd")).join("")}</div>${on.size ? (() => { const n = [...TU, ...TD].filter((z) => z.on).length; return n < on.size ? `<p class="pc-n mu">Showing ${n} of your ${on.size} selected cards: the biggest changes that fit.</p>` : ""; })() : glPick(cards, `${U.all > TU.length || D.all > TD.length ? `Your ${[TU.length && `${TU.length} biggest gain${TU.length > 1 ? "s" : ""}`, TD.length && `${TD.length} biggest loss${TD.length > 1 ? "es" : ""}`].filter(Boolean).join(" and ")}. ` : ""}Bigger tile, bigger change. Tap one to see the card.`)}`;
 }
-function glDots(cards) {
+function glDots(cards, picked) {
+  const on = new Set((picked || []).map((x) => x.id));
   const W = 360, H = 320, m = { l: 46, r: 8, t: 10, b: 38 }, pts = cards.map((x) => ({ x, p: x.cost * x.qty, n: unit(x) * x.qty })), mx = Math.max(1, ...pts.map((z) => Math.max(z.p, z.n))) * 1.08;
   // both axes squeeze high prices the same way, so cheap cards spread out and the break-even line stays straight
   const f = (v) => Math.sqrt(v / mx), X = (v) => m.l + f(v) * (W - m.l - m.r), Y = (v) => H - m.b - f(v) * (H - m.t - m.b);
   const ticks = [0]; for (let e = 1; e <= mx; e *= 10) for (const k of [1, 2.5, 5]) { const v = k * e; if (v <= mx && X(v) - X(ticks[ticks.length - 1]) >= 46 && v % 1 === 0) ticks.push(v); }
   const tk = (v) => (v >= 1e4 ? "$" + v / 1e3 + "k" : "$" + v.toLocaleString()), a = `${X(0)},${Y(0)}`, b = `${X(mx)},${Y(mx)}`;
-  const sel = pts.find((z) => z.x.id === GL.sel), dot = (z) => `<circle cx="${X(z.p).toFixed(1)}" cy="${Y(z.n).toFixed(1)}" r="${z === sel ? 8 : pts.length > 80 ? 4 : 6}" fill="${glCol(z.n - z.p)}" stroke="${z === sel ? "#F59E0B" : "var(--bg)"}" stroke-width="${z === sel ? 3 : 1.5}"/>`;
+  const hi = (z) => (on.size ? on.has(z.x.id) : z.x.id === GL.sel), small = pts.length > 80 ? 4 : 6, big = on.size > 12 ? 6 : 8;
+  const dot = (z) => `<circle data-id="${z.x.id}" cx="${X(z.p).toFixed(1)}" cy="${Y(z.n).toFixed(1)}" r="${hi(z) ? big : small}" fill="${glCol(z.n - z.p)}" stroke="${hi(z) ? "#F59E0B" : "var(--bg)"}" stroke-width="${hi(z) ? 3 : 1.5}"${on.size && !hi(z) ? ' opacity=".22"' : ""}/>`;
   return `<div class="pc-lg"><span><svg viewBox="0 0 23 4" style="width:23px;height:4px;flex:none" aria-hidden="true"><line x1="0" y1="2" x2="23" y2="2" stroke="var(--mut)" stroke-width="2" stroke-dasharray="5 4"/></svg>Break even</span></div><svg class="gl-sv" viewBox="0 0 ${W} ${H}" role="img" aria-label="What you paid for each card against what it's worth now">
       <polygon points="${a} ${b} ${X(0)},${Y(mx)}" fill="var(--up)" fill-opacity=".08"/><polygon points="${a} ${b} ${X(mx)},${Y(0)}" fill="var(--dn)" fill-opacity=".07"/>
       ${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="pc-g"/><text x="${m.l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="pc-t">${tk(v)}</text><text x="${X(v).toFixed(1)}" y="${H - m.b + 15}" text-anchor="middle" class="pc-t">${tk(v)}</text>`).join("")}
       <line x1="${X(0)}" y1="${Y(0)}" x2="${X(mx)}" y2="${Y(mx)}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/>
       <text x="${m.l + 8}" y="${m.t + 16}" class="gl-tx" fill="var(--up)">Worth more than you paid</text><text x="${W - m.r - 8}" y="${H - m.b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Worth less</text>
       <text x="${(m.l + W - m.r) / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">What you paid</text>
-      ${pts.filter((z) => z !== sel).map(dot).join("")}${sel ? dot(sel) : ""}</svg>${glPick(cards, "")}`;
+      ${pts.filter((z) => !hi(z)).map(dot).join("")}${pts.filter(hi).map(dot).join("")}</svg>${on.size ? "" : glPick(cards, "")}`;
 }
 function glPick(cards, hint) {
   const x = cards.find((y) => y.id === GL.sel); if (!x) return hint ? `<p class="pc-n mu">${hint}</p>` : ""; const g = glOf(x);
@@ -2227,6 +2239,17 @@ function glRow(x, i) {
       <div class="pm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b> ${condBadge(x)}<div class="mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</div><div class="mu">${glPaid(x)}</div></div>
       <div class="gl-v" style="color:${glCol(v)}"><b>${glAmt(v)}</b><span>${v >= 0 ? "+" : "−"}${Math.abs((v / (x.cost * x.qty)) * 100).toFixed(1)}%</span>${selMode ? "" : `<button class="pill sm2" type="button" data-ed="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button>`}</div></div></div>`;
 }
+// the graph picked above the list; while cards are selected it's about them
+function glGraph() {
+  const cards = glCards(), p = glPicked(), picked = p.length ? p : null, mode = view !== "all" && view !== "watch" && GL.mode === "split" ? "tiles" : GL.mode;
+  return mode === "split" ? glSplitChart(cards, picked) : mode === "tiles" ? glTiles(cards, picked) : glDots(cards, picked);
+}
+// the bar while selecting on this page: what the selected cards come to, instead of the portfolio's Edit / Trade / Remove
+function glSelBar() {
+  const p = glPicked(), T = totals(p), g = T.costed - T.cost, l = glList(), all = l.length && l.every((x) => selIds.has(x.id));
+  return `<div class="pfsel-t"><b>${p.length} selected</b><span style="flex:1"></span><button type="button" class="cs-back" data-ps="all">${all ? "Select none" : `Select all ${l.length.toLocaleString()}`}</button><button type="button" class="cs-back" data-ps="done">Done</button></div>
+    <div class="gl-sb">${p.length ? `<span><b style="color:${glCol(g)}">${glAmt(g)} (${g >= 0 ? "+" : "−"}${Math.abs((g / T.cost) * 100).toFixed(1)}%)</b><span class="mu">${money(T.cost)} paid → ${money(T.costed)}</span></span><button type="button" class="pill on" data-gl="graph:1">See on graph ↑</button>` : `<span class="mu">Tap cards to see them on the graph.</span>`}</div>`;
+}
 function renderGL(box) {
   const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
   const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), add = (a) => a.reduce((s, x) => s + g(x), 0), u = add(up), d = -add(dn), T = totals(cards), net = T.costed - T.cost;
@@ -2237,13 +2260,13 @@ function renderGL(box) {
     ${u + d > 0 ? `<div class="gl-bar" aria-hidden="true">${u ? `<i style="flex:${u};background:var(--up)"></i>` : ""}${d ? `<i style="flex:${d};background:var(--dn)"></i>` : ""}</div>` : ""}
     <div class="gl-ud"><span><b style="color:var(--up)">+${money(u)}</b> on ${up.length} up</span><span><b style="color:var(--dn)">−${money(d)}</b> on ${dn.length} down</span></div>
     <div class="seg pc-mode" role="group" aria-label="Graph">${modes.map(([k, l]) => `<button type="button" data-gl="mode:${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>
-    <div class="gl-ch">${mode === "split" ? glSplitChart(cards) : mode === "tiles" ? glTiles(cards) : glDots(cards)}</div>
+    <div class="gl-ch">${glGraph()}</div>
     <div class="tk">${[["all", "All", cards], ["up", "Up", up], ["dn", "Down", dn]].map(([k, l, a]) => `<button class="pill" type="button" data-gl="f:${k}" aria-pressed="${GL.f === k}">${l} ${a.length}</button>`).join("")}</div>
-    <div class="sm">Press and hold a card to select several.</div>
+    <div class="sm">Press and hold a card to select several and see them on the graph.</div>
     <div class="gl-rows">${rows.map(glRow).join("") || `<p class="sm">No cards here.</p>`}</div>
     ${rows.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
     ${list.length > rows.length ? `<button class="pill" type="button" data-gl="more:1" style="margin-top:10px">Show ${Math.min(50, list.length - rows.length)} more</button>` : ""}
-    <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div></div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}`;
+    <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}</div>`;
   fetchImgs(rows); return true;
 }
 function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
@@ -2254,14 +2277,15 @@ document.addEventListener("click", (e) => {
   if (b) { const [k, v] = b.dataset.gl.split(/:(.*)/);
     if (k === "back") return glClose(); if (k === "open") return openDetail(v);
     if (k === "mode") { GL.mode = v; GL.sel = null; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
+    else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else GL[k] = v;
     const y = scrollY; render(); scrollTo(0, y); return; }
   // the paid vs. worth graph: the card whose dot is nearest the tap
   const s = e.target.closest && e.target.closest(".gl-sv"); if (!s) return;
   const bx = s.getBoundingClientRect(), x = e.clientX, y0 = e.clientY; let best = null, bd = 30;
-  const cs = [...s.querySelectorAll("circle")], cards = glCards(), ord = [...cards.filter((c) => c.id !== GL.sel), ...cards.filter((c) => c.id === GL.sel)];
-  cs.forEach((c, i) => { const q = Math.hypot(bx.left + (+c.getAttribute("cx") / 360) * bx.width - x, bx.top + (+c.getAttribute("cy") / 320) * bx.height - y0); if (q < bd) { bd = q; best = ord[i]; } });
-  if (best) { GL.sel = best.id; const y = scrollY; render(); scrollTo(0, y); }
+  s.querySelectorAll("circle").forEach((c) => { const q = Math.hypot(bx.left + (+c.getAttribute("cx") / 360) * bx.width - x, bx.top + (+c.getAttribute("cy") / 320) * bx.height - y0); if (q < bd) { bd = q; best = c.dataset.id; } });
+  if (best && selMode) return selToggle(best);
+  if (best) { GL.sel = best; const y = scrollY; render(); scrollTo(0, y); }
 });
 // any color, from the color wheel
 document.addEventListener("input", (e) => { if (!e.target.dataset || !e.target.dataset.pccu || !PC.pick) return; PC.cols[PC.pick] = e.target.value; pcSave();
@@ -4097,6 +4121,7 @@ function saveForm(fm) {
 }
 /* ---------- selecting several cards: press and hold a card, then tap others; edit or remove them together ---------- */
 function selBarHTML() {
+  if (GL.open) return glSelBar();
   const n = selIds.size, shownN = selList().length, cards = P.items.filter((x) => selIds.has(x.id)).reduce((a, x) => a + (x.qty || 0), 0);
   return `<div class="pfsel-t"><b>${n} selected</b>${n ? ` <span class="mu">${cards} card${cards === 1 ? "" : "s"}</span>` : ""}<span style="flex:1"></span>
     <button type="button" class="cs-back" data-ps="all">${shownN && selList().every((x) => selIds.has(x.id)) ? "Select none" : `Select all ${shownN.toLocaleString()}`}</button><button type="button" class="cs-back" data-ps="done">Done</button></div>
@@ -4106,6 +4131,7 @@ function selBarHTML() {
 function selSync() {
   document.querySelectorAll("#pf .pr[data-id]").forEach((r) => { const on = selIds.has(r.dataset.id); r.classList.toggle("sel", selMode && on); const k = r.querySelector(".pr-ck"); if (k) k.setAttribute("aria-checked", String(on)); });
   const b = $("pfsel"); if (b) b.innerHTML = selBarHTML();
+  if (GL.open) { const c = document.querySelector("#pf .gl-ch"); if (c) { const h = c.offsetHeight, y = c.getBoundingClientRect().bottom < 0; c.innerHTML = glGraph(); if (y) scrollBy(0, c.offsetHeight - h); } } // the list stays put if the graph above it changes height
 }
 // redraw the portfolio while keeping a card at the same spot on screen (the one under your finger), so the page doesn't jump
 function pfZoom(id) { const x = P.items.find((y) => y.id === id); if (x) ppZoom([x.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_in_1000x1000.jpg` : "", x.big, x.img], x.name); }
