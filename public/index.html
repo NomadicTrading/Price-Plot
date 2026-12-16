@@ -547,7 +547,7 @@ label.pill{display:inline-block}
 <div id="tcg" hidden></div>
 <div id="pf" hidden></div>
 </main>
-<footer><div class="wrap">Not affiliated with or endorsed by eBay Inc. Active listings come from eBay. Sold data, when shown, comes from an independent data service.</div></footer>
+<footer id="ft"><div class="wrap">Not affiliated with or endorsed by <span data-ft="ebay">eBay Inc. Active listings come from eBay.</span><span data-ft="tcg" hidden>TCGplayer. Active listings come from TCGplayer.</span> Sold data, when shown, comes from an independent data service.</div></footer>
 <script>
 const $=id=>document.getElementById(id);
 /* As a home-screen app, opening a link in a new window leaves an empty "Search or enter website name" page
@@ -1531,7 +1531,7 @@ async function loadTcg(){
  catch(e){if(q!==$("q").value.trim())return;if(pinned("Condition prices unavailable ("+e.message+")."))return;tcgQ=q;TM=null;renderTcgBasic(basic,q,"Condition prices unavailable ("+e.message+"). Showing TCGplayer's overall prices instead.")}}
 $("tb").onclick=e=>{const k=e.target.dataset.t;if(!k)return;tab=k;ppZoomReset();
  [...$("tb").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===k));
- $("ebay").hidden=k!=="ebay";$("tcg").hidden=k!=="tcg";$("pf").hidden=k!=="pf";$("sv").hidden=k==="pf";if(k==="pf")return;if(k==="tcg")loadTcg();else{const q=$("q").value.trim();if(q&&q!==ebayQ)load();else draw()}};
+ $("ebay").hidden=k!=="ebay";$("tcg").hidden=k!=="tcg";$("pf").hidden=k!=="pf";$("ft").hidden=k==="pf";$("ft").querySelectorAll("[data-ft]").forEach(x=>x.hidden=x.dataset.ft!==k);$("sv").hidden=k==="pf";if(k==="pf")return;if(k==="tcg")loadTcg();else{const q=$("q").value.trim();if(q&&q!==ebayQ)load();else draw()}};
 function pillBar(id,opts,cur,on){$(id).innerHTML=opts.map(([k,l])=>`<button class="pill" type="button" data-k="${k}" aria-pressed="${k===cur}">${l}</button>`).join("");
  $(id).onclick=e=>{const k=e.target.dataset.k;if(!k)return;$(id).querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.k===k));on(k);view=null;scrub=null;draw()}}
 pillBar("ln",[["any","Any language"],["en","English"],["jp","Japanese"],["kr","Korean"],["cn","Chinese"],["other","Other"]],lmode,k=>lmode=k);
