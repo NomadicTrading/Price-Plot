@@ -2213,7 +2213,7 @@ function glTile(z, W, H, on, t = {}) {
 function glTiles(cards, picked) {
   const on = new Set((picked || []).map((x) => x.id)), W = 360, a = cards.map((x) => ({ x, g: glOf(x), v: Math.abs(glOf(x)) })).filter((z) => z.v >= 0.005).sort((p, q) => q.v - p.v);
   if (!a.length) return `<div class="sm">No card has gained or lost anything yet.</div>`;
-  const head = `<div class="gl-th"><div class="pc-lg"><span><i style="background:#1a7f37;height:10px;width:10px"></i>Up</span><span><i style="background:#c9281d;height:10px;width:10px"></i>Down</span></div>
+  const head = `<div class="gl-th"><div class="pc-lg"><span><i style="background:#1a7f37;height:10px;width:10px"></i>Profit</span><span><i style="background:#c9281d;height:10px;width:10px"></i>Loss</span></div>
       <div class="seg gl-ta" role="group" aria-label="Which cards"><button type="button" data-gl="all:" aria-pressed="${!GL.all}">Top</button><button type="button" data-gl="all:1" aria-pressed="${!!GL.all}">All ${a.length.toLocaleString()}</button></div></div>`;
   if (!GL.all) {
     // the biggest gains over the biggest losses, each side to its own scale. Selected cards always get a tile (as many
