@@ -439,12 +439,12 @@ function renderTrade(box) {
     <div class="sq-pp" id="tr-pr">${SQ_PRESETS.map((x) => `<button type="button" class="sq-pb" data-tpp="${x}" aria-pressed="${trAP() === x}">${x}%</button>`).join("")}</div></div>`}
   <div class="tr-cols">
   <div class="tr-sec tr-you"><div class="tr-h"><b>Your cards</b><span class="tr-hc"><span class="mu">${TRD.give.length} card${TRD.give.length === 1 ? "" : "s"}</span><b id="tr-tg">${money(trMath().give)}</b></span></div>
-    <div class="tr-srch"><div class="tr-add"><input id="tr-find" type="search" placeholder="Your portfolio…" value="${esc(trFind)}" autocomplete="off"><button type="button" class="pill tr-cam" data-tx="scang" aria-label="Scan your card">📷</button></div>
+    <div class="tr-srch"><div class="tr-add"><input id="tr-find" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Your portfolio…" value="${esc(trFind)}" autocomplete="off"><button type="button" class="pill tr-cam" data-tx="scang" aria-label="Scan your card">📷</button></div>
     <div class="tr-hits" id="tr-hits">${trPickHTML()}</div>
-    <input id="tr-sq-give" type="search" placeholder="…or TCGplayer" autocomplete="off"><div class="tr-hits" id="tr-sug-give">${trSugHTML("give")}</div>${trCertHTML("give")}</div>
+    <input id="tr-sq-give" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="…or TCGplayer" autocomplete="off"><div class="tr-hits" id="tr-sug-give">${trSugHTML("give")}</div>${trCertHTML("give")}</div>
     ${TRD.give.map(trRow).join("")}</div>
   <div class="tr-sec tr-them"><div class="tr-h"><b>Their cards</b><span class="tr-hc"><span class="mu">${TRD.get.length} card${TRD.get.length === 1 ? "" : "s"}</span><b id="tr-tt">${money(trMath().getMk)}</b></span></div>
-    <div class="tr-srch"><div class="tr-add"><input id="tr-sq-get" type="search" placeholder="Search TCGplayer" autocomplete="off"><button type="button" class="pill tr-cam" data-tx="scan" aria-label="Scan their card">📷</button></div>
+    <div class="tr-srch"><div class="tr-add"><input id="tr-sq-get" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search TCGplayer" autocomplete="off"><button type="button" class="pill tr-cam" data-tx="scan" aria-label="Scan their card">📷</button></div>
     <div class="tr-hits" id="tr-sug-get">${trSugHTML("get")}</div>${trCertHTML("get")}</div>
     ${TRD.get.map(trRow).join("")}</div>
   </div>
@@ -2625,7 +2625,7 @@ ${P.items.length ? `
   ${editing === "new" ? `<div class="pbx">${form({ qty: 1 })}</div>` : ""}
   ${P.items.length ? `
   ${view === "all" ? `<div class="pch">${chart()}</div>` : ""}
-  <div class="bar"><input id="pfq" type="search" placeholder="Filter by name, set, number…" value="${esc(findTxt)}" autocomplete="off"><button class="pill pf-scan" type="button" data-ps="scan" aria-label="Scan cards to select them in your portfolio">📷 Scan</button>
+  <div class="bar"><input id="pfq" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Filter by name, set, number…" value="${esc(findTxt)}" autocomplete="off"><button class="pill pf-scan" type="button" data-ps="scan" aria-label="Scan cards to select them in your portfolio">📷 Scan</button>
 </div>
   ${pffHTML(sortSelHTML())}
   <div id="pflist">${listHTML(list)}</div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}`
@@ -3958,7 +3958,7 @@ function sqDetail(ov) {
     ${saw ? `<p class="sc-saw"><span class="mu">Read:</span> ${saw}${a._by ? ` <span class="mu">(${esc(String(a._by).split(" ")[0])}${a._secs ? ", " + (+a._secs).toFixed(1) + "s" : ""})</span>` : ""}</p>` : it.aiErr ? `<p class="sc-saw" style="color:var(--dn)">${esc(it.aiErr)}. Used basic text reading instead, which can't tell printings apart.</p>` : ""}
     ${it.langNote ? `<p class="sc-saw" style="color:var(--dn)">${esc(it.langNote)}</p>` : ""}
     ${c ? `<div class="ppm-b" style="margin:0 0 12px"><button type="button" class="ppm-x" data-qc="${it.id}">See comps for ${esc(c.name)}</button></div>` : ""}
-    <form id="sq-search" class="cimp-c" style="margin:0 0 12px"><input name="q" type="search" enterkeyhint="search" value="${esc([r.name, r.n && (r.n + (r.d ? "/" + r.d : ""))].filter(Boolean).join(" "))}" placeholder="Name, number, set, e.g. Jigglypuff 134/214" aria-label="Card name and number" autocomplete="off" style="letter-spacing:0;text-transform:none"><button type="submit" class="ppm-x">Search</button></form>
+    <form id="sq-search" class="cimp-c" style="margin:0 0 12px"><input name="q" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="${esc([r.name, r.n && (r.n + (r.d ? "/" + r.d : ""))].filter(Boolean).join(" "))}" placeholder="Name, number, set, e.g. Jigglypuff 134/214" aria-label="Card name and number" autocomplete="off" style="letter-spacing:0;text-transform:none"><button type="submit" class="ppm-x">Search</button></form>
     ${sqOwnMode() && !own.length ? `<p><b>None of the matches are cards in your portfolio.</b> <span class="mu">Search again above${sqTarget === "tradeGive" ? ", or use “Add from your portfolio” in the trade" : ""}.</span></p>`
       : it.cards.length ? `<p class="mu">${sqOwnMode() ? "Tap your card (only cards in your portfolio):" : "Tap your card:"}</p><div class="sc-grid">${it.cards.map((x, i) => (sqOwnMode() && !own.includes(i)) || !gridShow.has(i) ? "" : `<button type="button" data-qp="${i}"${i === it.pick ? ' class="best"' : ""}>${i === it.pick ? `<i class="sc-best">${it.manual ? "Chosen" : it.typed ? "Top result" : a && i === 0 ? "Best match" : "Chosen"}</i>` : ""}<img src="${esc(x.image)}" alt="" loading="lazy"><b>${esc(x.name)}</b><span>${esc(x.set || "")} · ${esc(sqNum(x))}</span></button>`).join("")}</div>${gridRest > 0 ? `<button type="button" class="sug-more" data-qmore="1">Show more (${gridRest})</button>` : ""}`
       : `<p><b>${esc(it.err || "No matching cards found.")}</b></p>`}
