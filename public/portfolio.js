@@ -2284,13 +2284,13 @@ function glDotsSVG(cards, picked) {
       ${tx.map((v) => `<text x="${X(v).toFixed(1)}" y="${H - b + 15}" text-anchor="middle" class="pc-t">${tk(v)}</text>`).join("")}
       <g clip-path="url(#gl-cp)"><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/></g>
       ${d.y + 1 > d.x + 0.3 ? `<text x="${l + 8}" y="${t + 16}" class="gl-tx" fill="var(--up)">Profit</text>` : ""}${d.y < d.x + 0.7 ? `<text x="${W - r - 8}" y="${H - b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Loss</text>` : ""}
-      <text x="${l + w / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">What you paid</text>
+      <text x="${l + w / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">Price paid</text>
       ${seen.filter((z) => !hi(z)).map(dot).join("")}
       ${a1 - a0 > 0.35 ? `<text class="gl-be" text-anchor="middle" transform="translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${((-ang * 180) / Math.PI).toFixed(1)})">Break even</text>` : ""}${seen.filter(hi).map(dot).join("")}`;
 }
 function glDots(cards, picked) {
-  return `<div class="gl-dw"><div class="gl-dh"><span class="mu">What it's worth now</span><button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.d.z > 1 ? "" : " hidden"}>Reset zoom</button></div>
-    <svg class="gl-sv${GL.d.z > 1 ? " in" : ""}" viewBox="0 0 ${GD.W} ${GD.H}" role="img" aria-label="What you paid for each card against what it's worth now">${glDotsSVG(cards, picked)}</svg></div>${picked ? "" : glPick(cards, "")}`;
+  return `<div class="gl-dw"><div class="gl-dh"><span class="mu">Market value</span><button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.d.z > 1 ? "" : " hidden"}>Reset zoom</button></div>
+    <svg class="gl-sv${GL.d.z > 1 ? " in" : ""}" viewBox="0 0 ${GD.W} ${GD.H}" role="img" aria-label="Price paid for each card against its market value">${glDotsSVG(cards, picked)}</svg></div>${picked ? "" : glPick(cards, "")}`;
 }
 function glDotView(z, x, y) {
   const lim = (v) => Math.max(0, Math.min(z - 1, v)); z = Math.max(1, Math.min(GD.max, z)); if (z < 1.02) z = 1; GL.d = { z, x: lim(x), y: lim(y) };
