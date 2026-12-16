@@ -2183,15 +2183,20 @@ function glSquares(list, x, y, w, h) {
 }
 function glTiles(cards) {
   const W = 360, side = (a, max) => { a = a.map((x) => ({ x, v: Math.abs(glOf(x)) })).sort((p, q) => q.v - p.v); return Object.assign(a.slice(0, max), { all: a.length, sum: a.reduce((s, z) => s + z.v, 0) }); };
-  const U = side(cards.filter((x) => glOf(x) >= 0.005), 12), D = side(cards.filter((x) => glOf(x) <= -0.005), 8), u = U.sum, d = D.sum, H = 310;
+  const U = side(cards.filter((x) => glOf(x) >= 0.005), 12), D = side(cards.filter((x) => glOf(x) <= -0.005), 8), u = U.sum, d = D.sum, H = 390;
   if (!(u + d)) return `<div class="sm">No card has gained or lost anything yet.</div>`;
-  // the smaller side keeps at least enough height to read
-  const hu = !d ? H : !u ? 0 : Math.round(Math.min(H - 48, Math.max(48, ((H - 4) * u) / (u + d))));
-  const tile = (z, c) => { const big = z.w > 46 && z.h > 34, nm = z.x.name, amt = (c === "gu" ? "+" : "−") + "$" + Math.round(z.v).toLocaleString();
-    const st = `left:${((z.x0 / W) * 100).toFixed(2)}%;top:${z.y.toFixed(1)}px;width:calc(${((z.w / W) * 100).toFixed(2)}% - 2px);height:${Math.max(2, z.h - 2).toFixed(1)}px`, body = big ? `<b style="-webkit-line-clamp:${z.h > 64 ? 2 : 1}">${esc(nm)}</b><span>${amt}</span>` : "";
-    return `<button type="button" class="gl-t ${c}${z.w * z.h > 14000 ? " lg" : ""}${GL.sel === z.x.id ? " sel" : ""}" style="${st}" data-gl="sel:${z.x.id}" aria-label="${esc(nm)} ${amt}">${body}</button>`; };
-  const put = (a, y, h, c) => (a.length ? glSquares(a, 0, y, W, h).map((z) => tile({ ...z, x0: z.px }, c)) : []);
-  return `<div class="gl-tl" style="height:${H}px">${put(U, 0, hu, "gu").join("")}${put(D, u ? hu + 4 : 0, u ? H - hu - 4 : H, "gd").join("")}</div>${glPick(cards, `${U.all > U.length || D.all > D.length ? `Your ${[U.length && `${U.length} biggest gain${U.length > 1 ? "s" : ""}`, D.length && `${D.length} biggest loss${D.length > 1 ? "es" : ""}`].filter(Boolean).join(" and ")}. ` : ""}Bigger tile, bigger change. Tap one to see the card.`)}`;
+  // the smaller side keeps enough height for its tiles' names: one row of up to 4, two rows for more
+  const need = (n) => (n > 4 ? 104 : 52), hu = !d ? H : !u ? 0 : Math.round(Math.min(H - 4 - need(D.length), Math.max(need(U.length), ((H - 4) * u) / (u + d))));
+  // every tile gets its name and amount. Where small changes would make slivers, sizes are evened out a little, then
+  // fewer cards are shown (down to 8 a side), and only then evened out more. Bigger changes always get bigger tiles.
+  const fit = (a, y, h) => { if (!a.length) return []; let t = []; const lo = Math.min(8, a.length);
+    const go = (n, es) => es.some((e) => { t = glSquares(a.slice(0, n).map((z) => ({ ...z, amt: z.v, v: Math.pow(z.v, e) })), 0, y, W, h); return t.every((z) => z.w >= 72 && z.h >= 44); });
+    for (let n = a.length; n >= lo; n--) if (go(n, [1, 0.85, 0.7, 0.6])) return t;
+    go(lo, [0.5, 0.4, 0.3, 0.2, 0.1, 0]); return t; };
+  const TU = fit(U, 0, hu), TD = fit(D, u ? hu + 4 : 0, u ? H - hu - 4 : H);
+  const tile = (z, c) => { const nm = z.x.name, amt = (c === "gu" ? "+" : "−") + "$" + Math.round(z.amt).toLocaleString(), big = z.w * z.h > 14000 && z.w >= 100;
+    return `<button type="button" class="gl-t ${c}${big ? " gl-big" : z.w < 84 ? " gl-sm" : ""}${GL.sel === z.x.id ? " sel" : ""}" style="left:${((z.px / W) * 100).toFixed(2)}%;top:${z.y.toFixed(1)}px;width:calc(${((z.w / W) * 100).toFixed(2)}% - 2px);height:${(z.h - 2).toFixed(1)}px" data-gl="sel:${z.x.id}" aria-label="${esc(nm)} ${amt}"><b style="-webkit-line-clamp:${Math.max(1, Math.min(4, Math.floor((z.h - 2 - 10) / (big ? 18.75 : 15)) - 1))}">${esc(nm)}</b><span>${amt}</span></button>`; };
+  return `<div class="gl-tl" style="height:${H}px">${TU.map((z) => tile(z, "gu")).join("")}${TD.map((z) => tile(z, "gd")).join("")}</div>${glPick(cards, `${U.all > TU.length || D.all > TD.length ? `Your ${[TU.length && `${TU.length} biggest gain${TU.length > 1 ? "s" : ""}`, TD.length && `${TD.length} biggest loss${TD.length > 1 ? "es" : ""}`].filter(Boolean).join(" and ")}. ` : ""}Bigger tile, bigger change. Tap one to see the card.`)}`;
 }
 function glDots(cards) {
   const W = 360, H = 320, m = { l: 46, r: 8, t: 10, b: 38 }, pts = cards.map((x) => ({ x, p: x.cost * x.qty, n: unit(x) * x.qty })), mx = Math.max(1, ...pts.map((z) => Math.max(z.p, z.n))) * 1.08;
