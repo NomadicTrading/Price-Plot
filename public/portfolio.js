@@ -2352,6 +2352,19 @@ function glSelBar() {
   return `<div class="pfsel-t"><b>${p.length} selected</b><span style="flex:1"></span><button type="button" class="cs-back" data-ps="all">${all ? "Select none" : `Select all ${l.length.toLocaleString()}`}</button><button type="button" class="cs-back" data-ps="done">Done</button></div>
     <div class="gl-sb">${p.length ? `<span><b style="color:${glCol(g)}">${glAmt(g)} (${g >= 0 ? "+" : "−"}${Math.abs((g / T.cost) * 100).toFixed(1)}%)</b><span class="mu">${money(T.cost)} paid → ${money(T.costed)}</span></span><button type="button" class="pill on" data-gl="graph:1">See on graph ↑</button>` : `<span class="mu">Tap cards to see them on the graph.</span>`}</div>`;
 }
+// the next 50 cards are added by themselves as you near the end of the list (the graphs above aren't redrawn)
+let glObs = null;
+function glMoreWatch() {
+  const m = document.querySelector(".gl .gl-more"); if (glObs) glObs.disconnect(); if (!m) return;
+  if (!glObs) glObs = new IntersectionObserver((es) => {
+    if (!es.some((e) => e.isIntersecting)) return; glObs.disconnect();
+    const end = document.querySelector(".gl .gl-more"), box = document.querySelector(".gl .gl-rows"); if (!GL.open || !end || !box) return;
+    const list = glList(), from = GL.n, add = list.slice(from, from + 50); GL.n += 50;
+    box.insertAdjacentHTML("beforeend", add.map((x, i) => glRow(x, from + i)).join("")); fetchImgs(add);
+    if (GL.n >= list.length) end.remove(); else glObs.observe(end);
+  }, { rootMargin: "0px 0px 600px 0px" });
+  glObs.observe(m);
+}
 function renderGL(box) {
   const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
   const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), T = totals(cards), net = T.costed - T.cost;
@@ -2365,10 +2378,10 @@ function renderGL(box) {
     <div class="tk">${[["all", "All", cards], ["up", "Up", up], ["dn", "Down", dn]].map(([k, l, a]) => `<button class="pill" type="button" data-gl="f:${k}" aria-pressed="${GL.f === k}">${l} ${a.length}</button>`).join("")}</div>
     <div class="sm">Press and hold a card to select several and see them on the graph.</div>
     <div class="gl-rows">${rows.map(glRow).join("") || `<p class="sm">No cards here.</p>`}</div>
-    ${rows.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
-    ${list.length > rows.length ? `<button class="pill" type="button" data-gl="more:1" style="margin-top:10px">Show ${Math.min(50, list.length - rows.length)} more</button>` : ""}
+    ${list.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
+    ${list.length > rows.length ? `<div class="gl-more" aria-hidden="true"></div>` : ""}
     <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}</div>`;
-  glTileAt(); fetchImgs(rows); return true;
+  glTileAt(); fetchImgs(rows); glMoreWatch(); return true;
 }
 function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, ud: false, all: "", d: { z: 1, x: 0, y: 0 }, z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
 function glClose(viaHistory) { if (!GL.open) return; GL.open = false; editing = null; selMode = false; selIds.clear(); render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
@@ -2381,7 +2394,7 @@ document.addEventListener("click", (e) => {
     if (k === "zoom") { const t = document.querySelector(".gl-tv"); if (t) glZoomTo(t, 1, 0, 0); else glDotView(1, 0, 0); return; }
     if (k === "all") { GL.all = v; GL.z = 1; GL.sx = GL.sy = 0; } else if (k === "mode") { GL.mode = v; GL.sel = null; GL.all = ""; GL.d = { z: 1, x: 0, y: 0 }; GL.z = 1; GL.sx = GL.sy = 0; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-    else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else if (k === "sel") GL.sel = GL.sel === v ? null : v; else GL[k] = v; // a second tap on a tile lets it go
+    else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "sel") GL.sel = GL.sel === v ? null : v; else GL[k] = v; // a second tap on a tile lets it go
     const y = scrollY; render(); scrollTo(0, y); return; }
   // the paid vs. worth graph: the card whose dot is nearest the tap
   const s = e.target.closest && e.target.closest(".gl-sv"); if (!s) return;
