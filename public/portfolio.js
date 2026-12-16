@@ -1621,7 +1621,7 @@ function isSealed(x) {
 function store() { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch { status("Couldn't save on this device: storage is full."); } setTimeout(() => { if (CL) clSoon(); }, 0); }
 function hist() { try { const h = JSON.parse(localStorage.getItem(HKEY) || "{}"); return h && typeof h === "object" ? h : {}; } catch { return {}; } }
 // each day: the total, what you'd paid in (cards with a cost) and the raw / graded / sealed split, for the value chart
-function snap(date) { const h = hist(), o = owned(P.items), T = totals(o), sp = pcSplit(o), r2 = (v) => Math.round(v * 100) / 100; h[date || today()] = { v: r2(T.value), c: r2(T.cost), r: r2(sp.r), g: r2(sp.g), s: r2(sp.s) }; try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch {} }
+function snap(date) { const h = hist(), o = owned(P.items), T = totals(o), sp = pcSplit(o), r2 = (v) => Math.round(v * 100) / 100; h[date || today()] = { v: r2(T.value), c: r2(T.cost), r: r2(sp.r), g: r2(sp.g), s: r2(sp.s) }; glSave(date || today()); try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch {} }
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const num = (v) => { if (v == null || v === "") return null; if (typeof v === "number") return isFinite(v) ? v : null; const n = parseFloat(String(v).replace(/[$,\s]/g, "")); return isFinite(n) ? n : null; };
@@ -2110,6 +2110,136 @@ function chart() {
   return `${seg}${top}<div class="pc-w"><svg class="pc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Portfolio value ${since}: ${money(first)} to ${money(last)}">${body}${xl}
     <g class="pc-hov" style="display:none"><line class="pc-x" y1="${m.t}" y2="${H - m.b}"/><circle class="pc-dot" r="5"/></g></svg><div class="pc-tip" hidden></div></div>${pills}${below}`;
 }
+/* ---------- gain and loss: tap the green or red number under the portfolio total ----------
+   Every card with a price paid (in the portfolio you're looking at), what it cost against what it's worth now: a bar of
+   gains against losses, three graphs (Breakdown over time, Tiles, Paid vs. worth) and the cards themselves. */
+const GL_KEY = "pp_gl", GLH_KEY = "pp_gl_hist";
+let GL = { open: false, mode: "split", range: "all", f: "all", sel: null, hl: "", n: 50, y: 0 };
+try { const g = localStorage.getItem(GL_KEY); if (["split", "tiles", "dots"].includes(g)) GL.mode = g; } catch {}
+const glCounts = (x) => x.qty > 0 && x.cost > 0;
+const glKind = (x) => (isSealed(x) ? "s" : isGraded(x) ? "g" : "r");
+const glOf = (x) => (unit(x) - x.cost) * x.qty;
+const glSum = (a) => { const o = { r: 0, g: 0, s: 0, c: 0 }; for (const x of a) { o[glKind(x)] += unit(x) * x.qty; o.c += x.cost * x.qty; } for (const k in o) o[k] = Math.round(o[k] * 100) / 100; return o; };
+const glHist = () => { try { const h = JSON.parse(localStorage.getItem(GLH_KEY) || "null"); return h && h.d ? h : null; } catch { return null; } };
+/* Each day keeps what the cards with a price paid were worth (raw, graded, sealed) and what they cost. Days before this
+   was kept are filled in once, from when each card you have was added, at that day's prices (e: 1, drawn lighter). */
+function glSave(day) {
+  const a = P.items.filter(glCounts); let h = glHist(); if (!h && !a.length) return;
+  if (!h) { h = { from: day, d: {} };
+    const prev = (d) => { const t = new Date(d + "T12:00:00"); t.setDate(t.getDate() - 1); return pcDay(t); };
+    for (const d of new Set(a.map((x) => x.added).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d || "") && d < day))) for (const y of [prev(d), d]) { const b = a.filter((x) => !x.added || x.added <= y); if (b.length) h.d[y] = { ...glSum(b), e: 1 }; } }
+  h.d[day] = glSum(a); try { localStorage.setItem(GLH_KEY, JSON.stringify(h)); } catch {}
+}
+const glCards = () => owned(P.items).filter((x) => x.cost > 0 && (view === "all" || view === "watch" || (x.pf || "Unsorted") === view));
+const glCol = (v) => `var(${v >= 0 ? "--up" : "--dn"})`;
+const glAmt = (v) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
+const glPaid = (x) => `${x.qty > 1 ? x.qty + " × " : ""}${money(x.cost)} paid → ${x.mkt == null && !(x.ovr > 0) ? "no price yet, counts as $0" : money(unit(x))}`;
+function glSplitChart(cards) {
+  const h = glHist(), td = today(), days = { ...(h ? h.d : {}), [td]: glSum(cards) };
+  let all = Object.entries(days).filter(([d]) => d <= td).sort((a, b) => a[0].localeCompare(b[0])).map(([d, x]) => ({ d, ...x, v: x.r + x.g + x.s, t: Date.parse(d + "T12:00:00") })).filter((r) => r.t > 0);
+  if (all.length < 2) return `<div class="sm">This graph starts today. Each day your prices update, another point is added.</div>`;
+  const R = PC_R.find((r) => r[0] === GL.range) || PC_R[PC_R.length - 1], from = R[2] ? Date.now() - R[2] * 864e5 : 0;
+  let rows = all.filter((r) => r.t >= from); const before = all.filter((r) => r.t < from).pop();
+  if (before) rows = [{ ...before, t: from, carried: true }, ...rows]; if (rows.length < 2) rows = all.slice(-2);
+  const W = 360, H = 200, m = { l: 4, r: 42, t: 12, b: 22 }, t0 = rows[0].t, t1 = rows[rows.length - 1].t, hi = Math.max(1, ...rows.map((r) => Math.max(r.v, r.c))) * 1.12;
+  const X = (t) => m.l + ((t - t0) / (t1 - t0 || 1)) * (W - m.l - m.r), Y = (v) => m.t + (1 - v / hi) * (H - m.t - m.b), pt = (r, v) => `${X(r.t).toFixed(1)},${Y(v).toFixed(1)}`;
+  const step = pcStep(hi); let grid = ""; for (let g = 0; g <= hi; g += step) grid += `<line x1="${m.l}" x2="${W - m.r + 4}" y1="${Y(g).toFixed(1)}" y2="${Y(g).toFixed(1)}" class="pc-g"/><text x="${W - m.r + 8}" y="${(Y(g) + 4).toFixed(1)}" class="pc-t">${pcK(g)}</text>`;
+  const hl = PC_NAME[GL.hl] ? GL.hl : "", up = PC.order.slice().reverse(), O = hl ? [hl, ...up.filter((k) => k !== hl)] : up;
+  const at = (r, n) => O.slice(0, n).reduce((a, k) => a + r[k], 0);
+  const layers = (a, op) => O.map((k, n) => `<path d="M${a.map((r) => pt(r, at(r, n + 1))).join("L")}L${a.slice().reverse().map((r) => pt(r, at(r, n))).join("L")}Z" fill="${pcC(k)}" fill-opacity="${hl && k !== hl ? ".12" : op}"/>`).join("");
+  // filled-in days lightly, saved days at full strength (the first saved day joins the two)
+  const i = rows.findIndex((r) => !r.e), A = rows.slice(0, i + 1), B = rows.slice(i), last = rows[rows.length - 1], col = glCol(last.v - last.c);
+  pcNow = { rows, X, Y, W, H, m, mode: "gl", paid: rows.map((r) => r.c) };
+  const now = {}; for (const k of PC.order) { const c = cards.filter((x) => glKind(x) === k); now[k] = { v: c.reduce((a, x) => a + unit(x) * x.qty, 0), g: c.reduce((a, x) => a + glOf(x), 0), n: c.length }; }
+  return `<div class="pc-lg"><span><i style="background:${col}"></i>Worth</span><span><i class="dash" style="border-color:var(--fg)"></i>Paid</span></div>
+    <div class="pc-w"><svg class="pc-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cards with a price paid: worth ${money(last.v)}, paid ${money(last.c)}">${grid}${A.length > 1 ? layers(A, ".38") : ""}${B.length > 1 ? layers(B, ".85") : ""}
+      ${hl ? "" : `<path d="M${rows.map((r) => pt(r, r.v)).join("L")}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`}
+      <path d="M${rows.map((r) => pt(r, r.c)).join("L")}" fill="none" stroke="var(--fg)" stroke-width="1.8" stroke-dasharray="5 4"/>
+      ${[[t0, "start"], [(t0 + t1) / 2, "middle"], [t1, "end"]].map(([t, a]) => `<text x="${X(t).toFixed(1)}" y="${H - 6}" text-anchor="${a}" class="pc-t">${pcD(t)}</text>`).join("")}
+      <g class="pc-hov" style="display:none"><line class="pc-x" y1="${m.t}" y2="${H - m.b}"/><circle class="pc-dot" r="5"/></g></svg><div class="pc-tip" hidden></div></div>
+    <div class="seg pc-rng" role="group" aria-label="Time range">${PC_R.map(([k, l]) => `<button type="button" data-gl="range:${k}" aria-pressed="${R[0] === k}">${l}</button>`).join("")}</div>
+    <div class="pc-chips">${PC.order.map((k) => `<button type="button" data-gl="hl:${k}" aria-pressed="${hl === k}" class="${hl && hl !== k ? "off" : ""}"><span><i style="background:${pcC(k)}"></i>${PC_NAME[k]}</span><b>${money(now[k].v)}</b>${now[k].n ? `<small style="color:${glCol(now[k].g)}">${glAmt(now[k].g)}</small>` : ""}</button>`).join("")}</div>
+    ${A.length > 1 ? `<p class="pc-n mu">Saved daily since ${pcD(Date.parse(h.from + "T12:00:00"), true)}. The lighter part before that is the cards you'd added by then, at that day's prices.</p>` : ""}`;
+}
+// rectangles filling w × h, each sized by its value (largest first), kept as square as they can be
+function glSquares(list, x, y, w, h) {
+  const out = [], tot = list.reduce((a, z) => a + z.v, 0); let q = list.map((z) => ({ ...z, a: (z.v / tot) * w * h }));
+  const worst = (row, side) => { const s = row.reduce((a, z) => a + z.a, 0); return Math.max(...row.map((z) => Math.max((side * side * z.a) / (s * s), (s * s) / (side * side * z.a)))); };
+  while (q.length) {
+    const side = Math.min(w, h), row = [q.shift()]; while (q.length && worst([...row, q[0]], side) <= worst(row, side)) row.push(q.shift());
+    const t = row.reduce((a, z) => a + z.a, 0) / side; let p = 0;
+    for (const z of row) { const l = z.a / t; out.push(w >= h ? { ...z, px: x, y: y + p, w: t, h: l } : { ...z, px: x + p, y, w: l, h: t }); p += l; }
+    if (w >= h) { x += t; w -= t; } else { y += t; h -= t; }
+  }
+  return out;
+}
+function glTiles(cards) {
+  const W = 360, side = (a, max) => { a = a.map((x) => ({ x, v: Math.abs(glOf(x)) })).sort((p, q) => q.v - p.v); return Object.assign(a.slice(0, max), { all: a.length, sum: a.reduce((s, z) => s + z.v, 0) }); };
+  const U = side(cards.filter((x) => glOf(x) >= 0.005), 12), D = side(cards.filter((x) => glOf(x) <= -0.005), 8), u = U.sum, d = D.sum, H = 310;
+  if (!(u + d)) return `<div class="sm">No card has gained or lost anything yet.</div>`;
+  // the smaller side keeps at least enough height to read
+  const hu = !d ? H : !u ? 0 : Math.round(Math.min(H - 48, Math.max(48, ((H - 4) * u) / (u + d))));
+  const tile = (z, c) => { const big = z.w > 46 && z.h > 34, nm = z.x.name, amt = (c === "gu" ? "+" : "−") + "$" + Math.round(z.v).toLocaleString();
+    const st = `left:${((z.x0 / W) * 100).toFixed(2)}%;top:${z.y.toFixed(1)}px;width:calc(${((z.w / W) * 100).toFixed(2)}% - 2px);height:${Math.max(2, z.h - 2).toFixed(1)}px`, body = big ? `<b style="-webkit-line-clamp:${z.h > 64 ? 2 : 1}">${esc(nm)}</b><span>${amt}</span>` : "";
+    return `<button type="button" class="gl-t ${c}${z.w * z.h > 14000 ? " lg" : ""}${GL.sel === z.x.id ? " sel" : ""}" style="${st}" data-gl="sel:${z.x.id}" aria-label="${esc(nm)} ${amt}">${body}</button>`; };
+  const put = (a, y, h, c) => (a.length ? glSquares(a, 0, y, W, h).map((z) => tile({ ...z, x0: z.px }, c)) : []);
+  return `<div class="gl-tl" style="height:${H}px">${put(U, 0, hu, "gu").join("")}${put(D, u ? hu + 4 : 0, u ? H - hu - 4 : H, "gd").join("")}</div>${glPick(cards, `${U.all > U.length || D.all > D.length ? `Your ${[U.length && `${U.length} biggest gain${U.length > 1 ? "s" : ""}`, D.length && `${D.length} biggest loss${D.length > 1 ? "es" : ""}`].filter(Boolean).join(" and ")}. ` : ""}Bigger tile, bigger change. Tap one to see the card.`)}`;
+}
+function glDots(cards) {
+  const W = 360, H = 320, m = { l: 46, r: 8, t: 10, b: 38 }, pts = cards.map((x) => ({ x, p: x.cost * x.qty, n: unit(x) * x.qty })), mx = Math.max(1, ...pts.map((z) => Math.max(z.p, z.n))) * 1.08;
+  // both axes squeeze high prices the same way, so cheap cards spread out and the break-even line stays straight
+  const f = (v) => Math.sqrt(v / mx), X = (v) => m.l + f(v) * (W - m.l - m.r), Y = (v) => H - m.b - f(v) * (H - m.t - m.b);
+  const ticks = [0]; for (let e = 1; e <= mx; e *= 10) for (const k of [1, 2.5, 5]) { const v = k * e; if (v <= mx && X(v) - X(ticks[ticks.length - 1]) >= 46 && v % 1 === 0) ticks.push(v); }
+  const tk = (v) => (v >= 1e4 ? "$" + v / 1e3 + "k" : "$" + v.toLocaleString()), a = `${X(0)},${Y(0)}`, b = `${X(mx)},${Y(mx)}`;
+  const sel = pts.find((z) => z.x.id === GL.sel), dot = (z) => `<circle cx="${X(z.p).toFixed(1)}" cy="${Y(z.n).toFixed(1)}" r="${z === sel ? 8 : pts.length > 80 ? 4 : 6}" fill="${glCol(z.n - z.p)}" stroke="${z === sel ? "#F59E0B" : "var(--bg)"}" stroke-width="${z === sel ? 3 : 1.5}"/>`;
+  return `<svg class="gl-sv" viewBox="0 0 ${W} ${H}" role="img" aria-label="What you paid for each card against what it's worth now">
+      <polygon points="${a} ${b} ${X(0)},${Y(mx)}" fill="var(--up)" fill-opacity=".08"/><polygon points="${a} ${b} ${X(mx)},${Y(0)}" fill="var(--dn)" fill-opacity=".07"/>
+      ${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="pc-g"/><text x="${m.l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="pc-t">${tk(v)}</text><text x="${X(v).toFixed(1)}" y="${H - m.b + 15}" text-anchor="middle" class="pc-t">${tk(v)}</text>`).join("")}
+      <line x1="${X(0)}" y1="${Y(0)}" x2="${X(mx)}" y2="${Y(mx)}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="${m.l + 8}" y="${m.t + 16}" class="gl-tx" fill="var(--up)">Worth more than you paid</text><text x="${W - m.r - 8}" y="${H - m.b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Worth less</text>
+      <text x="${(m.l + W - m.r) / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">What you paid</text>
+      ${pts.filter((z) => z !== sel).map(dot).join("")}${sel ? dot(sel) : ""}</svg>${glPick(cards, "Each dot is a card, higher is worth more now. Tap one to see which.")}`;
+}
+function glPick(cards, hint) {
+  const x = cards.find((y) => y.id === GL.sel); if (!x) return `<p class="pc-n mu">${hint}</p>`; const g = glOf(x);
+  return `<button type="button" class="gl-pk" data-gl="open:${x.id}"><span><b>${esc(x.name)}</b><span class="mu">${glPaid(x)}</span></span><b style="color:${glCol(g)}">${glAmt(g)} ›</b></button>`;
+}
+function renderGL(box) {
+  const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
+  const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), add = (a) => a.reduce((s, x) => s + g(x), 0), u = add(up), d = -add(dn), T = totals(cards), net = T.costed - T.cost;
+  const one = view !== "all" && view !== "watch", modes = [...(one ? [] : [["split", "Breakdown"]]), ["tiles", "Tiles"], ["dots", "Paid vs. worth"]], mode = modes.some(([k]) => k === GL.mode) ? GL.mode : modes[0][0];
+  const list = (GL.f === "up" ? up : GL.f === "dn" ? dn : cards).slice().sort((a, b) => (GL.f === "dn" ? g(a) - g(b) : g(b) - g(a))), rows = list.slice(0, GL.n);
+  box.innerHTML = `<div class="gl"><div class="cdx-top gl-top"><button class="pill" type="button" data-gl="back">‹ Portfolio</button><h3>Gain and loss</h3></div>
+    <div class="gl-sum"><span class="mu">${cards.length.toLocaleString()} ${cards.length === 1 ? "entry" : "entries"} with a price paid${one ? " in " + esc(view) : ""}</span><b style="color:${glCol(net)}">${glAmt(net)}</b><span class="mu">${money(T.cost)} paid, now worth <b>${money(T.costed)}</b></span></div>
+    ${u + d > 0 ? `<div class="gl-bar" aria-hidden="true">${u ? `<i style="flex:${u};background:var(--up)"></i>` : ""}${d ? `<i style="flex:${d};background:var(--dn)"></i>` : ""}</div>` : ""}
+    <div class="gl-ud"><span><b style="color:var(--up)">+${money(u)}</b> on ${up.length} up</span><span><b style="color:var(--dn)">−${money(d)}</b> on ${dn.length} down</span></div>
+    <div class="seg pc-mode" role="group" aria-label="Graph">${modes.map(([k, l]) => `<button type="button" data-gl="mode:${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>
+    <div class="gl-ch">${mode === "split" ? glSplitChart(cards) : mode === "tiles" ? glTiles(cards) : glDots(cards)}</div>
+    <div class="tk">${[["all", "All", cards], ["up", "Up", up], ["dn", "Down", dn]].map(([k, l, a]) => `<button class="pill" type="button" data-gl="f:${k}" aria-pressed="${GL.f === k}">${l} ${a.length}</button>`).join("")}</div>
+    <div>${rows.map((x) => { const v = g(x), p = x.img; return `<button type="button" class="gl-r" data-gl="open:${x.id}"><span class="gl-i">${p ? `<img src="${esc(p)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
+      <span class="gl-m"><span><b>${esc(x.name)}</b> ${condBadge(x)}</span><span class="mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</span><span class="mu">${glPaid(x)}</span></span>
+      <span class="gl-v" style="color:${glCol(v)}"><b>${glAmt(v)}</b><span>${v >= 0 ? "+" : "−"}${Math.abs((v / (x.cost * x.qty)) * 100).toFixed(1)}%</span></span></button>`; }).join("") || `<p class="sm">No cards here.</p>`}</div>
+    ${list.length > rows.length ? `<button class="pill" type="button" data-gl="more:1" style="margin-top:10px">Show ${Math.min(50, list.length - rows.length)} more</button>` : ""}
+    <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div></div>`;
+  fetchImgs(rows); return true;
+}
+function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, y: scrollY }; editing = null; if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
+function glClose(viaHistory) { if (!GL.open) return; GL.open = false; render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
+addEventListener("popstate", () => { const s = history.state; if (GL.open && !(s && (s.ppg || s.ppd))) glClose(true); });
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest(".gl [data-gl]");
+  if (b) { const [k, v] = b.dataset.gl.split(/:(.*)/);
+    if (k === "back") return glClose(); if (k === "open") return openDetail(v);
+    if (k === "mode") { GL.mode = v; GL.sel = null; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
+    else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else GL[k] = v;
+    const y = scrollY; render(); scrollTo(0, y); return; }
+  // the paid vs. worth graph: the card whose dot is nearest the tap
+  const s = e.target.closest && e.target.closest(".gl-sv"); if (!s) return;
+  const bx = s.getBoundingClientRect(), x = e.clientX, y0 = e.clientY; let best = null, bd = 30;
+  const cs = [...s.querySelectorAll("circle")], cards = glCards(), ord = [...cards.filter((c) => c.id !== GL.sel), ...cards.filter((c) => c.id === GL.sel)];
+  cs.forEach((c, i) => { const q = Math.hypot(bx.left + (+c.getAttribute("cx") / 360) * bx.width - x, bx.top + (+c.getAttribute("cy") / 320) * bx.height - y0); if (q < bd) { bd = q; best = ord[i]; } });
+  if (best) { GL.sel = best.id; const y = scrollY; render(); scrollTo(0, y); }
+});
 // any color, from the color wheel
 document.addEventListener("input", (e) => { if (!e.target.dataset || !e.target.dataset.pccu || !PC.pick) return; PC.cols[PC.pick] = e.target.value; pcSave();
   const box = document.querySelector(".pch"); if (box) { box.innerHTML = chart(); } });
@@ -2154,7 +2284,7 @@ function pcHover(svg, cx) {
   let best = 0; for (let i = 1; i < N.rows.length; i++) if (Math.abs(N.X(N.rows[i].t) - x) < Math.abs(N.X(N.rows[best].t) - x)) best = i;
   const r = N.rows[best], px = N.X(r.t), py = N.Y(r.v), g = svg.querySelector(".pc-hov"), tip = svg.parentNode.querySelector(".pc-tip");
   g.style.display = ""; const ln = g.querySelector(".pc-x"); ln.setAttribute("x1", px); ln.setAttribute("x2", px); const d = g.querySelector(".pc-dot"); d.setAttribute("cx", px); d.setAttribute("cy", py);
-  const extra = N.mode === "paid" ? ` · paid ${money(N.paid[best])}` : N.mode === "split" && N.split && N.split[best] ? (({ r: a, g: b, s: c, est }) => ` · raw ${pcK(a)} · graded ${pcK(b)} · sealed ${pcK(c)}${est ? " (est.)" : ""}`)(N.split[best]) : "";
+  const extra = N.mode === "gl" ? ` · paid ${money(N.paid[best])} · ${r.v >= N.paid[best] ? "+" : "−"}${money(Math.abs(r.v - N.paid[best]))}` : N.mode === "paid" ? ` · paid ${money(N.paid[best])}` : N.mode === "split" && N.split && N.split[best] ? (({ r: a, g: b, s: c, est }) => ` · raw ${pcK(a)} · graded ${pcK(b)} · sealed ${pcK(c)}${est ? " (est.)" : ""}`)(N.split[best]) : "";
   tip.hidden = false; tip.innerHTML = `<b>${money(r.v)}</b> <span class="mu">${pcD(r.t, true)}${r.carried ? " (last saved before)" : ""}${extra}</span>`;
   const left = Math.max(0, Math.min(box.width - tip.offsetWidth, (px / N.W) * box.width - tip.offsetWidth / 2)); tip.style.left = left + "px";
 }
@@ -2295,13 +2425,14 @@ function render() {
   if (detail) { const x = detailItem(); if (x) return renderDetail(box, x); detail = null; }
   if (!(tradeOpen && trView === "hist" && trDet)) trFrom = null;
   if (tradeOpen) { if (trView === "saved") return renderSaved(box); if (trView === "hist") { const r = trDet && TH.find((x) => x.id === trDet); if (r) return renderHistDetail(box, r); trDet = null; return renderHist(box); } return renderTrade(box); }
+  if (GL.open && renderGL(box)) return;
   const o = owned(P.items), T = totals(o), pfs = [...new Set(o.map((x) => x.pf || "Unsorted"))].sort(), w = P.items.filter((x) => x.watch).length;
   if (view !== "all" && view !== "watch" && !pfs.includes(view)) view = "all";
   const list = filtered(), V = view === "all" || view === "watch" ? T : totals(o.filter((x) => (x.pf || "Unsorted") === view));
   const gl = V.cost > 0 ? V.costed - V.cost : null;
   box.innerHTML = `<div id="pfh"><div class="pt1"><span class="mu">${view === "all" ? "Total portfolio value" : view === "watch" ? "Watchlist" : esc(view)}</span>
    <b>${view === "watch" ? w + " card" + (w === 1 ? "" : "s") : money(V.value)}</b>
-   ${view !== "watch" && gl != null ? `<span style="color:var(${gl >= 0 ? "--up" : "--dn"});font-weight:600">${gl >= 0 ? "▲ +" : "▼ −"}${money(Math.abs(gl))} <span class="mu">on cards with a cost (${money(V.cost)} paid)</span></span>` : ""}</div>
+   ${view !== "watch" && gl != null ? `<span class="gl-l" style="color:var(${gl >= 0 ? "--up" : "--dn"});font-weight:600"><button type="button" class="gl-b" data-pa="gl" aria-label="${gl >= 0 ? "Up" : "Down"} ${money(Math.abs(gl))}: see the cards behind it">${gl >= 0 ? "▲ +" : "▼ −"}${money(Math.abs(gl))} ›</button> <span class="mu">on cards with a cost (${money(V.cost)} paid)</span></span>` : ""}</div>
    ${view !== "watch" ? `<div class="pst"><span><b>${(V.n - V.sealed - V.graded).toLocaleString()}</b> raw card${V.n - V.sealed - V.graded === 1 ? "" : "s"}</span><span><b>${V.graded}</b> graded</span><span><b>${V.sealed}</b> sealed</span><span><b>${pfs.length}</b> portfolio${pfs.length === 1 ? "" : "s"}</span>${P.asOf ? `<span>Prices as of <b>${esc(P.asOf)}</b></span>` : ""}</div>` : ""}</div>
 ${P.items.length ? `
   <div class="tk" id="pfv">${[["all", "All"], ...pfs.map((p) => [p, p]), ...(w ? [["watch", "Watchlist (" + w + ")"]] : [])].map(([k, l]) => `<button class="pill" type="button" data-pv="${esc(k)}" aria-pressed="${k === view}">${esc(l)}${k !== "all" && k !== "watch" ? ` <span class="mu">${money(totals(o.filter((x) => (x.pf || "Unsorted") === k)).value)}</span>` : ""}</button>`).join("")}</div>
@@ -4190,11 +4321,12 @@ document.addEventListener("click", (e) => {
   else if (d.cx2) cimpAction(d.cx2);
   else if (d.pa === "add") { editing = "new"; render(); }
   else if (d.pa === "coll") clPanel("link");
+  else if (d.pa === "gl") glShow();
   else if (d.pa === "trade") { tradeOpen = true; editing = null; render(); scrollTo(0, 0); }
   else if (d.pa === "more") { shown += PAGE; render(); }
   else if (d.pa === "export") exportCSV();
   else if (d.pa === "undo") { modal({ title: "Undo the last import?", text: "Your portfolio goes back to how it was just before it. Changes you've made since then are undone too.", buttons: [{ label: "Undo", value: true, kind: "danger" }, { label: "Keep", value: false, kind: "primary" }] }).then((v) => { if (v) undoImport(); }); }
-  else if (d.pa === "clear") { if (confirm("Remove every card from your portfolio on this device? Export a CSV first if you want a backup.")) { P = { items: [], asOf: null }; store(); try { localStorage.removeItem(HKEY); } catch {} render(); } }
+  else if (d.pa === "clear") { if (confirm("Remove every card from your portfolio on this device? Export a CSV first if you want a backup.")) { P = { items: [], asOf: null }; store(); try { localStorage.removeItem(HKEY); } catch {} try { localStorage.removeItem(GLH_KEY); } catch {} render(); } }
 });
 document.addEventListener("change", (e) => {
   if ((e.target.id === "pff" || e.target.id === "pff2") && e.target.files[0]) { onFile(e.target.files[0]); e.target.value = ""; }
