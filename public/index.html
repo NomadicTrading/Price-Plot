@@ -124,6 +124,8 @@ svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:no
 #trd{background:var(--soft);border-radius:8px;padding:8px 12px;margin-top:10px;min-height:44px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13.5px}#trd span{color:var(--mut);font-size:12.5px}
 .tci,.tc .tc-r img.tci{width:100%;height:auto;border-radius:8px;flex:none;align-self:center;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .btn.o{background:var(--bg);color:var(--fg);border:1px solid var(--bd)}
+/* on the Portfolio tab, only under the main list (not trades, a card's page or gain and loss) */
+body:has(#pf:not([hidden])):not(:has(#pflist)) footer{display:none}
 footer{border-top:1px solid var(--line);margin-top:22px;padding:12px 0;color:var(--mut);font-size:12px}
 .thm{flex:none;margin-left:auto;font-size:13.5px;padding:3px}.thm button{padding:6px 12px}
 /* portfolio */
@@ -547,7 +549,7 @@ label.pill{display:inline-block}
 <div id="tcg" hidden></div>
 <div id="pf" hidden></div>
 </main>
-<footer id="ft"><div class="wrap">Not affiliated with or endorsed by <span data-ft="ebay">eBay Inc. Active listings come from eBay. Sold data, when shown, comes from an independent data service.</span><span data-ft="tcg" hidden>TCGplayer. Active listings come from TCGplayer. Raw card sales come from TCGplayer. Graded sales come from PokeInvest and other independent data services.</span></div></footer>
+<footer id="ft"><div class="wrap"><span data-ft="ebay">Not affiliated with or endorsed by eBay Inc. Active listings come from eBay. Sold data, when shown, comes from an independent data service.</span><span data-ft="tcg" hidden>Active listings come from TCGplayer. Raw card sales come from TCGplayer. Graded sales come from PokeInvest and other independent data services.</span></div></footer>
 <script>
 const $=id=>document.getElementById(id);
 /* As a home-screen app, opening a link in a new window leaves an empty "Search or enter website name" page
@@ -1531,7 +1533,7 @@ async function loadTcg(){
  catch(e){if(q!==$("q").value.trim())return;if(pinned("Condition prices unavailable ("+e.message+")."))return;tcgQ=q;TM=null;renderTcgBasic(basic,q,"Condition prices unavailable ("+e.message+"). Showing TCGplayer's overall prices instead.")}}
 $("tb").onclick=e=>{const k=e.target.dataset.t;if(!k)return;tab=k;ppZoomReset();
  [...$("tb").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.t===k));
- $("ebay").hidden=k!=="ebay";$("tcg").hidden=k!=="tcg";$("pf").hidden=k!=="pf";$("ft").hidden=k==="pf";$("ft").querySelectorAll("[data-ft]").forEach(x=>x.hidden=x.dataset.ft!==k);$("sv").hidden=k==="pf";if(k==="pf")return;if(k==="tcg")loadTcg();else{const q=$("q").value.trim();if(q&&q!==ebayQ)load();else draw()}};
+ $("ebay").hidden=k!=="ebay";$("tcg").hidden=k!=="tcg";$("pf").hidden=k!=="pf";$("ft").querySelectorAll("[data-ft]").forEach(x=>x.hidden=(x.dataset.ft==="ebay")!==(k==="ebay"));$("sv").hidden=k==="pf";if(k==="pf")return;if(k==="tcg")loadTcg();else{const q=$("q").value.trim();if(q&&q!==ebayQ)load();else draw()}};
 function pillBar(id,opts,cur,on){$(id).innerHTML=opts.map(([k,l])=>`<button class="pill" type="button" data-k="${k}" aria-pressed="${k===cur}">${l}</button>`).join("");
  $(id).onclick=e=>{const k=e.target.dataset.k;if(!k)return;$(id).querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.k===k));on(k);view=null;scrub=null;draw()}}
 pillBar("ln",[["any","Any language"],["en","English"],["jp","Japanese"],["kr","Korean"],["cn","Chinese"],["other","Other"]],lmode,k=>lmode=k);
