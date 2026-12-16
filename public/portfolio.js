@@ -2333,7 +2333,7 @@ function glBar() {
   let bar, l, r, next;
   if (GL.ud) {
     const up = a.filter((x) => glOf(x) >= 0.005), dn = a.filter((x) => glOf(x) <= -0.005), add = (q) => Math.abs(q.reduce((s, x) => s + glOf(x), 0)), u = add(up), d = add(dn);
-    bar = seg(u, "--up") + seg(d, "--dn"); l = lab("--up", "+" + money(u), `on ${up.length} up`); r = lab("--dn", "−" + money(d), `on ${dn.length} down`); next = "paid and profit";
+    bar = seg(u, "--up") + seg(d, "--dn"); l = lab("--up", "+" + money(u), `on ${up.length}`); r = lab("--dn", "−" + money(d), `on ${dn.length}`); next = "paid and profit";
   } else {
     const T = totals(a), g = T.costed - T.cost;
     // at a loss, the faded end is the part of what you paid that's gone
