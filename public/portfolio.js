@@ -2114,7 +2114,7 @@ function chart() {
    Every card with a price paid (in the portfolio you're looking at), what it cost against what it's worth now: a bar of
    gains against losses, three graphs (Breakdown over time, Tiles, Paid vs. worth) and the cards themselves. */
 const GL_KEY = "pp_gl", GLH_KEY = "pp_gl_hist";
-let GL = { open: false, mode: "split", range: "all", f: "all", sel: null, hl: "", n: 50, y: 0 };
+let GL = { open: false, d: { z: 1, x: 0, y: 0 }, mode: "split", range: "all", f: "all", sel: null, hl: "", n: 50, y: 0 };
 try { const g = localStorage.getItem(GL_KEY); if (["split", "tiles", "dots"].includes(g)) GL.mode = g; } catch {}
 const glCounts = (x) => x.qty > 0 && x.cost > 0;
 const glKind = (x) => (isSealed(x) ? "s" : isGraded(x) ? "g" : "r");
@@ -2232,7 +2232,8 @@ function glTiles(cards, picked) {
 }
 // the zoomed map stays where you scrolled it when the page redraws
 document.addEventListener("scroll", (e) => { const t = e.target; if (t.classList && t.classList.contains("gl-tv") && t.isConnected && !t.pinch) { GL.sx = t.scrollLeft; GL.sy = t.scrollTop; } }, true);
-function glTileAt() { const t = document.querySelector(".gl-tv"); if (!t) return; t.scrollLeft = GL.sx || 0; t.scrollTop = GL.sy || 0; if (!t.ready) { t.ready = true; glPinch(t); } }
+function glTileAt() { const q = document.querySelector(".gl-sv"); if (q && !q.ready) { q.ready = true; glDotPinch(q); }
+  const t = document.querySelector(".gl-tv"); if (!t) return; t.scrollLeft = GL.sx || 0; t.scrollTop = GL.sy || 0; if (!t.ready) { t.ready = true; glPinch(t); } }
 // set the zoom for good: sizes and words are laid out again, so they're sharp
 function glZoomTo(t, z, sx, sy) {
   const m = t.firstElementChild, lim = (v, n) => Math.max(0, Math.min(n, v)); z = lim(z, GL.zm); if (z < 1.02) z = 1;
@@ -2255,22 +2256,61 @@ function glPinch(t) {
   // a trackpad pinch on a computer (or Ctrl and the wheel)
   t.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); const r = t.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, z0 = GL.z || 1, z = Math.max(1, Math.min(GL.zm, z0 * Math.exp(-e.deltaY * 0.01))); glZoomTo(t, z, ((t.scrollLeft + x) / z0) * z - x, ((t.scrollTop + y) / z0) * z - y); }, { passive: false });
 }
+/* Paid vs. worth. Pinch to zoom: the dollar scales change and the dots stay a tappable size. GL.d is the view: z how far
+   in, x and y how far along (in graph widths and heights). */
+const GD = { W: 360, H: 320, l: 46, r: 8, t: 10, b: 38, max: 40 }; GD.w = GD.W - GD.l - GD.r; GD.h = GD.H - GD.t - GD.b;
+// round dollar amounts between two prices, far enough apart to read
+function glTicks(v0, v1, at, gap) {
+  const c = []; if (v0 <= 0) c.push(0);
+  if (v1 > v0 * 4) { for (let e = 0.01; e <= v1; e *= 10) for (const k of [1, 2.5, 5]) { const v = +(k * e).toFixed(3); if (v >= v0 && v <= v1 && +v.toFixed(2) === v) c.push(v); } }
+  else { const st = Math.max(0.01, pcStep(v1 - v0)); for (let v = Math.ceil(v0 / st) * st; v <= v1; v += st) c.push(+v.toFixed(2)); }
+  const out = []; for (const v of c) if (!out.length || Math.abs(at(v) - at(out[out.length - 1])) >= gap) out.push(v); return out;
+}
+function glDotsSVG(cards, picked) {
+  const on = new Set((picked || []).map((x) => x.id)), { W, H, l, r, t, b, w, h } = GD, d = GL.d;
+  const pts = cards.map((x) => ({ x, p: x.cost * x.qty, n: unit(x) * x.qty })), mx = Math.max(1, ...pts.map((z) => Math.max(z.p, z.n))) * 1.08;
+  // both scales squeeze high prices the same way, so cheap cards spread out and the break-even line stays straight
+  const f = (v) => Math.sqrt(v / mx) * d.z, X = (v) => l + (f(v) - d.x) * w, Y = (v) => H - b - (f(v) - d.y) * h, val = (q) => Math.pow(Math.max(0, q) / d.z, 2) * mx;
+  const tk = (v) => (v >= 1e4 ? "$" + +(v / 1e3).toFixed(1) + "k" : "$" + (v % 1 ? v.toFixed(2) : v.toLocaleString()));
+  const tx = glTicks(val(d.x), val(d.x + 1), X, 46), ty = glTicks(val(d.y), val(d.y + 1), Y, 30);
+  // the break-even line, where it crosses the view, with its name running along underneath
+  const a0 = Math.max(d.x, d.y), a1 = Math.min(d.x + 1, d.y + 1), P = (q) => [l + (q - d.x) * w, H - b - (q - d.y) * h], A = P(0), B = P(d.z), ang = Math.atan2(h, w), m = P(a0 + (a1 - a0) * 0.74), bx = m[0] + Math.sin(ang) * 14, by = m[1] + Math.cos(ang) * 14;
+  const hi = (z) => (on.size ? on.has(z.x.id) : z.x.id === GL.sel), grow = Math.min(2, Math.log2(d.z) * 0.7), small = (pts.length > 80 ? 4 : 6) + grow, big = (on.size > 12 ? 6 : 8) + grow / 2;
+  const dot = (z) => `<circle data-id="${z.x.id}" cx="${X(z.p).toFixed(1)}" cy="${Y(z.n).toFixed(1)}" r="${(hi(z) ? big : small).toFixed(1)}" fill="${glCol(z.n - z.p)}" stroke="${hi(z) ? "#F59E0B" : "var(--bg)"}" stroke-width="${hi(z) ? 3 : 1.5}"${on.size && !hi(z) ? ' opacity=".22"' : ""}/>`;
+  const seen = pts.filter((z) => { const q = X(z.p), y = Y(z.n); return q >= l - 1 && q <= W - r + 1 && y >= t - 1 && y <= H - b + 1; });
+  return `<clipPath id="gl-cp"><rect x="${l}" y="${t}" width="${w}" height="${h}"/></clipPath>
+      <g clip-path="url(#gl-cp)"><polygon points="${A} ${B} ${A[0]},${B[1]}" fill="var(--up)" fill-opacity=".08"/><polygon points="${A} ${B} ${B[0]},${A[1]}" fill="var(--dn)" fill-opacity=".07"/></g>
+      ${ty.map((v) => `<line x1="${l}" x2="${W - r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="pc-g"/><text x="${l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="pc-t">${tk(v)}</text>`).join("")}
+      ${tx.map((v) => `<text x="${X(v).toFixed(1)}" y="${H - b + 15}" text-anchor="middle" class="pc-t">${tk(v)}</text>`).join("")}
+      <g clip-path="url(#gl-cp)"><line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/></g>
+      ${d.y + 1 > d.x + 0.3 ? `<text x="${l + 8}" y="${t + 16}" class="gl-tx" fill="var(--up)">Worth more than you paid</text>` : ""}${d.y < d.x + 0.7 ? `<text x="${W - r - 8}" y="${H - b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Worth less</text>` : ""}
+      <text x="${l + w / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">What you paid</text>
+      ${seen.filter((z) => !hi(z)).map(dot).join("")}
+      ${a1 - a0 > 0.35 ? `<text class="gl-be" text-anchor="middle" transform="translate(${bx.toFixed(1)} ${by.toFixed(1)}) rotate(${((-ang * 180) / Math.PI).toFixed(1)})">Break even</text>` : ""}${seen.filter(hi).map(dot).join("")}`;
+}
 function glDots(cards, picked) {
-  const on = new Set((picked || []).map((x) => x.id));
-  const W = 360, H = 320, m = { l: 46, r: 8, t: 10, b: 38 }, pts = cards.map((x) => ({ x, p: x.cost * x.qty, n: unit(x) * x.qty })), mx = Math.max(1, ...pts.map((z) => Math.max(z.p, z.n))) * 1.08;
-  // both axes squeeze high prices the same way, so cheap cards spread out and the break-even line stays straight
-  const f = (v) => Math.sqrt(v / mx), X = (v) => m.l + f(v) * (W - m.l - m.r), Y = (v) => H - m.b - f(v) * (H - m.t - m.b);
-  const ticks = [0]; for (let e = 1; e <= mx; e *= 10) for (const k of [1, 2.5, 5]) { const v = k * e; if (v <= mx && X(v) - X(ticks[ticks.length - 1]) >= 46 && v % 1 === 0) ticks.push(v); }
-  const tk = (v) => (v >= 1e4 ? "$" + v / 1e3 + "k" : "$" + v.toLocaleString()), a = `${X(0)},${Y(0)}`, b = `${X(mx)},${Y(mx)}`;
-  const hi = (z) => (on.size ? on.has(z.x.id) : z.x.id === GL.sel), small = pts.length > 80 ? 4 : 6, big = on.size > 12 ? 6 : 8;
-  const dot = (z) => `<circle data-id="${z.x.id}" cx="${X(z.p).toFixed(1)}" cy="${Y(z.n).toFixed(1)}" r="${hi(z) ? big : small}" fill="${glCol(z.n - z.p)}" stroke="${hi(z) ? "#F59E0B" : "var(--bg)"}" stroke-width="${hi(z) ? 3 : 1.5}"${on.size && !hi(z) ? ' opacity=".22"' : ""}/>`;
-  return `<div class="pc-lg"><span><svg viewBox="0 0 23 4" style="width:23px;height:4px;flex:none" aria-hidden="true"><line x1="0" y1="2" x2="23" y2="2" stroke="var(--mut)" stroke-width="2" stroke-dasharray="5 4"/></svg>Break even</span></div><svg class="gl-sv" viewBox="0 0 ${W} ${H}" role="img" aria-label="What you paid for each card against what it's worth now">
-      <polygon points="${a} ${b} ${X(0)},${Y(mx)}" fill="var(--up)" fill-opacity=".08"/><polygon points="${a} ${b} ${X(mx)},${Y(0)}" fill="var(--dn)" fill-opacity=".07"/>
-      ${ticks.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="pc-g"/><text x="${m.l - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" class="pc-t">${tk(v)}</text><text x="${X(v).toFixed(1)}" y="${H - m.b + 15}" text-anchor="middle" class="pc-t">${tk(v)}</text>`).join("")}
-      <line x1="${X(0)}" y1="${Y(0)}" x2="${X(mx)}" y2="${Y(mx)}" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/>
-      <text x="${m.l + 8}" y="${m.t + 16}" class="gl-tx" fill="var(--up)">Worth more than you paid</text><text x="${W - m.r - 8}" y="${H - m.b - 9}" text-anchor="end" class="gl-tx" fill="var(--dn)">Worth less</text>
-      <text x="${(m.l + W - m.r) / 2}" y="${H - 5}" text-anchor="middle" class="pc-t">What you paid</text>
-      ${pts.filter((z) => !hi(z)).map(dot).join("")}${pts.filter(hi).map(dot).join("")}</svg>${on.size ? "" : glPick(cards, "")}`;
+  return `<div class="gl-dw"><div class="gl-dh"><span class="mu">What it's worth now</span><button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.d.z > 1 ? "" : " hidden"}>Reset zoom</button></div>
+    <svg class="gl-sv${GL.d.z > 1 ? " in" : ""}" viewBox="0 0 ${GD.W} ${GD.H}" role="img" aria-label="What you paid for each card against what it's worth now">${glDotsSVG(cards, picked)}</svg></div>${picked ? "" : glPick(cards, "")}`;
+}
+function glDotView(z, x, y) {
+  const lim = (v) => Math.max(0, Math.min(z - 1, v)); z = Math.max(1, Math.min(GD.max, z)); if (z < 1.02) z = 1; GL.d = { z, x: lim(x), y: lim(y) };
+  const s = document.querySelector(".gl-sv"); if (!s) return; const p = glPicked(); s.innerHTML = glDotsSVG(glCards(), p.length ? p : null); s.classList.toggle("in", z > 1); s.parentNode.querySelector(".gl-rz").hidden = z === 1;
+}
+// two fingers zoom around the point between them; once zoomed in, one finger moves the graph
+function glDotPinch(s) {
+  let p = null, raf = 0, next = null;
+  const at = (x, y) => { const r = s.getBoundingClientRect(), k = GD.W / r.width; return [((x - r.left) * k - GD.l) / GD.w, (GD.H - GD.b - (y - r.top) * k) / GD.h]; }; // a spot on screen, in graph widths and heights
+  const go = (z, x, y) => { next = [z, x, y]; if (!raf) raf = requestAnimationFrame(() => { raf = 0; glDotView(...next); }); };
+  const start = (e) => { const [a, b] = e.touches, d = GL.d; if (!a) { p = null; return; }
+    const [x, y] = b ? at((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2) : at(a.clientX, a.clientY); p = { two: !!b, dist: b ? Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1 : 1, z: d.z, u: (d.x + x) / d.z, v: (d.y + y) / d.z }; };
+  s.addEventListener("touchstart", (e) => { if (e.touches.length > 1) e.preventDefault(); if (raf) { cancelAnimationFrame(raf); raf = 0; glDotView(...next); } start(e); }, { passive: false });
+  s.addEventListener("touchmove", (e) => { if (!p) return; const [a, b] = e.touches; if (!p.two && GL.d.z === 1) return; e.preventDefault(); // not zoomed: one finger scrolls the page
+    if (p.two && !b) return; const [x, y] = p.two ? at((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2) : at(a.clientX, a.clientY), z = p.two ? Math.max(1, Math.min(GD.max, p.z * (Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / p.dist))) : p.z; go(z, p.u * z - x, p.v * z - y); }, { passive: false });
+  const end = (e) => { if (raf) { cancelAnimationFrame(raf); raf = 0; glDotView(...next); } start(e); }; s.addEventListener("touchend", end); s.addEventListener("touchcancel", end);
+  for (const k of ["gesturestart", "gesturechange"]) s.addEventListener(k, (e) => e.preventDefault());
+  // on a computer: a trackpad pinch (or Ctrl and the wheel) zooms, and scrolling moves a zoomed graph
+  s.addEventListener("wheel", (e) => { const d = GL.d; if (!e.ctrlKey && d.z === 1) return; e.preventDefault(); const r = s.getBoundingClientRect(), k = GD.W / r.width; if (!e.ctrlKey) return glDotView(d.z, d.x + (e.deltaX * k) / GD.w, d.y - (e.deltaY * k) / GD.h);
+    const [x, y] = at(e.clientX, e.clientY), z = Math.max(1, Math.min(GD.max, d.z * Math.exp(-e.deltaY * 0.01))); glDotView(z, ((d.x + x) / d.z) * z - x, ((d.y + y) / d.z) * z - y); }, { passive: false });
 }
 function glPick(cards, hint) {
   const x = cards.find((y) => y.id === GL.sel); if (!x) return hint ? `<p class="pc-n mu">${hint}</p>` : ""; const g = glOf(x);
@@ -2316,15 +2356,15 @@ function renderGL(box) {
     <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}</div>`;
   glTileAt(); fetchImgs(rows); return true;
 }
-function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, all: "", z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
+function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, all: "", d: { z: 1, x: 0, y: 0 }, z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
 function glClose(viaHistory) { if (!GL.open) return; GL.open = false; editing = null; selMode = false; selIds.clear(); render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
 addEventListener("popstate", () => { const s = history.state; if (GL.open && !(s && (s.ppg || s.ppd))) glClose(true); });
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest(".gl [data-gl]");
   if (b) { const [k, v] = b.dataset.gl.split(/:(.*)/);
     if (k === "back") return glClose(); if (k === "open") return openDetail(v);
-    if (k === "zoom") { const t = document.querySelector(".gl-tv"); if (t) glZoomTo(t, 1, 0, 0); return; }
-    if (k === "all") { GL.all = v; GL.z = 1; GL.sx = GL.sy = 0; } else if (k === "mode") { GL.mode = v; GL.sel = null; GL.all = ""; GL.z = 1; GL.sx = GL.sy = 0; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
+    if (k === "zoom") { const t = document.querySelector(".gl-tv"); if (t) glZoomTo(t, 1, 0, 0); else glDotView(1, 0, 0); return; }
+    if (k === "all") { GL.all = v; GL.z = 1; GL.sx = GL.sy = 0; } else if (k === "mode") { GL.mode = v; GL.sel = null; GL.all = ""; GL.d = { z: 1, x: 0, y: 0 }; GL.z = 1; GL.sx = GL.sy = 0; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "more") GL.n += 50; else if (k === "sel") GL.sel = GL.sel === v ? null : v; else GL[k] = v; // a second tap on a tile lets it go
     const y = scrollY; render(); scrollTo(0, y); return; }

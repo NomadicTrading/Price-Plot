@@ -138,7 +138,7 @@ label.pill{display:inline-block}
 .gl-tv{overflow:auto;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;border-radius:6px;background:var(--bg);scrollbar-width:none}.gl-tv::-webkit-scrollbar{display:none}.gl-tl{position:relative}
 .gl-t{position:absolute;box-sizing:border-box;margin:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;border:0;border-radius:0;overflow:hidden;box-shadow:inset 0 0 0 .5px var(--bg);color:#fff;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;font-size:calc(var(--z) * var(--f));padding:calc(var(--z) * var(--p));line-height:1.2;text-align:left;cursor:pointer}.gl-t b{flex:none;max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}.gl-t span{flex:none;white-space:nowrap}.gl-t.gu{background:#1a7f37}.gl-t.gd{background:#c9281d}.gl-t.dim{opacity:.3}.gl-t.sel{box-shadow:inset 0 0 0 2px #F59E0B;z-index:1}
 .gl-sb{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;min-height:40px}.gl-sb>span{display:flex;flex-direction:column;min-width:0}.gl-sb>span>b{font-size:16px}.gl-sb .mu{font-size:12.5px}.gl-sb .pill{flex:none;margin:0}.gl .pc-mode{scroll-margin-top:calc(env(safe-area-inset-top,0px) + 12px)}
-.gl-sv{display:block;width:100%;height:auto;cursor:pointer;touch-action:manipulation}.gl-tx{font-size:12px;font-weight:700}
+.gl-sv{display:block;width:100%;height:auto;cursor:pointer;touch-action:pan-y}.gl-sv.in{touch-action:none}.gl-sv *{pointer-events:none}.gl-be{font-size:12px;font-weight:600;fill:var(--mut);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-opacity:.75;stroke-linejoin:round}.gl-dh{display:flex;align-items:center;justify-content:space-between;min-height:32px;font-size:12px}.gl-dw .pill.gl-rz{position:static;box-shadow:none}.gl-tx{font-size:12px;font-weight:700}
 .gl-pk{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;padding:10px 14px;border:0;border-radius:12px;background:rgba(245,158,11,.13);color:var(--fg);font:inherit;text-align:left;cursor:pointer}.gl-pk>span{display:flex;flex-direction:column;min-width:0}.gl-pk>span b{font-size:15px}.gl-pk .mu{font-size:12.5px}.gl-pk>b{font-size:16px;white-space:nowrap}
 .gl-rows .gl-c{align-items:center;justify-content:flex-start;gap:10px}.gl-rows .gl-c .pi{cursor:zoom-in;width:44px;height:62px;flex:none}.gl-n{flex:none;min-width:16px;font-size:13px;font-weight:700;color:var(--mut);text-align:center}.gl-rows .gl-c .pm{flex:1;min-width:0}.gl-rows .gl-c .pm .mu{font-size:12.5px}
 .gl-v{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-variant-numeric:tabular-nums}.gl-v b{font-size:15px}.gl-v span{font-size:12.5px;font-weight:600}.gl-v .pill{margin:5px 0 0}
@@ -1586,6 +1586,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=219"></script>
+<script src="/portfolio.js?v=220"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>
