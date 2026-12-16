@@ -2131,6 +2131,9 @@ function glSave(day) {
   h.d[day] = glSum(a); try { localStorage.setItem(GLH_KEY, JSON.stringify(h)); } catch {}
 }
 const glCards = () => owned(P.items).filter((x) => x.cost > 0 && (view === "all" || view === "watch" || (x.pf || "Unsorted") === view));
+// the cards listed under the graph, for the All / Up / Down picked
+const glList = () => glCards().filter((x) => (GL.f === "up" ? glOf(x) >= 0.005 : GL.f === "dn" ? glOf(x) <= -0.005 : true)).sort((a, b) => (GL.f === "dn" ? glOf(a) - glOf(b) : glOf(b) - glOf(a)));
+const selList = () => (GL.open ? glList() : filtered()); // what "Select all" covers
 const glCol = (v) => `var(${v >= 0 ? "--up" : "--dn"})`;
 const glAmt = (v) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
 const glPaid = (x) => `${x.qty > 1 ? x.qty + " × " : ""}${money(x.cost)} paid → ${x.mkt == null && !(x.ovr > 0) ? "no price yet, counts as $0" : money(unit(x))}`;
@@ -2208,7 +2211,7 @@ function renderGL(box) {
   const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
   const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), add = (a) => a.reduce((s, x) => s + g(x), 0), u = add(up), d = -add(dn), T = totals(cards), net = T.costed - T.cost;
   const one = view !== "all" && view !== "watch", modes = [...(one ? [] : [["split", "Breakdown"]]), ["tiles", "Tiles"], ["dots", "Paid vs. worth"]], mode = modes.some(([k]) => k === GL.mode) ? GL.mode : modes[0][0];
-  const list = (GL.f === "up" ? up : GL.f === "dn" ? dn : cards).slice().sort((a, b) => (GL.f === "dn" ? g(a) - g(b) : g(b) - g(a))), rows = list.slice(0, GL.n);
+  const list = glList(), rows = list.slice(0, GL.n);
   box.innerHTML = `<div class="gl"><div class="cdx-top gl-top"><button class="pill" type="button" data-gl="back">‹ Portfolio</button><h3>Gain and loss</h3></div>
     <div class="gl-sum"><span class="mu">${cards.length.toLocaleString()} ${cards.length === 1 ? "entry" : "entries"} with a price paid${one ? " in " + esc(view) : ""}</span><b style="color:${glCol(net)}">${glAmt(net)} <span class="gl-pc">(${net >= 0 ? "+" : "−"}${Math.abs((net / T.cost) * 100).toFixed(1)}%)</span></b><span class="mu">${money(T.cost)} paid, now worth <b>${money(T.costed)}</b></span></div>
     ${u + d > 0 ? `<div class="gl-bar" aria-hidden="true">${u ? `<i style="flex:${u};background:var(--up)"></i>` : ""}${d ? `<i style="flex:${d};background:var(--dn)"></i>` : ""}</div>` : ""}
@@ -2216,15 +2219,15 @@ function renderGL(box) {
     <div class="seg pc-mode" role="group" aria-label="Graph">${modes.map(([k, l]) => `<button type="button" data-gl="mode:${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>
     <div class="gl-ch">${mode === "split" ? glSplitChart(cards) : mode === "tiles" ? glTiles(cards) : glDots(cards)}</div>
     <div class="tk">${[["all", "All", cards], ["up", "Up", up], ["dn", "Down", dn]].map(([k, l, a]) => `<button class="pill" type="button" data-gl="f:${k}" aria-pressed="${GL.f === k}">${l} ${a.length}</button>`).join("")}</div>
-    <div>${rows.map((x) => { const v = g(x), p = x.img; return `<button type="button" class="gl-r" data-gl="open:${x.id}"><span class="gl-i">${p ? `<img src="${esc(p)}" alt="" loading="lazy" onerror="this.remove()">` : ""}</span>
-      <span class="gl-m"><span><b>${esc(x.name)}</b> ${condBadge(x)}</span><span class="mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</span><span class="mu">${glPaid(x)}</span></span>
-      <span class="gl-v" style="color:${glCol(v)}"><b>${glAmt(v)}</b><span>${v >= 0 ? "+" : "−"}${Math.abs((v / (x.cost * x.qty)) * 100).toFixed(1)}%</span></span></button>`; }).join("") || `<p class="sm">No cards here.</p>`}</div>
+    <div class="sm">Press and hold a card to select several.</div>
+    <div class="gl-rows">${rows.map(rowHTML).join("") || `<p class="sm">No cards here.</p>`}</div>
+    ${rows.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
     ${list.length > rows.length ? `<button class="pill" type="button" data-gl="more:1" style="margin-top:10px">Show ${Math.min(50, list.length - rows.length)} more</button>` : ""}
-    <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div></div>`;
+    <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div></div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}`;
   fetchImgs(rows); return true;
 }
-function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, y: scrollY }; editing = null; if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
-function glClose(viaHistory) { if (!GL.open) return; GL.open = false; render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
+function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
+function glClose(viaHistory) { if (!GL.open) return; GL.open = false; editing = null; selMode = false; selIds.clear(); render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
 addEventListener("popstate", () => { const s = history.state; if (GL.open && !(s && (s.ppg || s.ppd))) glClose(true); });
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest(".gl [data-gl]");
@@ -4074,9 +4077,9 @@ function saveForm(fm) {
 }
 /* ---------- selecting several cards: press and hold a card, then tap others; edit or remove them together ---------- */
 function selBarHTML() {
-  const n = selIds.size, shownN = filtered().length, cards = P.items.filter((x) => selIds.has(x.id)).reduce((a, x) => a + (x.qty || 0), 0);
+  const n = selIds.size, shownN = selList().length, cards = P.items.filter((x) => selIds.has(x.id)).reduce((a, x) => a + (x.qty || 0), 0);
   return `<div class="pfsel-t"><b>${n} selected</b>${n ? ` <span class="mu">${cards} card${cards === 1 ? "" : "s"}</span>` : ""}<span style="flex:1"></span>
-    <button type="button" class="cs-back" data-ps="all">${shownN && filtered().every((x) => selIds.has(x.id)) ? "Select none" : `Select all ${shownN.toLocaleString()}`}</button><button type="button" class="cs-back" data-ps="done">Done</button></div>
+    <button type="button" class="cs-back" data-ps="all">${shownN && selList().every((x) => selIds.has(x.id)) ? "Select none" : `Select all ${shownN.toLocaleString()}`}</button><button type="button" class="cs-back" data-ps="done">Done</button></div>
     <div class="pfsel-b"><button class="pill" type="button" data-ps="scan">📷 Scan</button><button class="pill on" type="button" data-ps="edit" ${n ? "" : "disabled"}>Edit ${n || ""}</button><button class="pill" type="button" data-ps="trade" ${n ? "" : "disabled"}>⇄ Trade</button><button class="pill dl" type="button" data-ps="rm" ${n ? "" : "disabled"}>Remove</button></div>`;
 }
 // update the checkmarks and the bar without redrawing the page
@@ -4085,6 +4088,7 @@ function selSync() {
   const b = $("pfsel"); if (b) b.innerHTML = selBarHTML();
 }
 // redraw the portfolio while keeping a card at the same spot on screen (the one under your finger), so the page doesn't jump
+function pfZoom(id) { const x = P.items.find((y) => y.id === id); if (x) ppZoom([x.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_in_1000x1000.jpg` : "", x.big, x.img], x.name); }
 function pfKeep(id, draw) {
   const at = (k) => k && document.querySelector(`#pf .pr[data-id="${CSS.escape(k)}"]`);
   let r = at(id);
@@ -4303,13 +4307,14 @@ document.addEventListener("click", (e) => {
   const btn = e.target.closest("button");
   const openRow = document.querySelector("#pf .pr.open"); if (openRow && !(btn && btn.dataset.trash)) { closeSwipes(); return; }
   { const r = e.target.closest(".pr[data-id]"); if (r && r.dataset.id === selJustId && Date.now() - selJust < 1500) { selJustId = ""; return; } } // the release after a press and hold
-  if (!btn) { const row = !e.target.closest("a,input,select,label,form") && e.target.closest(".pr[data-id]"); if (row && selMode) selToggle(row.dataset.id); else if (row && editing !== row.dataset.id) openDetail(row.dataset.id); return; }
+  if (!btn) { const row = !e.target.closest("a,input,select,label,form") && e.target.closest(".pr[data-id]"); if (row && selMode) selToggle(row.dataset.id);
+    else if (row && GL.open && editing !== row.dataset.id && e.target.closest(".pi")) pfZoom(row.dataset.id); else if (row && editing !== row.dataset.id) openDetail(row.dataset.id); return; }
   const d = btn.dataset;
   if (d.thfrom) return thOpenFrom(d.thfrom);
   if (d.pffo) { pffOpen = !pffOpen; render(); return; }
   if (d.pffc) { PFF = {}; try { localStorage.removeItem("pp_pffilter"); } catch {} shown = PAGE; render(); return; }
   if (d.pffx) { pffSet(d.pffx, ""); return; }
-  if (d.ps) { if (d.ps === "done") selEnd(); else if (d.ps === "all") { const l = filtered(), all = l.length && l.every((x) => selIds.has(x.id)); l.forEach((x) => (all ? selIds.delete(x.id) : selIds.add(x.id))); selSync(); }
+  if (d.ps) { if (d.ps === "done") selEnd(); else if (d.ps === "all") { const l = selList(), all = l.length && l.every((x) => selIds.has(x.id)); l.forEach((x) => (all ? selIds.delete(x.id) : selIds.add(x.id))); selSync(); }
     else if (d.ps === "edit") edOpen(); else if (d.ps === "rm") selRemove(); else if (d.ps === "trade") trAddMany([...selIds]); else if (d.ps === "scan") { sqTarget = "select"; sqOpen(); } return; }
   if (d.czr) { cSet({ x0: -Infinity, x1: Infinity, y0: -Infinity, y1: Infinity }); return; }
   if (d.dr) { drng = d.dr; cview = null; render(); return; }
@@ -4324,7 +4329,7 @@ document.addEventListener("click", (e) => {
   else if (d.trd) trAddMany([d.trd]);
   else if (d.cmp) openDetail(d.cmp); // the card's comps page, the same one Comp opens from the scan list
   else if (d.ed) { editing = d.ed; render(); const x = P.items.find((y) => y.id === d.ed); if (x) loadPrints(x); }
-  else if (d.zm) { const x = P.items.find((y) => y.id === d.zm); if (x) ppZoom([x.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_in_1000x1000.jpg` : "", x.big, x.img], x.name); }
+  else if (d.zm) pfZoom(d.zm);
   else if (d.cx) { editing = null; render(); }
   else if (d.del) askRemove(d.del);
   else if (d.trash) askRemove(d.trash);
