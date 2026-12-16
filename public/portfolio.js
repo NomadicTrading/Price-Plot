@@ -2326,6 +2326,12 @@ function glRow(x, i) {
       <div class="pm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b> ${condBadge(x)}<div class="mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</div><div class="mu">${glPaid(x)}</div></div>
       <div class="gl-v" style="color:${glCol(v)}"><b>${glAmt(v)}</b><span>${v >= 0 ? "+" : "−"}${Math.abs((v / (x.cost * x.qty)) * 100).toFixed(1)}%</span>${selMode ? "" : `<button class="pill sm2" type="button" data-ed="${x.id}" aria-label="Edit ${esc(x.name)}">Edit</button>`}</div></div></div>`;
 }
+// gains against losses, for the selected cards while any are selected
+function glBar() {
+  const p = glPicked(), a = p.length ? p : glCards(), up = a.filter((x) => glOf(x) >= 0.005), dn = a.filter((x) => glOf(x) <= -0.005), add = (l) => l.reduce((s, x) => s + glOf(x), 0), u = add(up), d = Math.abs(add(dn));
+  return `<div class="gl-bar" aria-hidden="true">${u ? `<i style="flex:${u};background:var(--up)"></i>` : ""}${d ? `<i style="flex:${d};background:var(--dn)"></i>` : ""}</div>
+    <div class="gl-ud"><span><b style="color:var(--up)">+${money(u)}</b> on ${up.length} up</span><span><b style="color:var(--dn)">−${money(d)}</b> on ${dn.length} down</span></div>`;
+}
 // the graph picked above the list; while cards are selected it's about them
 function glGraph() {
   const cards = glCards(), p = glPicked(), picked = p.length ? p : null, mode = view !== "all" && view !== "watch" && GL.mode === "split" ? "tiles" : GL.mode;
@@ -2339,13 +2345,12 @@ function glSelBar() {
 }
 function renderGL(box) {
   const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
-  const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), add = (a) => a.reduce((s, x) => s + g(x), 0), u = add(up), d = -add(dn), T = totals(cards), net = T.costed - T.cost;
+  const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), T = totals(cards), net = T.costed - T.cost;
   const one = view !== "all" && view !== "watch", modes = [...(one ? [] : [["split", "Breakdown"]]), ["tiles", "Tiles"], ["dots", "Paid vs. worth"]], mode = modes.some(([k]) => k === GL.mode) ? GL.mode : modes[0][0];
   const list = glList(), rows = list.slice(0, GL.n);
   box.innerHTML = `<div class="gl"><div class="cdx-top gl-top"><button class="pill" type="button" data-gl="back">‹ Portfolio</button><h3>Gain and loss</h3></div>
     <div class="gl-sum"><span class="mu">${cards.length.toLocaleString()} ${cards.length === 1 ? "entry" : "entries"} with a price paid${one ? " in " + esc(view) : ""}</span><b style="color:${glCol(net)}">${glAmt(net)} <span class="gl-pc">(${net >= 0 ? "+" : "−"}${Math.abs((net / T.cost) * 100).toFixed(1)}%)</span></b><span class="mu">${money(T.cost)} paid, now worth <b>${money(T.costed)}</b></span></div>
-    ${u + d > 0 ? `<div class="gl-bar" aria-hidden="true">${u ? `<i style="flex:${u};background:var(--up)"></i>` : ""}${d ? `<i style="flex:${d};background:var(--dn)"></i>` : ""}</div>` : ""}
-    <div class="gl-ud"><span><b style="color:var(--up)">+${money(u)}</b> on ${up.length} up</span><span><b style="color:var(--dn)">−${money(d)}</b> on ${dn.length} down</span></div>
+    <div class="gl-bw">${glBar()}</div>
     <div class="seg pc-mode" role="group" aria-label="Graph">${modes.map(([k, l]) => `<button type="button" data-gl="mode:${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>
     <div class="gl-ch">${glGraph()}</div>
     <div class="tk">${[["all", "All", cards], ["up", "Up", up], ["dn", "Down", dn]].map(([k, l, a]) => `<button class="pill" type="button" data-gl="f:${k}" aria-pressed="${GL.f === k}">${l} ${a.length}</button>`).join("")}</div>
@@ -4219,7 +4224,7 @@ function selBarHTML() {
 function selSync() {
   document.querySelectorAll("#pf .pr[data-id]").forEach((r) => { const on = selIds.has(r.dataset.id); r.classList.toggle("sel", selMode && on); const k = r.querySelector(".pr-ck"); if (k) k.setAttribute("aria-checked", String(on)); });
   const b = $("pfsel"); if (b) b.innerHTML = selBarHTML();
-  if (GL.open) { const c = document.querySelector("#pf .gl-ch"); if (c) { const h = c.offsetHeight, y = c.getBoundingClientRect().bottom < 0; c.innerHTML = glGraph(); glTileAt(); if (y) scrollBy(0, c.offsetHeight - h); } } // the list stays put if the graph above it changes height
+  if (GL.open) { const c = document.querySelector("#pf .gl-ch"); if (c) { const h = c.offsetHeight, y = c.getBoundingClientRect().bottom < 0; c.innerHTML = glGraph(); glTileAt(); const w = document.querySelector("#pf .gl-bw"); if (w) w.innerHTML = glBar(); if (y) scrollBy(0, c.offsetHeight - h); } } // the list stays put if the graph above it changes height
 }
 // redraw the portfolio while keeping a card at the same spot on screen (the one under your finger), so the page doesn't jump
 function pfZoom(id) { const x = P.items.find((y) => y.id === id); if (x) ppZoom([x.tcgId ? `https://tcgplayer-cdn.tcgplayer.com/product/${x.tcgId}_in_1000x1000.jpg` : "", x.big, x.img], x.name); }
