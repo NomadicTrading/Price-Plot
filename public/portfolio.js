@@ -2112,7 +2112,7 @@ function chart() {
 }
 /* ---------- gain and loss: tap the green or red number under the portfolio total ----------
    Every card with a price paid (in the portfolio you're looking at), what it cost against what it's worth now: a bar of
-   gains against losses, three graphs (Breakdown over time, Tiles, Paid vs. worth) and the cards themselves. */
+   gains against losses, three graphs (Breakdown over time, Tiles, Paid vs. Market) and the cards themselves. */
 const GL_KEY = "pp_gl", GLH_KEY = "pp_gl_hist";
 let GL = { open: false, d: { z: 1, x: 0, y: 0 }, mode: "split", range: "all", f: "all", sel: null, hl: "", n: 50, y: 0 };
 try { const g = localStorage.getItem(GL_KEY); if (["split", "tiles", "dots"].includes(g)) GL.mode = g; } catch {}
@@ -2256,7 +2256,7 @@ function glPinch(t) {
   // a trackpad pinch on a computer (or Ctrl and the wheel)
   t.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; e.preventDefault(); const r = t.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, z0 = GL.z || 1, z = Math.max(1, Math.min(GL.zm, z0 * Math.exp(-e.deltaY * 0.01))); glZoomTo(t, z, ((t.scrollLeft + x) / z0) * z - x, ((t.scrollTop + y) / z0) * z - y); }, { passive: false });
 }
-/* Paid vs. worth. Pinch to zoom: the dollar scales change and the dots stay a tappable size. GL.d is the view: z how far
+/* Paid vs. Market. Pinch to zoom: the dollar scales change and the dots stay a tappable size. GL.d is the view: z how far
    in, x and y how far along (in graph widths and heights). */
 const GD = { W: 360, H: 320, l: 46, r: 8, t: 10, b: 38, max: 40 }; GD.w = GD.W - GD.l - GD.r; GD.h = GD.H - GD.t - GD.b;
 // round dollar amounts between two prices, far enough apart to read
@@ -2368,7 +2368,7 @@ function glMoreWatch() {
 function renderGL(box) {
   const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
   const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), T = totals(cards), net = T.costed - T.cost;
-  const one = view !== "all" && view !== "watch", modes = [...(one ? [] : [["split", "Breakdown"]]), ["tiles", "Tiles"], ["dots", "Paid vs. worth"]], mode = modes.some(([k]) => k === GL.mode) ? GL.mode : modes[0][0];
+  const one = view !== "all" && view !== "watch", modes = [...(one ? [] : [["split", "Breakdown"]]), ["tiles", "Tiles"], ["dots", "Paid vs. Market"]], mode = modes.some(([k]) => k === GL.mode) ? GL.mode : modes[0][0];
   const list = glList(), rows = list.slice(0, GL.n);
   box.innerHTML = `<div class="gl"><div class="cdx-top gl-top"><button class="pill" type="button" data-gl="back">‹ Portfolio</button><h3>Gain and loss</h3></div>
     <div class="gl-sum"><span class="mu">${cards.length.toLocaleString()} ${cards.length === 1 ? "entry" : "entries"} with a price paid${one ? " in " + esc(view) : ""}</span><b style="color:${glCol(net)}">${glAmt(net)} <span class="gl-pc">(${net >= 0 ? "+" : "−"}${Math.abs((net / T.cost) * 100).toFixed(1)}%)</span></b><span class="mu">${money(T.cost)} paid, now worth <b>${money(T.costed)}</b></span></div>
@@ -2396,7 +2396,7 @@ document.addEventListener("click", (e) => {
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "sel") GL.sel = GL.sel === v ? null : v; else GL[k] = v; // a second tap on a tile lets it go
     const y = scrollY; render(); scrollTo(0, y); return; }
-  // the paid vs. worth graph: the card whose dot is nearest the tap
+  // the paid vs. market graph: the card whose dot is nearest the tap
   const s = e.target.closest && e.target.closest(".gl-sv"); if (!s) return;
   const bx = s.getBoundingClientRect(), x = e.clientX, y0 = e.clientY; let best = null, bd = 30;
   s.querySelectorAll("circle").forEach((c) => { const q = Math.hypot(bx.left + (+c.getAttribute("cx") / 360) * bx.width - x, bx.top + (+c.getAttribute("cy") / 320) * bx.height - y0); if (q < bd) { bd = q; best = c.dataset.id; } });
