@@ -2219,6 +2219,36 @@ async function loadPrints(x) {
   const cur = sel.value || x.var || "";
   sel.innerHTML = printOpts(list && list.length ? list : PRINTS_ANY, cur);
 }
+/* Grade: pick the grading company (the ones whose prices can be looked up), then one of its grades. The card's grade
+   itself is kept in a hidden box, so one that isn't in these lists (an SGC slab, say) stays as it is until changed. */
+const halfGrades = (hi) => { const o = []; for (let v = hi; v >= 1; v -= 0.5) o.push(String(v)); return o; };
+const GR_SCALES = { // [what's saved after the company's name, what's shown]
+  PSA: ["10", "9", "8", "7", "6", "5", "4", "3", "2", "1"].map((g) => [g, g]),
+  BGS: [["10 Black Label", "Black Label 10"], ["10", "Pristine 10"], ...halfGrades(9.5).map((g) => [g, g])],
+  CGC: [["10 Pristine", "Pristine 10"], ["10", "Gem Mint 10"], ...halfGrades(9.5).map((g) => [g, g])],
+  TAG: [["10 Pristine", "Pristine 10"], ["10", "Gem Mint 10"], ["9", "9"], ...halfGrades(8.5).map((g) => [g, g])],
+};
+const GR_NAMES = { PSA: "PSA", BGS: "Beckett (BGS)", CGC: "CGC", TAG: "TAG" };
+function gradeOpts(co, cur) {
+  const l = GR_SCALES[co] || [], a = cur && !l.some(([v]) => v === cur) ? [[cur, cur], ...l] : l;
+  return `<option value="">Choose a grade</option>${a.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(t)}</option>`).join("")}`;
+}
+function gradeField(x) {
+  const g = isGraded(x) ? x.grade : "", gi = selGrade(shortGrade(g)), co = gi && GR_SCALES[gi.g] ? gi.g : "", cur = co ? gi.n + (gpSpecial(x) ? (co === "BGS" ? " Black Label" : " Pristine") : "") : "";
+  return `<input type="hidden" name="grade" value="${esc(g)}"><label>Grading company<select data-grc data-was="${esc(g)}"><option value="">None (raw card)</option>${Object.keys(GR_SCALES).map((k) => `<option value="${k}" ${k === co ? "selected" : ""}>${GR_NAMES[k]}</option>`).join("")}${g && !co ? `<option value="__was" selected>${esc(g)}</option>` : ""}</select></label>
+  <label data-grw${co ? "" : " hidden"}>Grade<select data-grg${co ? " required" : ""}>${gradeOpts(co, cur)}</select></label>`;
+}
+document.addEventListener("change", (e) => {
+  const t = e.target, fm = t.dataset && (t.dataset.grc != null || t.dataset.grg != null) && t.closest("form.pe"); if (!fm) return;
+  const c = fm.querySelector("[data-grc]"), w = fm.querySelector("[data-grw]"), g = fm.querySelector("[data-grg]"), out = fm.querySelector('[name="grade"]');
+  if (t === c) {
+    const on = !!GR_SCALES[c.value]; w.hidden = !on; g.required = on; g.innerHTML = gradeOpts(c.value, "");
+    out.value = c.value === "__was" ? c.dataset.was : "";
+    // on to the grade: open its list where the browser allows it
+    if (on) { g.focus(); try { g.showPicker(); } catch {} }
+  } else out.value = g.value ? c.value + " " + g.value : "";
+  pfFormMkt(fm);
+});
 function form(x) {
   const f = (k, l, v, t = "text", extra = "") => `<label>${l}<input name="${k}" type="${t}" value="${esc(v ?? "")}" ${extra}></label>`;
   const pfs = [...new Set(P.items.map((y) => y.pf).filter(Boolean))];
@@ -2227,7 +2257,7 @@ function form(x) {
   ${x.id ? `<div class="pe-h"><button type="button" class="pe-pic" data-zm="${x.id}" aria-label="Enlarge the picture of ${esc(x.name)}" ${pic ? "" : "disabled"}>${pic ? `<img src="${esc(x.img || pic)}" alt="">` : ""}</button>
     <div class="pe-hm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b>${esc([x.set, x.num].filter(Boolean).join(" · "))}</div></div>` : ""}<div class="pg">${f("name", "Card name", x.name, "text", "required")}${f("set", "Set", x.set)}${f("num", "Number", x.num)}${printField(x)}
   ${isSealed(x) ? `<input type="hidden" name="cond" value="Sealed"><input type="hidden" name="grade" value="">` : `<label>Condition<span class="cf-row"><select name="cond">${cfOptsHTML(x.cond || "Near Mint", isGraded(x) ? 0 : x.cp, ["Sealed", ...(x.cond && !CONDS.includes(x.cond) && x.cond !== "Sealed" ? [x.cond] : [])], x.cond || "Near Mint")}</select>${cfBtn('data-pcf="1"', x.cond, isGraded(x) ? 0 : x.cp, x.cond && !CONDS.includes(x.cond))}</span></label>
-  ${f("grade", "Grade (blank if raw)", isGraded(x) ? x.grade : "", "text", 'placeholder="e.g. PSA 10"')}`}
+  ${gradeField(x)}`}
   ${f("qty", "Quantity", x.qty ?? 1, "number", 'min="0" step="1" inputmode="numeric"')}${costField(x)}
   ${f("ovr", "Your price each ($)", x.ovr || "", "number", `min="0" step="any" inputmode="decimal" placeholder="${x.mkt != null ? "Market " + money(x.mkt) : "Value per card"}"`)}
   ${pfField(x.pf || (view !== "all" && view !== "watch" ? view : ""), pfs)}
