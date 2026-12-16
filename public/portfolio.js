@@ -4442,7 +4442,7 @@ document.addEventListener("click", (e) => {
   const openRow = document.querySelector("#pf .pr.open"); if (openRow && !(btn && btn.dataset.trash)) { closeSwipes(); return; }
   { const r = e.target.closest(".pr[data-id]"); if (r && r.dataset.id === selJustId && Date.now() - selJust < 1500) { selJustId = ""; return; } } // the release after a press and hold
   if (!btn) { const row = !e.target.closest("a,input,select,label,form") && e.target.closest(".pr[data-id]"); if (row && selMode) selToggle(row.dataset.id);
-    else if (row && GL.open && editing !== row.dataset.id && e.target.closest(".pi")) pfZoom(row.dataset.id); else if (row && editing !== row.dataset.id) openDetail(row.dataset.id); return; }
+    else if (row && editing !== row.dataset.id && e.target.closest(".pi,.pt-i") && (P.items.find((y) => y.id === row.dataset.id) || {}).img) pfZoom(row.dataset.id); /* the photo enlarges; the rest of the card opens its page */ else if (row && editing !== row.dataset.id) openDetail(row.dataset.id); return; }
   const d = btn.dataset;
   if (d.thfrom) return thOpenFrom(d.thfrom);
   if (d.pffo) { pffOpen = !pffOpen; render(); return; }
