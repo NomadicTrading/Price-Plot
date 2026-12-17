@@ -3641,7 +3641,7 @@ async function sqSalesLoad(it) {
   if (!id) { sqSalesData.set("none:" + c.id, { error: "couldn't find this card on TCGplayer" }); return sqSalesPaint(it); }
   const have = sqSalesData.get(id); if (have && !have.error && Date.now() - have.at < 30 * 60e3) return sqSalesPaint(it);
   if (!sqSalesJob.has(id)) sqSalesJob.set(id, getJSON("/api/tcgplayer?id=" + encodeURIComponent(id))
-    .then((j) => sqSalesData.set(id, { sold: j.sold || [], at: Date.now() }), (e) => sqSalesData.set(id, { error: e.message }))
+    .then((j) => sqSalesData.set(id, j.soldErr && !(j.sold || []).length ? { error: "TCGplayer didn't answer, try again in a few minutes" } : { sold: j.sold || [], at: Date.now() }), (e) => sqSalesData.set(id, { error: e.message }))
     .finally(() => sqSalesJob.delete(id)));
   await sqSalesJob.get(id);
   for (const x of scanQ) if (x.lsOpen && x.pick >= 0 && x.cards[x.pick] && x.cards[x.pick].tcgId === id) sqSalesPaint(x);

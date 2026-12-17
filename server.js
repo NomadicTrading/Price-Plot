@@ -1477,7 +1477,16 @@ async function tpSalesFeed(id, conditions, maxPages) {
   const out = [];
   let more = false, seen = 0;
   for (let p = 0; p < maxPages; p++) {
-    const j = await tpPost(`https://mpapi.tcgplayer.com/v2/product/${id}/latestsales`, { conditions, languages: [], variants: [], listingType: "All", offset: seen, limit: 25 }, true);
+    const ask = () => tpPost(`https://mpapi.tcgplayer.com/v2/product/${id}/latestsales`, { conditions, languages: [], variants: [], listingType: "All", offset: seen, limit: 25 }, true);
+    let j;
+    try { j = await ask(); }
+    catch (e) {
+      // TCGplayer can answer 400 to a page past a card's last sale (when the sales fill the last page exactly):
+      // keep the sales already read instead of losing them all. A first page that fails is tried once more.
+      if (p > 0) { console.error(`tcg sales ${id} [${conditions}]: stopped at sale ${seen}:`, e.message); more = !/returned 400/.test(e.message); break; }
+      await new Promise((ok) => setTimeout(ok, 800));
+      j = await ask();
+    }
     const d = j.data || [];
     seen += d.length;
     let oldest = Infinity;
@@ -1505,7 +1514,8 @@ const TP_COND_PAGES = Math.max(0, Number(process.env.TCG_COND_SALES_PAGES) || 6)
 // deep: also read each condition's own feed, so a filter like Lightly Played or Reverse Holofoil isn't left with only
 // the few that fit in the newest mixed sales.
 async function tpSales(id, deep) {
-  const all = await tpSalesFeed(id, [], TP_SALES_PAGES);
+  let err = null;
+  const all = await tpSalesFeed(id, [], TP_SALES_PAGES).catch((e) => { if (!deep || !TP_COND_PAGES) throw e; err = e; console.error(`tcg sales ${id}:`, e.message); return { sales: [] }; });
   // also read each condition's own feed: on busy cards the mixed feed is cut off, and when TCGplayer only hands out
   // a few sales per request (no sign-in, or an expired cookie) each condition still gets its own few
   if (!deep || !TP_COND_PAGES) return all.sales;
@@ -1519,6 +1529,8 @@ async function tpSales(id, deep) {
     if (run.r.sales.some((x) => tpCond(x.cond) !== run.name)) { console.error("tcg sales: condition filter ignored for", run.name); continue; }
     for (const x of run.r.sales) { const k = [x.date, x.price, x.cond, x.print, x.lang, x.qty].join("|"); if (!seen.has(k)) { seen.add(k); out.push(x); } }
   }
+  // the mixed feed failed: the conditions' own feeds stand in for it, unless none of them had anything either
+  if (err && !out.length) throw err;
   return out;
 }
 async function tpListings(id) {
@@ -1949,7 +1961,7 @@ app.get("/api/tcgplayer", async (req, res) => {
   if (TP_COOKIE && s && s.length > 0 && s.length <= 5) warnings.push("Only a few recent sales came back even with the TCGplayer sign-in cookie, so it may have expired; copy a fresh one into TCGPLAYER_COOKIE in Render.");
   const sold = Object.values(bucket);
   if (!sold.length && !l && !hi) return res.status(502).json({ error: warnings.join(" ") });
-  const data = { sold, listings: l || [], hist: hi || [], recent: s ? s.length : 0, warnings, url: `https://www.tcgplayer.com/product/${id}` };
+  const data = { sold, listings: l || [], hist: hi || [], recent: s ? s.length : 0, soldErr: !s, warnings, url: `https://www.tcgplayer.com/product/${id}` };
   // a failed lookup is retried after 5 minutes instead of the usual cache time
   tpCache.set(id, { exp: Date.now() + (s && l ? LISTINGS_CACHE_MIN : 5) * 60000, data });
   res.json(data);

@@ -1208,7 +1208,8 @@ function tcgLastSold(d){
  if(!d)return"";
  if(d.loading)return`<div class="tls mu">Last sold: loading…</div>`;
  if(d.error)return`<div class="tls mu">Last sold: unavailable right now</div>`;
- const L=tSoldList(d);if(!L.length)return`<div class="tls mu">No recent sales for ${tconds.size?"the selected condition"+(tconds.size>1?"s":""):"any condition"}</div>`;
+ const L=tSoldList(d);if(!L.length&&d.soldErr)return`<div class="tls mu">Last sold: couldn't load sales from TCGplayer, try again in a few minutes</div>`;
+ if(!L.length)return`<div class="tls mu">No recent sales for ${tconds.size?"the selected condition"+(tconds.size>1?"s":""):"any condition"}</div>`;
  return`<details class="tls" id="tls"${tLsOpen?" open":""}><summary><span class="mu">Last sold</span> <b>${pf((L.find(tpLangOk)||L[0]).tot)}</b><i class="sq-chev" aria-hidden="true"></i></summary>
   <div class="mu tls-n">${L.length} sale${L.length===1?"":"s"}, newest first · incl. shipping</div><ul class="sq-ls">${L.map(x=>tSaleRow(x)).join("")}</ul></details>`}
 /* Lowest listed: the cheapest live TCGplayer listing (price + shipping) for the selected conditions and printing,
