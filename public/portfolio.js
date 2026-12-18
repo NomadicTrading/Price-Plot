@@ -1961,10 +1961,12 @@ function pffHTML(sortSel) {
     ${sel("cond")}<label><span>Set</span><select data-pff="set"><option value="">Any set</option>${sets.map((t) => `<option ${t === PFF.set ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
     <div class="rf-a">${on.length ? `<button type="button" class="cs-back" data-pffc="1">Clear all</button>` : ""}<button type="button" class="cs-back" data-pffo="1">Done</button></div></div>` : ""}</div>`;
 }
+// does a card match what's typed in a search box (every word, in any order)
+const findOk = (x, q) => { const t = [x.name, x.set, x.num, x.var, x.grade, x.cond, x.rarity, x.cat, x.notes].join(" ").toLowerCase(); return q.toLowerCase().split(/\s+/).filter(Boolean).every((y) => t.includes(y)); };
 function filtered() {
   let a = view === "watch" ? P.items.filter((x) => x.watch) : owned(P.items).filter((x) => view === "all" || (x.pf || "Unsorted") === view);
   if (pffOn().length) a = a.filter(pffOk);
-  if (findTxt) { const w = findTxt.toLowerCase().split(/\s+/).filter(Boolean); a = a.filter((x) => { const t = [x.name, x.set, x.num, x.var, x.grade, x.cond, x.rarity, x.cat, x.notes].join(" ").toLowerCase(); return w.every((y) => t.includes(y)); }); }
+  if (findTxt) a = a.filter((x) => findOk(x, findTxt));
   const v = (x) => unit(x) * (view === "watch" ? 1 : x.qty);
   const S = { value: (a, b) => v(b) - v(a), low: (a, b) => v(a) - v(b), unit: (a, b) => unit(b) - unit(a), unitlow: (a, b) => unit(a) - unit(b), name: (a, b) => a.name.localeCompare(b.name), added: (a, b) => String(b.added).localeCompare(String(a.added)),
     gain: (a, b) => (b.cost > 0 ? (unit(b) - b.cost) * b.qty : -1e9) - (a.cost > 0 ? (unit(a) - a.cost) * a.qty : -1e9),
@@ -2136,7 +2138,7 @@ function chart() {
    Every card with a price paid (in the portfolio you're looking at), what it cost against what it's worth now: a bar of
    gains against losses, three graphs (Breakdown over time, Tiles, Cost vs. Market) and the cards themselves. */
 const GL_KEY = "pp_gl", GLH_KEY = "pp_gl_hist";
-let GL = { open: false, d: { z: 1, x: 0, y: 0 }, mode: "split", range: "all", f: "all", sel: null, hl: "", n: 50, y: 0 };
+let GL = { open: false, d: { z: 1, x: 0, y: 0 }, mode: "split", range: "all", f: "all", q: "", sel: null, pin: null, hl: "", n: 50, y: 0 };
 try { const g = localStorage.getItem(GL_KEY); if (["split", "tiles", "dots"].includes(g)) GL.mode = g; } catch {}
 const glCounts = (x) => x.qty > 0 && x.cost > 0;
 const glKind = (x) => (isSealed(x) ? "s" : isGraded(x) ? "g" : "r");
@@ -2159,10 +2161,11 @@ function glSave(day) {
   for (const [d, y] of Object.entries(h.d)) if (y.cr == null) { const b = glSum(a.filter((x) => !x.added || x.added <= d)); y.cr = b.cr; y.cg = b.cg; y.cs = b.cs; }
   h.d[day] = glSum(a); try { localStorage.setItem(GLH_KEY, JSON.stringify(h)); } catch {}
 }
-const glPicked = () => (selMode && selIds.size ? glCards().filter((x) => selIds.has(x.id)) : []); // cards selected on this page
+// the cards the graphs are about: the ones selected on this page, or the one tapped in the list (GL.pin)
+const glPicked = () => (selMode ? (selIds.size ? glCards().filter((x) => selIds.has(x.id)) : []) : GL.pin ? glCards().filter((x) => x.id === GL.pin) : []);
 const glCards = () => owned(P.items).filter((x) => x.cost > 0 && (view === "all" || view === "watch" || (x.pf || "Unsorted") === view));
-// the cards listed under the graph, for the All / Up / Down picked
-const glList = () => glCards().filter((x) => (GL.f === "up" ? glOf(x) >= 0.005 : GL.f === "dn" ? glOf(x) <= -0.005 : true)).sort((a, b) => (GL.f === "dn" ? glOf(a) - glOf(b) : glOf(b) - glOf(a)));
+// the cards listed under the graph, for the All / Up / Down picked and what's typed in the search box
+const glList = () => glCards().filter((x) => (GL.f === "up" ? glOf(x) >= 0.005 : GL.f === "dn" ? glOf(x) <= -0.005 : true) && (!GL.q.trim() || findOk(x, GL.q))).sort((a, b) => (GL.f === "dn" ? glOf(a) - glOf(b) : glOf(b) - glOf(a)));
 const selList = () => (GL.open ? glList() : filtered()); // what "Select all" covers
 const glCol = (v) => `var(${v >= 0 ? "--up" : "--dn"})`;
 const glAmt = (v) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
@@ -2197,7 +2200,7 @@ function glSplitChart(cards, picked) {
     <div class="seg pc-rng" role="group" aria-label="Time range">${PC_R.map(([k, l]) => `<button type="button" data-gl="range:${k}" aria-pressed="${R[0] === k}">${l}</button>`).join("")}</div>
     <div class="pc-chips">${PC.order.map((k) => `<button type="button" data-gl="hl:${k}" ${now[k].n ? "" : "disabled"} aria-pressed="${hl === k}" class="${hl && hl !== k ? "off" : ""}"><span><i style="background:${pcC(k)}"></i>${PC_NAME[k]}</span><b>${money(now[k].v)}</b>${now[k].n ? `<small style="color:${glCol(now[k].g)}">${glAmt(now[k].g)}</small>` : ""}</button>`).join("")}</div>
     ${hl ? `<p class="pc-n mu">Showing ${PC_NAME[hl].toLowerCase()} only. Tap ${PC_NAME[hl]} again to see everything.</p>` : ""}
-    ${picked ? `<p class="pc-n mu">Your ${cards.length} selected card${cards.length === 1 ? "" : "s"}, from the day each was added, at today's prices.</p>` : A.length > 1 ? `<p class="pc-n mu">Saved daily since ${pcD(Date.parse(h.from + "T12:00:00"), true)}. The lighter part before that is the cards you'd added by then, at that day's prices.</p>` : ""}`;
+    ${picked && !selMode ? `<p class="pc-n mu">This card from the day it was added, at today's price.</p>${glPick(cards, "")}` : picked ? `<p class="pc-n mu">Your ${cards.length} selected card${cards.length === 1 ? "" : "s"}, from the day each was added, at today's prices.</p>` : A.length > 1 ? `<p class="pc-n mu">Saved daily since ${pcD(Date.parse(h.from + "T12:00:00"), true)}. The lighter part before that is the cards you'd added by then, at that day's prices.</p>` : ""}`;
 }
 // rectangles filling w × h, each sized by its value (largest first), kept as square as they can be
 function glSquares(list, x, y, w, h) {
@@ -2243,14 +2246,14 @@ function glTiles(cards, picked) {
     const H = 390, top = (l, n) => l.sort((p, q) => on.has(q.x.id) - on.has(p.x.id) || q.v - p.v).slice(0, n).sort((p, q) => q.v - p.v), U = top(a.filter((z) => z.g > 0), 12), D = top(a.filter((z) => z.g < 0), 8), sum = (l) => l.reduce((s, z) => s + z.v, 0), u = sum(U), d = sum(D);
     const need = (n) => (n > 4 ? 104 : 60), hu = !d ? H : !u ? 0 : Math.round(Math.min(H - 4 - need(D.length), Math.max(need(U.length), ((H - 4) * u) / (u + d))));
     const put = (l, y, h) => (l.length ? glSquares(l, 0, y, W, h).map((z) => glTile(z, W, H, on)).join("") : ""), n = [...U, ...D].filter((z) => on.has(z.x.id)).length, many = (l, w, e) => l.length && `${l.length} biggest ${w}${l.length > 1 ? e : ""}`;
-    const note = on.size ? (n < on.size ? `Showing ${n} of your ${on.size} selected cards. Tap All to see the rest.` : "") : `Your ${[many(U, "gain", "s"), many(D, "loss", "es")].filter(Boolean).join(" and ")}. Tap All to see every card.`;
-    return `${head}<div class="gl-tl gl-t1" style="height:${H}px;--z:1">${put(U, 0, hu)}${put(D, u ? hu + 4 : 0, u ? H - hu - 4 : H)}</div>${on.size ? (note ? `<p class="pc-n mu">${note}</p>` : "") : glPick(cards, note)}`;
+    const note = on.size && !selMode ? (n ? "" : "This card hasn't gained or lost anything, so it has no tile.") : on.size ? (n < on.size ? `Showing ${n} of your ${on.size} selected cards. Tap All to see the rest.` : "") : `Your ${[many(U, "gain", "s"), many(D, "loss", "es")].filter(Boolean).join(" and ")}. Tap All to see every card.`;
+    return `${head}<div class="gl-tl gl-t1" style="height:${H}px;--z:1">${put(U, 0, hu)}${put(D, u ? hu + 4 : 0, u ? H - hu - 4 : H)}</div>${on.size ? (note ? `<p class="pc-n mu">${note}</p>` : "") + (selMode ? "" : glPick(cards, "")) : glPick(cards, note)}`;
   }
   const H = GL_TH; let least = 20;
   const body = glSquares(a, 0, 0, W, H).map((z) => { const t = {}, h = glTile(z, W, H, on, t); least = Math.min(least, t.f); return h; }).join("");
   GL.zm = Math.max(6, Math.min(30, 11 / least)); GL.z = Math.min(GL.z || 1, GL.zm); // far enough in to read the smallest tile
   return `${head}<div class="gl-tw"><div class="gl-tv" style="height:${H}px"><div class="gl-tl" style="width:${GL.z * 100}%;height:${H * GL.z}px;--z:${GL.z}">${body}</div></div>
-      <button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.z > 1.01 ? "" : " hidden"}>Reset zoom</button></div>${on.size ? "" : glPick(cards, "Tile size is the dollar change. Pinch to zoom in on the small ones.")}`;
+      <button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.z > 1.01 ? "" : " hidden"}>Reset zoom</button></div>${on.size ? (selMode ? "" : glPick(cards, "")) : glPick(cards, "Tile size is the dollar change. Pinch to zoom in")}`;
 }
 // the zoomed map stays where you scrolled it when the page redraws
 document.addEventListener("scroll", (e) => { const t = e.target; if (t.classList && t.classList.contains("gl-tv") && t.isConnected && !t.pinch) { GL.sx = t.scrollLeft; GL.sy = t.scrollTop; } }, true);
@@ -2312,7 +2315,7 @@ function glDotsSVG(cards, picked) {
 }
 function glDots(cards, picked) {
   return `<div class="gl-dw"><div class="gl-dh"><span class="mu">Market value</span><button type="button" class="pill sm2 gl-rz" data-gl="zoom:1"${GL.d.z > 1 ? "" : " hidden"}>Reset zoom</button></div>
-    <svg class="gl-sv${GL.d.z > 1 ? " in" : ""}" viewBox="0 0 ${GD.W} ${GD.H}" role="img" aria-label="Price paid for each card against its market value">${glDotsSVG(cards, picked)}</svg></div>${picked ? "" : glPick(cards, "")}`;
+    <svg class="gl-sv${GL.d.z > 1 ? " in" : ""}" viewBox="0 0 ${GD.W} ${GD.H}" role="img" aria-label="Price paid for each card against its market value">${glDotsSVG(cards, picked)}</svg></div>${picked && selMode ? "" : glPick(cards, "")}`;
 }
 function glDotView(z, x, y) {
   const lim = (v) => Math.max(0, Math.min(z - 1, v)); z = Math.max(1, Math.min(GD.max, z)); if (z < 1.02) z = 1; GL.d = { z, x: lim(x), y: lim(y) };
@@ -2335,14 +2338,14 @@ function glDotPinch(s) {
     const [x, y] = at(e.clientX, e.clientY), z = Math.max(1, Math.min(GD.max, d.z * Math.exp(-e.deltaY * 0.01))); glDotView(z, ((d.x + x) / d.z) * z - x, ((d.y + y) / d.z) * z - y); }, { passive: false });
 }
 function glPick(cards, hint) {
-  const x = cards.find((y) => y.id === GL.sel); if (!x) return hint ? `<p class="pc-n mu">${hint}</p>` : ""; const g = glOf(x);
+  const x = cards.find((y) => y.id === (GL.pin || GL.sel)); if (!x) return hint ? `<p class="pc-n mu">${hint}</p>` : ""; const g = glOf(x);
   return `<button type="button" class="gl-pk" data-gl="open:${x.id}"><span><b>${esc(x.name)}</b><span class="mu">${glPaid(x)}</span></span><b style="color:${glCol(g)}">${glAmt(g)} ›</b></button>`;
 }
 // a card on this page: its place in the list, what you paid against what it's worth, the gain or loss, and Edit.
 // Built on the portfolio's rows, so the name, photo, swipe to remove and press and hold all work the same.
 function glRow(x, i) {
   if (editing === x.id) return rowHTML(x);
-  const v = glOf(x), on = selMode && selIds.has(x.id);
+  const v = glOf(x), on = selMode ? selIds.has(x.id) : GL.pin === x.id;
   return `<div class="pr${selMode ? " selm" : ""}${on ? " sel" : ""}" data-id="${x.id}"><button class="prx" type="button" data-trash="${x.id}" tabindex="-1" aria-label="Remove ${esc(x.name)}"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>
     <div class="prc gl-c">${selMode ? `<span class="pr-ck" role="checkbox" aria-checked="${on}" aria-label="Select ${esc(x.name)}"></span>` : `<span class="gl-n">${i + 1}</span>`}${thumb(x)}
       <div class="pm"><b class="ptn" data-ptn="${x.id}" role="link" tabindex="0" title="Open on the TCGplayer tab">${esc(x.name)}</b> ${condBadge(x)}<div class="mu">${esc([x.set, x.num].filter(Boolean).join(" · "))}</div><div class="mu">${glPaid(x)}</div></div>
@@ -2370,6 +2373,9 @@ function glGraph() {
 }
 // the bar while selecting on this page: what the selected cards come to, instead of the portfolio's Edit / Trade / Remove
 function glSelBar() {
+  if (!selMode) { const x = glPicked()[0]; if (!x) return ""; const g = glOf(x);
+    return `<div class="pfsel-t"><b class="gl-pn">${esc(x.name)}</b><button type="button" class="cs-back" data-gl="unpin:1">Done</button></div>
+    <div class="gl-sb"><span><b style="color:${glCol(g)}">${glAmt(g)} (${g >= 0 ? "+" : "−"}${Math.abs((g / (x.cost * x.qty)) * 100).toFixed(1)}%)</b><span class="mu">${glPaid(x)}</span></span><button type="button" class="pill on" data-gl="graph:1">See on graph ↑</button></div>`; }
   const p = glPicked(), T = totals(p), g = T.costed - T.cost, l = glList(), all = l.length && l.every((x) => selIds.has(x.id));
   return `<div class="pfsel-t"><b>${p.length} selected</b><span style="flex:1"></span><button type="button" class="cs-back" data-ps="all">${all ? "Select none" : `Select all ${l.length.toLocaleString()}`}</button><button type="button" class="cs-back" data-ps="done">Done</button></div>
     <div class="gl-sb">${p.length ? `<span><b style="color:${glCol(g)}">${glAmt(g)} (${g >= 0 ? "+" : "−"}${Math.abs((g / T.cost) * 100).toFixed(1)}%)</b><span class="mu">${money(T.cost)} paid → ${money(T.costed)}</span></span><button type="button" class="pill on" data-gl="graph:1">See on graph ↑</button>` : `<span class="mu">Tap cards to see them on the graph.</span>`}</div>`;
@@ -2391,39 +2397,55 @@ function renderGL(box) {
   const cards = glCards(); if (!cards.length) { GL.open = false; return false; }
   const g = (x) => glOf(x), up = cards.filter((x) => g(x) >= 0.005), dn = cards.filter((x) => g(x) <= -0.005), T = totals(cards), net = T.costed - T.cost;
   const one = view !== "all" && view !== "watch", modes = [...(one ? [] : [["split", "Breakdown"]]), ["tiles", "Tiles"], ["dots", "Cost vs. Market"]], mode = modes.some(([k]) => k === GL.mode) ? GL.mode : modes[0][0];
-  const list = glList(), rows = list.slice(0, GL.n);
-  box.innerHTML = `<div class="gl"><div class="cdx-top gl-top"><button class="pill" type="button" data-gl="back">‹ Portfolio</button><h3>Gain and loss</h3></div>
+  // redrawn by itself (a price came in) while you're typing: the search box is left alone, so the keyboard stays up
+  if (document.activeElement && document.activeElement.id === "glq" && box.contains(document.activeElement)) { glListDraw(); selSync(); return true; }
+  box.innerHTML = `<div class="gl"><div class="cdx-top gl-top"><button class="pill" type="button" data-gl="back">‹ Portfolio</button><h3>Gain &amp; Loss</h3></div>
     <div class="gl-sum"><span class="mu">${cards.length.toLocaleString()} ${cards.length === 1 ? "entry" : "entries"} with a price paid${one ? " in " + esc(view) : ""}</span><b style="color:${glCol(net)}">${glAmt(net)} <span class="gl-pc">(${net >= 0 ? "+" : "−"}${Math.abs((net / T.cost) * 100).toFixed(1)}%)</span></b><span class="mu">${money(T.cost)} paid, now worth <b>${money(T.costed)}</b></span></div>
     <div class="gl-bw">${glBar()}</div>
     <div class="seg pc-mode" role="group" aria-label="Graph">${modes.map(([k, l]) => `<button type="button" data-gl="mode:${k}" aria-pressed="${mode === k}">${l}</button>`).join("")}</div>
     <div class="gl-ch">${glGraph()}</div>
     <div class="tk">${[["all", "All", cards], ["up", "Up", up], ["dn", "Down", dn]].map(([k, l, a]) => `<button class="pill" type="button" data-gl="f:${k}" aria-pressed="${GL.f === k}">${l} ${a.length}</button>`).join("")}</div>
-    <div class="sm">Press and hold a card to select several and see them on the graph.</div>
-    <div class="gl-rows">${rows.map(glRow).join("") || `<p class="sm">No cards here.</p>`}</div>
-    ${list.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
-    ${list.length > rows.length ? `<div class="gl-more" aria-hidden="true"></div>` : ""}
-    <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div>${selMode ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}</div>`;
-  glTileAt(); fetchImgs(rows); glMoreWatch(); return true;
+    <div class="bar"><input id="glq" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search by name, set, number…" aria-label="Search these cards" value="${esc(GL.q)}" autocomplete="off"></div>
+    <div class="sm">Tap a card to highlight it on the graph. Press and hold to select several.</div>
+    <div class="gl-ls">${glListHTML()}</div>
+    <div class="sm">Only cards with a price paid count here. Add one with Edit on any card.</div>${selMode || glPicked().length ? `<div id="pfsel" class="pfsel">${selBarHTML()}</div>` : ""}</div>`;
+  glTileAt(); fetchImgs(glList().slice(0, GL.n)); glMoreWatch(); return true;
 }
-function glShow() { GL = { ...GL, open: true, f: "all", sel: null, hl: "", n: 50, ud: false, all: "", d: { z: 1, x: 0, y: 0 }, z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
+function glListHTML() {
+  const list = glList(), rows = list.slice(0, GL.n), q = GL.q.trim();
+  return `${q && list.length ? `<div class="sm">${list.length.toLocaleString()} ${list.length === 1 ? "entry matches" : "entries match"}</div>` : ""}<div class="gl-rows">${rows.map(glRow).join("") || `<p class="sm">${q ? `No cards match “${esc(q)}”${GL.f === "all" ? "" : GL.f === "up" ? " in Up" : " in Down"}.` : "No cards here."}</p>`}</div>
+    ${list.some((x) => x.mktSrc === "pi" && isGraded(x) && !(x.ovr > 0)) ? `<div class="tr-cred">Slab prices by <a href="https://www.pokeinvest.io" target="_blank" rel="noopener">PokeInvest</a></div>` : ""}
+    ${list.length > rows.length ? `<div class="gl-more" aria-hidden="true"></div>` : ""}`;
+}
+// redraw only the cards under the graph
+function glListDraw() { const b = document.querySelector(".gl .gl-ls"); if (!b) return; b.innerHTML = glListHTML(); fetchImgs(glList().slice(0, GL.n)); glMoreWatch(); }
+// a tap on the open part of a card: the graph shows just that card, like selecting it. A second tap lets it go
+function glPin(id) { GL.pin = GL.pin === id ? null : id; GL.sel = null; pfKeep(id, selSync); }
+let glQt; document.addEventListener("input", (e) => { if (e.target.id !== "glq") return; clearTimeout(glQt);
+  glQt = setTimeout(() => { const was = GL.q.trim(); GL.q = e.target.value; if (!GL.open || GL.q.trim() === was) return; GL.n = 50; glListDraw(); const b = $("pfsel"); if (b) b.innerHTML = selBarHTML(); }, 200); });
+document.addEventListener("keydown", (e) => { if (e.target.id === "glq" && e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+const glQOff = () => { const a = document.activeElement; if (a && a.id === "glq") a.blur(); };
+// a tap anywhere else on the page puts the keyboard away
+document.addEventListener("click", (e) => { if (e.target.id !== "glq" && e.target.closest && e.target.closest("#pf .gl")) glQOff(); }, true);
+function glShow() { GL = { ...GL, open: true, f: "all", q: "", sel: null, pin: null, hl: "", n: 50, ud: false, all: "", d: { z: 1, x: 0, y: 0 }, z: 1, sx: 0, sy: 0, y: scrollY }; editing = null; selMode = false; selIds.clear(); if (view === "all") glSave(today()); try { history.pushState({ ppg: 1 }, ""); } catch {} render(); scrollTo(0, 0); }
 function glClose(viaHistory) { if (!GL.open) return; GL.open = false; editing = null; selMode = false; selIds.clear(); render(); if (tab === "pf") scrollTo(0, GL.y); if (!viaHistory && history.state && history.state.ppg) try { history.back(); } catch {} }
 addEventListener("popstate", () => { const s = history.state; if (GL.open && !(s && (s.ppg || s.ppd))) glClose(true); });
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest(".gl [data-gl]");
   if (b) { const [k, v] = b.dataset.gl.split(/:(.*)/);
-    if (k === "back") return glClose(); if (k === "open") return openDetail(v);
+    if (k === "back") return glClose(); if (k === "unpin") return glPin(GL.pin); if (k === "open") return openDetail(v);
     if (k === "bar") { GL.ud = !GL.ud; b.parentNode.innerHTML = glBar(); return; }
     if (k === "zoom") { const t = document.querySelector(".gl-tv"); if (t) glZoomTo(t, 1, 0, 0); else glDotView(1, 0, 0); return; }
     if (k === "all") { GL.all = v; GL.z = 1; GL.sx = GL.sy = 0; } else if (k === "mode") { GL.mode = v; GL.sel = null; GL.all = ""; GL.d = { z: 1, x: 0, y: 0 }; GL.z = 1; GL.sx = GL.sy = 0; try { localStorage.setItem(GL_KEY, v); } catch {} } else if (k === "hl") GL.hl = GL.hl === v ? "" : v;
     else if (k === "sel" && selMode) return selToggle(v); else if (k === "graph") { const c = document.querySelector(".gl .pc-mode"); if (c) c.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-    else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "sel") GL.sel = GL.sel === v ? null : v; else GL[k] = v; // a second tap on a tile lets it go
+    else if (k === "f") { GL.f = v; GL.n = 50; } else if (k === "sel") { GL.sel = (GL.pin || GL.sel) === v ? null : v; GL.pin = null; } else GL[k] = v; // a second tap on a tile lets it go
     const y = scrollY; render(); scrollTo(0, y); return; }
   // the cost vs. market graph: the card whose dot is nearest the tap
   const s = e.target.closest && e.target.closest(".gl-sv"); if (!s) return;
   const bx = s.getBoundingClientRect(), x = e.clientX, y0 = e.clientY; let best = null, bd = 30;
   s.querySelectorAll("circle").forEach((c) => { const q = Math.hypot(bx.left + (+c.getAttribute("cx") / 360) * bx.width - x, bx.top + (+c.getAttribute("cy") / 320) * bx.height - y0); if (q < bd) { bd = q; best = c.dataset.id; } });
   if (best && selMode) return selToggle(best);
-  if (best) { GL.sel = GL.sel === best ? null : best; const y = scrollY; render(); scrollTo(0, y); }
+  if (best) { GL.sel = (GL.pin || GL.sel) === best ? null : best; GL.pin = null; const y = scrollY; render(); scrollTo(0, y); }
 });
 // any color, from the color wheel
 document.addEventListener("input", (e) => { if (!e.target.dataset || !e.target.dataset.pccu || !PC.pick) return; PC.cols[PC.pick] = e.target.value; pcSave();
@@ -4270,8 +4292,9 @@ function selBarHTML() {
 }
 // update the checkmarks and the bar without redrawing the page
 function selSync() {
-  document.querySelectorAll("#pf .pr[data-id]").forEach((r) => { const on = selIds.has(r.dataset.id); r.classList.toggle("sel", selMode && on); const k = r.querySelector(".pr-ck"); if (k) k.setAttribute("aria-checked", String(on)); });
-  const b = $("pfsel"); if (b) b.innerHTML = selBarHTML();
+  document.querySelectorAll("#pf .pr[data-id]").forEach((r) => { const on = selMode ? selIds.has(r.dataset.id) : GL.open && GL.pin === r.dataset.id; r.classList.toggle("sel", on); const k = r.querySelector(".pr-ck"); if (k) k.setAttribute("aria-checked", String(on)); });
+  let b = $("pfsel"); if (GL.open && !selMode) { const g = document.querySelector("#pf .gl"), need = !!glPicked().length; if (b && !need) { b.remove(); b = null; } else if (!b && need && g) { b = document.createElement("div"); b.id = b.className = "pfsel"; g.appendChild(b); } }
+  if (b) b.innerHTML = selBarHTML();
   if (GL.open) { const c = document.querySelector("#pf .gl-ch"); if (c) { const h = c.offsetHeight, y = c.getBoundingClientRect().bottom < 0; c.innerHTML = glGraph(); glTileAt(); const w = document.querySelector("#pf .gl-bw"); if (w) w.innerHTML = glBar(); if (y) scrollBy(0, c.offsetHeight - h); } } // the list stays put if the graph above it changes height
 }
 // redraw the portfolio while keeping a card at the same spot on screen (the one under your finger), so the page doesn't jump
@@ -4284,7 +4307,7 @@ function pfKeep(id, draw) {
   draw();
   const r2 = at(k); if (r2 && y0 != null) { const dy = r2.getBoundingClientRect().top - y0; if (Math.abs(dy) > 0.5) scrollBy(0, dy); }
 }
-function selStart(id) { const was = selMode; selMode = true; if (id) selIds.add(id); editing = null; closeSwipes(); if (!was) pfKeep(id, render); else selSync(); }
+function selStart(id) { const was = selMode; selMode = true; GL.pin = null; if (GL.open) glQOff(); if (id) selIds.add(id); editing = null; closeSwipes(); if (!was) pfKeep(id, render); else selSync(); }
 function selEnd() { selMode = false; selIds.clear(); pfKeep(null, render); }
 function selToggle(id) { if (selIds.has(id)) selIds.delete(id); else selIds.add(id); selSync(); }
 // press and hold
@@ -4495,7 +4518,7 @@ document.addEventListener("click", (e) => {
   const openRow = document.querySelector("#pf .pr.open"); if (openRow && !(btn && btn.dataset.trash)) { closeSwipes(); return; }
   { const r = e.target.closest(".pr[data-id]"); if (r && r.dataset.id === selJustId && Date.now() - selJust < 1500) { selJustId = ""; return; } } // the release after a press and hold
   if (!btn) { const row = !e.target.closest("a,input,select,label,form") && e.target.closest(".pr[data-id]"); if (row && selMode) selToggle(row.dataset.id);
-    else if (row && editing !== row.dataset.id && e.target.closest(".pi,.pt-i") && (P.items.find((y) => y.id === row.dataset.id) || {}).img) pfZoom(row.dataset.id); /* the photo enlarges; the rest of the card opens its page */ else if (row && editing !== row.dataset.id) openDetail(row.dataset.id); return; }
+    else if (row && editing !== row.dataset.id && e.target.closest(".pi,.pt-i") && (P.items.find((y) => y.id === row.dataset.id) || {}).img) pfZoom(row.dataset.id); /* the photo enlarges; the rest of the card opens its page */ else if (row && editing !== row.dataset.id) { if (GL.open) glPin(row.dataset.id); else openDetail(row.dataset.id); } return; }
   const d = btn.dataset;
   if (d.thfrom) return thOpenFrom(d.thfrom);
   if (d.pffo) { pffOpen = !pffOpen; render(); return; }
@@ -4586,8 +4609,10 @@ let qt; document.addEventListener("input", (e) => { if (e.target.id !== "pfq") r
     if (findTxt.trim() === prev) return; // only spaces changed: nothing to filter
     shown = PAGE; renderList(); }, 200); });
 // while the search box is in use, the list keeps at least a screen of height, so fewer matches don't shrink the page under it
-document.addEventListener("focusin", (e) => { if (e.target.id === "pfq") { const b = $("pflist"); if (b) b.style.minHeight = innerHeight + "px"; } });
-document.addEventListener("focusout", (e) => { if (e.target.id === "pfq") { const b = $("pflist"); if (b) b.style.minHeight = ""; } });
+document.addEventListener("focusin", (e) => { const b = e.target.id === "pfq" ? $("pflist") : e.target.id === "glq" ? document.querySelector(".gl .gl-ls") : null; if (b) b.style.minHeight = innerHeight + "px"; });
+document.addEventListener("focusout", (e) => { if (e.target.id === "pfq") { const b = $("pflist"); if (b) b.style.minHeight = ""; }
+  // a moment later, so the tap that left the box still lands on the card under your finger
+  if (e.target.id === "glq") setTimeout(() => { const b = document.querySelector(".gl .gl-ls"); if (b && document.activeElement.id !== "glq") b.style.minHeight = ""; }, 400); });
 document.addEventListener("change", (e) => { const k = e.target.dataset && e.target.dataset.pff; if (!k || !e.target.closest("#pf")) return; const v = e.target.value.trim(); pffSet(k, (k === "vmin" || k === "vmax") && v !== "" ? String(Math.max(0, +v)) : v); });
 document.addEventListener("keydown", (e) => { const k = e.target.dataset && e.target.dataset.pff; if (k && e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
 document.addEventListener("submit", (e) => { if (e.target.classList?.contains("pe") && e.target.id !== "be-f") { e.preventDefault(); saveForm(e.target); } });
