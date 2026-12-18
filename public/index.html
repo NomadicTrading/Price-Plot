@@ -1125,7 +1125,7 @@ function tGradedLoad(c,tid){const k=tid+"|"+tGrader+"|"+printKey(tprint),have=GD
  const gd={loading:true};GDD.set(k,gd);/* prices first; the next draw loads the sales of the grade shown, so none are spent on a grade with no sales */
  fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:""}))
   .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j})
-  .then(j=>GDD.set(k,{pop:null,sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(),salesErr:new Set(),pend:new Set()}),
+  .then(j=>GDD.set(k,{pop:null,sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],gem:j.gem||null,hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(),salesErr:new Set(),pend:new Set()}),
    e=>GDD.set(k,{error:e.message}))
   .then(redraw);
  return gd}
@@ -1325,6 +1325,9 @@ function tpPoints(d,t0){
 /* one table per printing: market price and 30-day change, then TCGplayer sales and listings, for every condition */
 let tMk={},tSales=false;
 let tGPr={},tGPop=null;
+/* the table's last row: PSA's gem rate for the card, the share of its PSA graded copies that came back a 10 */
+function tGemRow(cols){const g=tGraded&&tGrader==="PSA"?(GDD.get(tGKey())||{}).gem:null;if(!g||!(g.total>0))return"";const r=g.ten/g.total*100;
+ return`<tr><td colspan="${cols}" style="text-align:left;white-space:normal">Gem rate <b style="margin:0 4px">${r>0&&r<.1?"<0.1":r.toFixed(1)}%</b> <span class="mu">${g.ten.toLocaleString()} of ${g.total.toLocaleString()} graded are 10s</span></td></tr>`}
 function tcgTable(PA){const box=$("ttab");if(!box)return;
  const ns=TCOND.filter(([n])=>tMk[n]||(tGraded&&(tGPr[n]||(tGPop&&tGPop.by[n]>0)))||(PA&&(PA.sold.some(x=>x.c2===n)||PA.act.some(x=>x.c2===n)||PA.weeks.some(x=>x.c2===n))));
  if(!ns.length){const g=tGraded?GDD.get(tGKey()):null;box.innerHTML=`<p class="sm">${!tGraded?"No TCGplayer prices for this printing.":!g||g.loading?"Loading slab prices…":g.error||g.warnings.length?"Slab prices couldn't be loaded: "+esc(g.error||g.warnings.join(" ")):"No "+tGrader+" sales on record for this card."}</p>`;return}
@@ -1340,7 +1343,7 @@ function tcgTable(PA){const box=$("ttab");if(!box)return;
    cells=`<td>${qn}</td><td>${rng}</td><td>${last}</td><td>${low}</td><td>${lq}</td>`}
   const popC=tGraded?`<td>${tGPop&&tGPop.by[n]!=null?(+tGPop.by[n]).toLocaleString():tGrader==="PSA"&&!tGPop?"…":"–"}</td>`:"";
   return `<tr${tconds.has(n)?' class="on"':""}><td><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${col};margin-right:6px"></i>${a}</td><td><b>${v&&v.price!=null?pf(v.price):"–"}</b></td>${popC}<td>${v?pct(v.ch30):"–"}</td>${cells}</tr>`}).join("");
- box.innerHTML=`<div class="ttw"><table class="ttb${sales?" wide":""}"><tr><th>${sales?"":"Condition"}</th><th>Market</th>${tGraded?"<th>Pop</th>":""}<th>30 days</th>${sales?`<th>Sold${tGraded?"*":""}</th><th>Sold range</th><th>Last sold</th><th>Lowest listed</th><th>Listed</th>`:""}</tr>${rows}</table></div>${tGraded?`<p class="sm" style="margin-top:6px">${tGrader==="PSA"?(tGPop?`Pop is PSA's population for each grade${tGPop.total?` (${(+tGPop.total).toLocaleString()} graded`+(tGPop.gem!=null?`, ${tGPop.gem}% 10s`:"")+")":""}${tGPop.at?", as of "+esc(tGPop.at):""}. `:""):`Population by grade is only available for PSA. `}${sales?"*Sold, Sold range and Last sold are PokeInvest's count of recent sales for each grade (all marketplaces), over the window behind its market price.":""}</p>`:""}`}
+ box.innerHTML=`<div class="ttw"><table class="ttb${sales?" wide":""}"><tr><th>${sales?"":"Condition"}</th><th>Market</th>${tGraded?"<th>Pop</th>":""}<th>30 days</th>${sales?`<th>Sold${tGraded?"*":""}</th><th>Sold range</th><th>Last sold</th><th>Lowest listed</th><th>Listed</th>`:""}</tr>${rows}${tGemRow(sales?9:4)}</table></div>${tGraded?`<p class="sm" style="margin-top:6px">${tGrader==="PSA"?(tGPop?`Pop is PSA's population for each grade${tGPop.at?", as of "+esc(tGPop.at):""}. `:""):`Population by grade is only available for PSA. `}${sales?"*Sold, Sold range and Last sold are PokeInvest's count of recent sales for each grade (all marketplaces), over the window behind its market price.":""}</p>`:""}`}
 function tpStats(P,d,t0){
  const sm=$("tsm");
  if(sm)sm.textContent=!d||d.loading||(tGraded&&d.pend&&d.pend.size)?(tGraded?"Loading slab sales and listings…":"Loading TCGplayer sales and listings…"):d.error?"Sales and listings unavailable right now ("+d.error+").":tGraded&&d.salesErr&&[...tconds].some(g=>d.salesErr.has(g))?"Slab sales couldn't be loaded right now, so the chart may be missing them.":P&&!P.sold.length&&!P.act.length&&!P.weeks.length?"No sales or listings for these conditions in this range.":"";
