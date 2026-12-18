@@ -384,7 +384,7 @@ app.use(express.static("public"));
 // PokeInvest files real completed sales (eBay, Goldin, Fanatics Collect, Heritage, MySlabs, Pristine) to one card and
 // one grade, and publishes the median for every grade at PSA, CGC, BGS and TAG. Used for slabs only: raw cards stay
 // on TCGplayer. Lookups go out without a key while today's 50 free ones last, then with POKEINVEST_KEY (1,000 a
-// month) if it's set. Each card's prices and sales are kept for 24 hours. PokeInvest asks for a "Prices by
+// month) if it's set. Each card's prices are kept for 3 days. PokeInvest asks for a "Prices by
 // PokeInvest" link wherever its numbers show.
 const PI_KEY = (process.env.POKEINVEST_KEY || "").trim();
 const PI_API = "https://www.pokeinvest.io/api";
@@ -452,14 +452,21 @@ function piObjs(v, out = [], d = 0) { if (!v || typeof v !== "object" || d > 8) 
 // A TCGplayer product covers 1st Edition and Unlimited (and Shadowless) together; PokeInvest keeps them as separate
 // cards ("Charizard [1st Edition] #4"). So the printing decides which PokeInvest card a slab is.
 const piEd = (s) => { s = String(s || "").toLowerCase(); return /1st|first ed/.test(s) ? "1st" : /shadowless/.test(s) ? "sl" : /reverse/.test(s) ? "rev" : ""; };
-async function piCardFor(tcgId, print, name, num, set) {
+// a card's grade summary from PokeInvest (one lookup), kept 3 days with the time it was read. tk: the card's place in the
+// refresh list, so any fresh read (opened by someone or the refresh below) restarts its 3 days.
+async function piFetch(id, tk) {
+  const j = (await piGet("/prices/" + encodeURIComponent(id))) || { none: true }; j._at = Date.now();
+  await kv.set("pip:" + id, j, 3 * 86400); if (tk) await piMark(tk, j._at); return j;
+}
+// quiet: the refresh's own calls, which don't count as someone looking at the card
+async function piCardFor(tcgId, print, name, num, set, quiet) {
   tcgId = String(tcgId || "").replace(/\D/g, ""); if (!tcgId) return null;
-  piNote({ tcg: tcgId, print, name, num, set });
+  if (!quiet) piNote({ tcg: tcgId, print, name, num, set });
   const want = piEd(print) || piEd(name) || piEd(set);
   const mk = `pimap:${tcgId}|${want}`, saved = await kv.get(mk);
   if (saved !== null && saved !== undefined) return saved.id ? saved : null;
   let hit = null;
-  const p = await kv.get("pip:" + tcgId) || await (async () => { const j = await piGet("/prices/" + tcgId); await kv.set("pip:" + tcgId, j || { none: true }, 3 * 86400); return j || { none: true }; })();
+  const p = await kv.get("pip:" + tcgId) || await piFetch(tcgId);
   if (p && !p.none && piEd(p.name) === want) hit = { id: tcgId, name: p.name || "", set: p.set_name || "", byTcg: true }; // same prices, already saved under the TCGplayer id
   if (!hit && name) {
     // the other printing: PokeInvest's search (no key needed), then check the name says the same printing
@@ -477,25 +484,29 @@ async function piCardFor(tcgId, print, name, num, set) {
   await kv.set(mk, hit || { none: true }, (hit ? 30 : 3) * 86400);
   return hit;
 }
-async function piPrices(id) {
-  if (/^\d+$/.test(id)) { const p = await kv.get("pip:" + id); if (p) return p.none ? null : p; }
-  const key = "pip:" + id, saved = await kv.get(key); if (saved) return saved.none ? null : saved;
-  const j = await piGet("/prices/" + encodeURIComponent(id)); await kv.set(key, j || { none: true }, 3 * 86400); return j; // grade summaries move slowly: kept 3 days
+// open: someone opened the card, so a price over a day old is read again (the saved one is used if that fails)
+async function piPrices(id, { open, tk } = {}) {
+  const saved = await kv.get("pip:" + id);
+  if (saved && !(open && Date.now() - (saved._at || 0) > 864e5)) return saved.none ? null : saved;
+  try { const j = await piFetch(id, tk); return j.none ? null : j; } catch (e) { if (saved) return saved.none ? null : saved; throw e; }
 }
 // ---- End-of-day top-up: spend the day's unused no-key lookups on cards people will look at again ----
-// Cards come from slabs in portfolios (sent by the app once a day) and slabs recently viewed. In the last hour or so
-// before PokeInvest's no-key day starts over, Price Plot refreshes their grade summaries with whatever lookups are
-// left (keeping 2 spare), oldest first, so tomorrow's views of them cost nothing. It needs the server awake then:
-// free Render sleeps after 15 minutes without visitors.
-const piTop = { cards: null, last: null };
-async function piTargets() { if (!piTop.cards) piTop.cards = (kv.on && (await kv.get("pi:targets").catch(() => null))) || {}; return piTop.cards; }
+// Cards come from slabs in portfolios (sent by the app once a day) and slabs recently viewed. 5 minutes before
+// PokeInvest's no-key day starts over, Price Plot refreshes their grade summaries with whatever lookups are left
+// (keeping 2 spare), oldest first. Each card takes every 3rd day's refresh (PI_EVERY: 3 days less some slack for the time
+// of day), counted from its last fresh price, so opening a card and loading its price restarts its 3 days. It needs the
+// server awake then: free Render sleeps after 15 minutes without visitors.
+const piTop = { cards: null, last: null }, PI_EVERY = 60 * 3600e3;
+function piTargets() { return (piTop.cards ||= (async () => (kv.on && (await kv.get("pi:targets").catch(() => null))) || {})()); }
+const piSaveT = (t) => { clearTimeout(piTop.saveT); piTop.saveT = setTimeout(() => { if (kv.on) kv.set("pi:targets", t, 60 * 86400).catch(() => {}); }, 5000); };
+async function piMark(k, at) { const t = await piTargets(); if (t[k]) { t[k].ref = at; piSaveT(t); } }
 const piTKey = (c) => `${c.tcg}|${piEd(c.print)}`;
 async function piNote(c, pf) {
   try {
     const t = await piTargets(), k = piTKey(c), was = t[k] || {};
     t[k] = { tcg: c.tcg, print: c.print || "", name: c.name || was.name || "", num: c.num || was.num || "", set: c.set || was.set || "", seen: Date.now(), pf: !!(pf || was.pf), ref: was.ref || 0 };
     const keys = Object.keys(t); if (keys.length > 400) keys.sort((x, y) => (t[x].pf - t[y].pf) || t[x].seen - t[y].seen).slice(0, keys.length - 400).forEach((x) => delete t[x]);
-    clearTimeout(piTop.saveT); piTop.saveT = setTimeout(() => { if (kv.on) kv.set("pi:targets", t, 60 * 86400).catch(() => {}); }, 5000);
+    piSaveT(t);
   } catch {}
 }
 app.post("/api/slab/watch", express.json({ limit: "64kb" }), async (req, res) => {
@@ -509,27 +520,30 @@ async function piTopUp() {
   // PokeInvest's day started over, to within half an hour, and refreshes one card
   if (pi.freeOut && Date.now() - pi.outAt > 30 * 60e3 && !piTop.running) {
     const c = Object.values(await piTargets()).sort((x, y) => (y.pf - x.pf) || y.seen - x.seen)[0];
-    if (c) { piTop.running = true; try { const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set); if (card) { const j = await piGet("/prices/" + encodeURIComponent(card.id)); await kv.set("pip:" + card.id, j || { none: true }, 3 * 86400); c.ref = Date.now(); } } catch {} finally { piTop.running = false; } }
+    if (c) { piTop.running = true; try { const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set, true); if (card) await piFetch(card.id, piTKey(c)); } catch {} finally { piTop.running = false; } }
     return;
   }
   const now = Date.now(), next = new Date(); next.setUTCHours(pi.reset.hour, 0, 0, 0); if (next.getTime() <= now) next.setUTCDate(next.getUTCDate() + 1);
   const mins = (next.getTime() - now) / 60e3;
-  if (mins > 75 || mins < 5 || piTop.running) return;
-  const left = (pi.limitHdr || PI_FREE_DAY) - (pi.usedHdr ?? pi.free) - 2;
+  if (mins > 5 || mins < 0.25 || piTop.running) return;
+  // the count saved from an earlier day doesn't count against today
+  const left = (pi.limitHdr || PI_FREE_DAY) - (pi.day === piDayKey() ? pi.usedHdr ?? pi.free : 0) - 2;
   if (pi.freeOut || left <= 0) return;
-  const t = await piTargets(), todo = Object.values(t).filter((c) => now - c.ref > 20 * 3600e3 && (c.pf || now - c.seen < 3 * 86400e3)).sort((x, y) => (y.pf - x.pf) || x.ref - y.ref).slice(0, left);
+  const t = await piTargets(), todo = Object.values(t).filter((c) => now - c.ref > PI_EVERY && (c.pf || now - c.seen < 3 * 86400e3)).sort((x, y) => (y.pf - x.pf) || x.ref - y.ref).slice(0, left);
   let done = 0; piTop.running = true;
   try { for (const c of todo) {
-    if (pi.freeOut) break;
+    if (pi.freeOut || Date.now() > next.getTime() - 10e3) break; // never into the new day's lookups
     try {
-      const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set);
-      if (card) { const j = await piGet("/prices/" + encodeURIComponent(card.id)); await kv.set("pip:" + card.id, j || { none: true }, 3 * 86400); }
-      c.ref = Date.now(); done++;
+      const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set, true), saved = card && (await kv.get("pip:" + card.id));
+      // already read in the last 3 days (opened, or another printing's lookup): no lookup spent
+      if (saved && now - (saved._at || 0) < PI_EVERY) { await piMark(piTKey(c), saved._at); if (saved._at >= now) done++; continue; }
+      if (card) await piFetch(card.id, piTKey(c)); else await piMark(piTKey(c), Date.now());
+      done++;
     } catch (e) { if (e.code === "quota") break; }
   } } finally { piTop.running = false; }
   if (done) { piTop.last = { at: new Date().toISOString(), cards: done }; if (kv.on) kv.set("pi:targets", t, 60 * 86400).catch(() => {}); console.log("PokeInvest top-up: refreshed", done, "cards"); }
 }
-setInterval(() => piTopUp().catch((e) => console.error("PokeInvest top-up:", e.message)), 10 * 60e3);
+setInterval(() => piTopUp().catch((e) => console.error("PokeInvest top-up:", e.message)), 60e3);
 const piGradeQ = (grader, grade) => `${grader === "BGS" ? "BGS" : grader} ${grade}`;
 async function piSales(id, grader, grade) {
   // a year of sales (without ?days PokeInvest returns only the last few days)
@@ -548,21 +562,21 @@ const piTier = (s, grader) => (/black/i.test(s || "") ? "black" : /pristine|perf
 // The price for one slab: PokeInvest's median at that grader and grade, or its latest sale when there are only 1-2
 async function piSlab(c) {
   const card = await piCardFor(c.tcg, c.print, c.name, c.num, c.set); if (!card) return null;
-  const p = await piPrices(card.id), grader = c.grader === "BECKETT" ? "BGS" : c.grader, tier = c.tier || "";
+  const p = await piPrices(card.id, { open: c.open, tk: piTKey(c) }), at0 = (p && p._at) || null, grader = c.grader === "BECKETT" ? "BGS" : c.grader, tier = c.tier || "";
   const row = p && (p.graded || []).find((g) => String(g.grader).toUpperCase() === grader && piSameGrade(g.grade, c.grade) && piTier(g.grade, grader) === tier);
   const link = p && p.url ? p.url : "https://www.pokeinvest.io";
   if (row && row.median_usd > 0) {
     const days = row.window_days || 90;
-    return { px: row.median_usd, note: `PokeInvest · middle of ${row.sales} sale${row.sales === 1 ? "" : "s"}, last ${days >= 360 ? "year" : days + " days"}`, n: row.sales, low: row.low_usd ?? null, high: row.high_usd ?? null, newest: row.newest_sale || null, card, link };
+    return { px: row.median_usd, note: `PokeInvest · middle of ${row.sales} sale${row.sales === 1 ? "" : "s"}, last ${days >= 360 ? "year" : days + " days"}`, n: row.sales, low: row.low_usd ?? null, high: row.high_usd ?? null, newest: row.newest_sale || null, at: at0, card, link };
   }
   const what = { black: "Black Label ", pristine: "Pristine " }[tier] || "";
   const s = await piSales(card.id, grader, what + c.grade);
   const at = s.filter((x) => x.grader === grader && piSameGrade(x.grade, c.grade) && (piTier(x.grade, grader) || (+c.grade === 10 ? piTier(x.title, grader) : "")) === tier).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  if (at.length) { const days = Math.max(0, Math.round((Date.now() - Date.parse(at[0].date)) / 864e5)); return { px: at[0].price, note: `PokeInvest · last sold ${days === 0 ? "today" : days + " day" + (days === 1 ? "" : "s") + " ago"} (only ${at.length} sale${at.length === 1 ? "" : "s"})`, n: at.length, newest: at[0].date, card, link, thin: true }; }
+  if (at.length) { const days = Math.max(0, Math.round((Date.now() - Date.parse(at[0].date)) / 864e5)); return { px: at[0].price, note: `PokeInvest · last sold ${days === 0 ? "today" : days + " day" + (days === 1 ? "" : "s") + " ago"} (only ${at.length} sale${at.length === 1 ? "" : "s"})`, n: at.length, newest: at[0].date, at: at0, card, link, thin: true }; }
   return { px: null, note: `No ${grader} ${what}${c.grade} sales on PokeInvest`, card, link };
 }
 app.get("/api/slab", async (req, res) => {
-  const q = { tcg: String(req.query.tcg || "").replace(/\D/g, "").slice(0, 12), grader: String(req.query.grader || "").toUpperCase(), grade: String(req.query.grade || "").replace(/[^0-9.]/g, "").slice(0, 4), tier: ["black", "pristine"].includes(req.query.tier) ? req.query.tier : "", print: String(req.query.print || "").slice(0, 40), name: String(req.query.name || "").slice(0, 120), num: String(req.query.num || "").slice(0, 20), set: String(req.query.set || "").slice(0, 80) };
+  const q = { tcg: String(req.query.tcg || "").replace(/\D/g, "").slice(0, 12), grader: String(req.query.grader || "").toUpperCase(), grade: String(req.query.grade || "").replace(/[^0-9.]/g, "").slice(0, 4), tier: ["black", "pristine"].includes(req.query.tier) ? req.query.tier : "", print: String(req.query.print || "").slice(0, 40), name: String(req.query.name || "").slice(0, 120), num: String(req.query.num || "").slice(0, 20), set: String(req.query.set || "").slice(0, 80), open: req.query.open === "1" };
   if (!q.tcg || !["PSA", "BGS", "BECKETT", "CGC", "TAG", "ACE", "SGC"].includes(q.grader) || !q.grade) return res.status(400).json({ error: "Need the TCGplayer card, grader and grade" });
   try {
     const r = await piSlab(q);
@@ -611,7 +625,7 @@ app.get("/api/graded", async (req, res) => {
       out.card = { name: card.name, set: card.set };
       // sales one grade at a time: PokeInvest returns 50 sales a lookup without a key, newest first
       const want = String(req.query.grades || "").split(",").map((x) => x.trim()).filter((x) => x.startsWith(grader + " ")).slice(0, 4);
-      const [p, ...lists] = await Promise.all([req.query.noprices ? null : piPrices(card.id), ...want.map((g) => piSales(card.id, grader, g.slice(grader.length + 1)))]);
+      const [p, ...lists] = await Promise.all([req.query.noprices ? null : piPrices(card.id, { open: true, tk: piTKey({ tcg, print }) }), ...want.map((g) => piSales(card.id, grader, g.slice(grader.length + 1)))]);
       const list = lists.flat();
       out.salesFor = want;
       // PSA population by grade (PokeInvest has it for PSA only), kept a week since it moves slowly

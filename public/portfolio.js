@@ -2994,7 +2994,7 @@ function renderDetail(box, x) {
     <div class="sm">${sld ? "" : esc(sgi ? sel + " sales only." : sel + " raw sales only.")}${own || sld ? "" : " ★ marks your copy's condition."} Tap a dot to open that sale.${E.cut.junk + E.cut.far + E.cut.lang ? ` Left out ${E.cut.junk + E.cut.far + E.cut.lang} eBay result${E.cut.junk + E.cut.far + E.cut.lang === 1 ? "" : "s"} that looked like a different item (jumbo or metal cards, other languages, or prices far from TCGplayer's).` : ""}${R.warn.length ? " " + esc(R.warn.join(" ")) : ""}</div>`;
   }).catch((e) => { if (detail === x.id) box.innerHTML = head(`<div class="cdx-fair"><div class="cdx-fs">Couldn't load comps: ${esc(e.message)}</div></div>`); });
 }
-function openDetail(id) { if (!P.items.some((y) => y.id === id)) return; listY = scrollY; detail = id; cview = null; dsel = ownSel(P.items.find((y) => y.id === id)); editing = null; try { history.pushState({ ppd: id }, ""); } catch {} render(); scrollTo(0, 0); }
+function openDetail(id) { if (!P.items.some((y) => y.id === id)) return; listY = scrollY; detail = id; cview = null; dsel = ownSel(P.items.find((y) => y.id === id)); editing = null; gpOpen(P.items.find((y) => y.id === id)); try { history.pushState({ ppd: id }, ""); } catch {} render(); scrollTo(0, 0); }
 // toTab: leaving for the eBay or TCGplayer tab, so a scanned card's page doesn't reopen the scan list on top of it
 function closeDetail(viaHistory, toTab) { if (!detail) return; const wasPreview = !!(preview && preview.id === detail); detail = null; preview = null; render(); scrollTo(0, listY); if (!viaHistory && history.state && history.state.ppd) try { history.back(); } catch {}
   // a scanned card's comps go back to the tab you were on, with the scan list open again
@@ -3209,17 +3209,17 @@ const gpStale = (x) => isGraded(x) && x.mktV === 2 && !x.mktSrc;
 // is already called Pristine)
 function gpTier(x) { const g = x.grade || ""; return /black\s*label/i.test(g) ? "black" : /pristine|perfect/i.test(g) && !/^(BGS|Beckett)/i.test(g) ? "pristine" : ""; }
 const PI_GRADERS = ["PSA", "BGS", "CGC", "TAG", "ACE", "SGC"]; // the companies PokeInvest prices
-async function gpFind(x) {
+async function gpFind(x, open) {
   const gi = selGrade(shortGrade(x.grade));
   if (!gi) return { why: "type the grader and number, like PSA 10" };
   if (langOf(x) === "other") return { why: "no graded prices for this language" };
-  const twin = P.items.find((y) => y !== x && y.mkt > 0 && isGraded(y) && !gpStale(y) && gpTier(y) === gpTier(x) && shortGrade(y.grade) === shortGrade(x.grade) && mVar(y.var) === mVar(x.var) && mName(y.name) === mName(x.name) && mNum(y.num) === mNum(x.num) && mSetFit(x, y) > 0);
+  const twin = P.items.find((y) => y !== x && y.mkt > 0 && isGraded(y) && !gpStale(y) && !(gpSrc(y) && !(Date.now() - y.pT < 864e5)) && gpTier(y) === gpTier(x) && shortGrade(y.grade) === shortGrade(x.grade) && mVar(y.var) === mVar(x.var) && mName(y.name) === mName(x.name) && mNum(y.num) === mNum(x.num) && mSetFit(x, y) > 0);
   if (twin) return { px: twin.mkt, src: twin.mktSrc, note: twin.mktNote, t: twin.pT };
   if (!x.tcgId) { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: x.name, set: x.set || "", num: x.num || "", cat: x.cat || "" })).catch(() => null);
     if (j && j.tcgId) { x.tcgId = j.tcgId; if (!x.img && j.img) { x.img = j.img; x.big = j.big; x.imgT = Date.now(); } } }
   const card = { tcg: x.tcgId || "", print: x.var || "", name: ebName(x.name), num: x.num || "", set: x.set || "" }, ask = async (u, q) => { try { const r = await fetch(u + new URLSearchParams(q)), j = await r.json(); return r.ok ? j : { fail: r.status !== 404 }; } catch { return { fail: true }; } };
   let fail = false;
-  if (x.tcgId && PI_GRADERS.includes(gi.g)) { const j = await ask("/api/slab?", { ...card, grader: gi.g, grade: String(gi.n), tier: gpTier(x) }); if (j.px > 0) return { px: j.px, src: "pi", note: j.note }; fail = !!j.fail; }
+  if (x.tcgId && PI_GRADERS.includes(gi.g)) { const j = await ask("/api/slab?", { ...card, grader: gi.g, grade: String(gi.n), tier: gpTier(x), ...(open ? { open: "1" } : {}) }); if (j.px > 0) return { px: j.px, src: "pi", note: j.note, t: j.at }; fail = !!j.fail; }
   if (gi.g === "PSA") { const j = await ask("/api/psaprice?", { ...card, grade: String(gi.n), jp: isJp(x) ? "1" : "" }); if (j.px > 0 && (j.sure || j.saved)) return { px: j.px, src: "psa", note: j.note }; }
   return { why: fail ? "graded prices didn't answer, trying again tomorrow" : `no ${grShow(x.grade)} sales found`, fail };
 }
@@ -3232,7 +3232,7 @@ function gpLook(x, opt = {}) {
   gpNow.add(x);
   return (gpLine = gpLine.then(async () => {
     if (!same()) return;
-    const f = await gpFind(x).catch(() => ({ why: "graded prices didn't answer, trying again tomorrow" })); if (!same()) return;
+    const f = await gpFind(x, opt.open).catch(() => ({ why: "graded prices didn't answer, trying again tomorrow" })); if (!same()) return;
     x.pTry = Date.now(); const g = grShow(x.grade);
     if (f.px > 0) {
       const own = opt.dropOwn && x.ovr > 0 ? x.ovr : 0; if (own) x.ovr = 0;
@@ -3242,6 +3242,8 @@ function gpLook(x, opt = {}) {
     } else if (x.mkt == null) { x.pWhy = f.why; if (!f.fail) delete x.gWant; if (opt.say) toast(`${x.name}: ${f.why}${x.ovr > 0 ? ". Your own price is kept." : ". You can type one under Your price in Edit."}`); }
   }).catch(() => {}).then(() => { gpNow.delete(x); store(); snap(); if (!detail && !editing && !tradeOpen) (gpNow.size ? renderList : render)(); }));
 }
+// opening a slab priced here looks its price up again once it's over a day old (otherwise it waits for its 3 days)
+function gpOpen(x) { if (x && x !== preview && gpSrc(x) && !gpNow.has(x) && !(Date.now() - x.pT < 864e5) && !(Date.now() - x.pTry < 36e5)) gpLook(x, { open: true }); }
 async function priceOne(x) {
   if (isGraded(x)) return true; // graded while it waited in line: TCGplayer's raw price isn't its price
   if (langOf(x) === "other") { x.pWhy = "TCGplayer doesn't sell cards in this language"; return false; }
@@ -4194,6 +4196,7 @@ async function openTcgFor(id) {
   document.querySelectorAll(".ts-ov").forEach((o) => o.remove());
   if (detail) closeDetail(false, true);
   if (editing) { editing = null; render(); }
+  if (P.items.includes(x)) gpOpen(x);
   const raw = !(x.grade && !/^ungraded$/i.test(x.grade));
   $("q").value = [ebName(x.name), ebNum(x.num)].filter(Boolean).join(" "); ppTcgFilter(raw ? x.cond || "Near Mint" : "Near Mint", x.var, x.tcgId, x.set, tcgPin(x, raw ? x.cond : "Near Mint")); tcgQ = "";
   const b = $("tb").querySelector('[data-t="tcg"]'); if (b && tab !== "tcg") b.click(); else loadTcg();
@@ -4628,11 +4631,11 @@ try { if (!localStorage.getItem("pp_price_retry2")) { let n = 0; for (const x of
 { const b = $("tb").querySelector('[data-t="pf"]'); if (b && tab !== "pf") b.click(); }
 
 /* Once a day the app sends the portfolio's slabs (TCGplayer id and printing only) to the server, which refreshes their
-   graded prices with PokeInvest lookups left over at the end of its day. */
+   graded prices with PokeInvest lookups left over at the end of its day, each one every 3rd day. */
 setTimeout(() => {
   try {
-    const k = "pp-slabwatch", day = new Date().toISOString().slice(0, 10); if (localStorage.getItem(k) === day) return;
-    const cards = (P.items || []).filter((x) => isGraded(x) && x.tcgId).map((x) => ({ tcg: String(x.tcgId), print: x.var || "", name: x.name, num: x.num || "", set: x.set || "" }));
+    const k = "pp-slabwatch2", { items, isGraded } = window.ppPf, day = new Date().toISOString().slice(0, 10); if (localStorage.getItem(k) === day) return;
+    const cards = items().filter((x) => x.qty > 0 && isGraded(x) && x.tcgId).map((x) => ({ tcg: String(x.tcgId), print: x.var || "", name: x.name, num: x.num || "", set: x.set || "" }));
     const seen = new Set(), uniq = cards.filter((c) => { const id = c.tcg + "|" + c.print; if (seen.has(id)) return false; seen.add(id); return true; });
     if (!uniq.length) { localStorage.setItem(k, day); return; }
     fetch("/api/slab/watch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cards: uniq.slice(0, 300) }) }).then((r) => { if (r.ok) localStorage.setItem(k, day); }).catch(() => {});
