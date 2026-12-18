@@ -405,6 +405,9 @@ label.pill{display:inline-block}
 .ptn{cursor:pointer;text-decoration-color:var(--blue);text-underline-offset:2px}.ptn:hover,.ptn:focus-visible{text-decoration:underline;color:var(--link)}
 .ed-all{margin:4px 0 10px}.ed-all[open]{padding-bottom:10px}.ed-all>:not(summary){margin-left:10px;margin-right:10px}.ed-af{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 10px}.ed-af [hidden]{display:none!important}.ed-hint{font-size:12.5px}.ed-bar .sq-add{width:100%}
 .pf-tools{display:flex;align-items:center;gap:8px;margin-top:10px}.pf-tools .rf-b{padding:5px 12px;font-size:13.5px;min-height:36px;flex:none}.pf-tools #pfo{margin-left:auto;max-width:62%}.rf.pf-rf{margin:8px 0 2px}.pf-rf:empty{display:none}.rf{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:-4px}.rf .pill{padding:5px 12px;font-size:13.5px;min-height:32px}.rf-c{background:var(--soft)}
+/* Sort, next to Refine: a pill with the phone's own picker over it (the select is see-through) */
+.rf .rf-so{position:relative;display:inline-flex;align-items:center;white-space:nowrap}.rf-so select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}.rf-so:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+@media (max-width:400px){.rf{gap:5px}.rf-rs{gap:5px}.rf .rf-b,.rf .rf-so,.rf-rs .pill{padding-left:9px;padding-right:9px}}
 /* Recent and Saved, at the right end of the Refine line; on phones the picked Refine settings get their own line */
 .rf-rs{display:flex;gap:6px;margin-left:auto;order:1}.rf-rs .pill[aria-expanded="true"]{background:var(--sel);color:var(--bg);border-color:var(--sel)}.rf-cs{display:flex;flex-wrap:wrap;gap:6px;order:2;flex-basis:100%}.rf-cs:empty{display:none}.rf .rf-p{order:3}
 @media (min-width:700px){.rf-cs{order:0;flex:1 1 0;min-width:0}}
@@ -888,10 +891,16 @@ const RF_OPTS={type:[["","Cards & sealed"],["cards","Cards"],["sealed","Sealed"]
  print:[["","Any printing"],...["Normal","Holofoil","Reverse Holofoil","1st Edition Holofoil","1st Edition","Unlimited Holofoil","Unlimited"].map(x=>[x,x])],
  stype:[["","Any sealed"],["box","Booster Box"],["etb","Elite Trainer Box"],["bundle","Booster Bundle"],["tin","Tin"],["collection","Collection / Premium"],["pack","Pack / Blister"],["case","Case"]]};
 let RF=(()=>{try{return JSON.parse(localStorage.getItem("pp_refine")||"{}")||{}}catch{return {}}})(),rfOpen=false,rsOpen="";
+/* Sort: the order of the suggestions and the results page. Remembered, like Refine. [value, name in the list, short name on the button] */
+const SO_OPTS=[["","Best match",""],["price","Price: high to low","Price ↓"],["pricelow","Price: low to high","Price ↑"],["new","Newest first","Newest"],["old","Oldest first","Oldest"],["name","Name: A to Z","A–Z"]];
+let SO=(()=>{try{const v=localStorage.getItem("pp_sort")||"";return SO_OPTS.some(o=>o[0]===v)?v:""}catch{return ""}})();
+const soOpt=()=>SO_OPTS.find(o=>o[0]===SO)||SO_OPTS[0];
+// what a search sends: the words, the Refine settings and the order
+const sugParams=q=>({q,...Object.fromEntries(rfOn()),...(SO?{sort:SO}:{})});
 const rfOn=()=>Object.entries(RF).filter(([k,v])=>v&&(k!=="stype"||RF.type==="sealed"));
 const rfLabel=(k,v)=>k==="set"?"Set: "+v:(RF_OPTS[k].find(o=>o[0]===v)||[,v])[1];
 function rfDraw(){const on=rfOn();
- $("rf").innerHTML=`<button type="button" class="pill rf-b" data-rf="toggle" aria-expanded="${rfOpen}">Refine${on.length?` · ${on.length}`:""} ▾</button><div class="rf-cs">${on.map(([k,v])=>`<button type="button" class="pill rf-c" data-rfx="${k}" aria-label="Remove ${esc(rfLabel(k,v))}">${esc(rfLabel(k,v))} ✕</button>`).join("")}</div>
+ $("rf").innerHTML=`<button type="button" class="pill rf-b" data-rf="toggle" aria-expanded="${rfOpen}">Refine${on.length?` · ${on.length}`:""} ▾</button><label class="pill rf-so"><span aria-hidden="true">${SO?esc(soOpt()[2]):"Sort"} ▾</span><select id="rfso" aria-label="Sort results">${SO_OPTS.map(([v,l])=>`<option value="${v}" ${v===SO?"selected":""}>${esc(l)}</option>`).join("")}</select></label><div class="rf-cs">${on.map(([k,v])=>`<button type="button" class="pill rf-c" data-rfx="${k}" aria-label="Remove ${esc(rfLabel(k,v))}">${esc(rfLabel(k,v))} ✕</button>`).join("")}</div>
  <div class="rf-rs">${[["recent","Recent"],["saved","Saved"]].map(([k,l])=>`<button type="button" class="pill" data-rs="${k}" aria-expanded="${rsOpen===k}" aria-controls="rsp">${l}</button>`).join("")}</div>
  ${rfOpen?`<div class="rf-p">${["type","lang","rarity","print"].map(k=>`<label><span>${{type:"Type",lang:"Language",rarity:"Rarity",print:"Printing"}[k]}</span><select data-rfk="${k}">${RF_OPTS[k].map(([v,l])=>`<option value="${esc(v)}" ${v===(RF[k]||"")?"selected":""}>${esc(l)}</option>`).join("")}</select></label>`).join("")}
   <label ${RF.type==="sealed"?"":"hidden"}><span>Sealed product</span><select data-rfk="stype">${RF_OPTS.stype.map(([v,l])=>`<option value="${esc(v)}" ${v===(RF.stype||"")?"selected":""}>${esc(l)}</option>`).join("")}</select></label>
@@ -905,7 +914,7 @@ $("rf").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)re
  if(b.dataset.rf==="toggle"){rsShow("");rfOpen=!rfOpen;rfDraw();if(rfOpen){const s=$("rf").querySelector("select");if(s)s.focus()}}
  else if(b.dataset.rf==="clear"){RF={};try{localStorage.removeItem("pp_refine")}catch{}rfDraw();rfRerun()}
  else if(b.dataset.rfx)rfSet(b.dataset.rfx,"")});
-$("rf").addEventListener("change",e=>{const k=e.target.dataset.rfk;if(k)rfSet(k,e.target.value.trim())});
+$("rf").addEventListener("change",e=>{if(e.target.id==="rfso"){SO=e.target.value;try{SO?localStorage.setItem("pp_sort",SO):localStorage.removeItem("pp_sort")}catch{}rfDraw();$("rfso").focus();rfRerun();return}const k=e.target.dataset.rfk;if(k)rfSet(k,e.target.value.trim())});
 $("rf").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset.rfk==="set"){e.preventDefault();rfSet("set",e.target.value.trim())}});
 rfDraw();
 /* Recent and Saved, on the Refine line. Recent: the last 30 searches and cards opened from the search bar, newest first
@@ -970,7 +979,7 @@ $("q").addEventListener("input",()=>{const q=$("q").value.trim();clearTimeout(su
  if(q.length<3||q===sugQ){sugHide();return}
  sugT=setTimeout(async()=>{sugCtl=new AbortController();const ctl=sugCtl;
   if(sugEl.hidden)sugShow('<div class="sug-n">Looking on TCGplayer…</div>');
-  const ps={q,...Object.fromEntries(rfOn())};
+  const ps=sugParams(q);
   try{const r=await fetch("/api/suggest?"+new URLSearchParams(ps),{signal:ctl.signal});const j=await r.json();
    if(ctl.signal.aborted||$("q").value.trim()!==q)return;
    if(!r.ok)return sugShow('<div class="sug-n">TCGplayer suggestions unavailable right now. Press Search to look on eBay.</div>');
@@ -991,7 +1000,7 @@ $("f").onsubmit=e=>{e.preventDefault();const q=$("q").value.trim();if(!q)return 
 /* Search results page: pressing Search opens every TCGplayer match for what's typed (the same lookup as adding a card to
    the portfolio or a trade), full screen, in the same rows as the suggestions. More load as you scroll until there are
    none left. Tapping one opens that card on the TCGplayer tab. */
-let srItems=[],srPs=null,srPage=0,srMore=false,srBusy=false,srOpenNow=false;
+let srItems=[],srPs=null,srPage=0,srMore=false,srBusy=false,srOpenNow=false,srCap=0;
 const sr=document.createElement("div");sr.id="sres";sr.hidden=true;sr.setAttribute("role","dialog");sr.setAttribute("aria-modal","true");sr.setAttribute("aria-label","Search results");
 sr.innerHTML=`<form class="sr-h" id="srf"><button type="button" class="sr-x" data-srx="1" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
  <input id="srq" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" autocomplete="off" aria-label="Search"><button type="submit" class="sr-go">Search</button></form><div class="sr-s sug" id="srs" role="listbox" hidden></div><div class="sr-l" id="srl"></div>`;
@@ -1001,7 +1010,7 @@ const srRow=(c,i)=>{const num=c.numberText||(c.number?c.number+(c.printedTotal&&
  <span class="sug-m"><b>${esc(c.name)}</b><span>${esc([num?"#"+num:"",c.set].filter(Boolean).join(" · "))}</span>${c.sealed?`<i class="sug-p">Sealed</i>`:c.print?`<i class="sug-p">${esc(c.print)}</i>`:c.rarity?`<i class="sug-p">${esc(c.rarity)}</i>`:""}${c.near?` <i class="sug-p sug-near">Close number</i>`:""}</span>
  <span class="sug-v">${c.nm!=null?pf(c.nm):"–"}<small>${c.sealed?"sealed":c.overall?"market":"NM"}</small></span></button>`};
 function srRender(note){const q=srPs?srPs.q:"",on=rfOn();
- $("srl").innerHTML=`${on.length?`<div class="sr-f mu">Refine: ${esc(on.map(([k,v])=>rfLabel(k,v)).join(", "))}</div>`:""}
+ $("srl").innerHTML=`${srPs&&srPs.sort?`<div class="sr-f mu">Sorted by ${esc((SO_OPTS.find(o=>o[0]===srPs.sort)||["",""])[1].replace(/^./,c=>c.toLowerCase()))}${srCap?` · the ${srCap} closest matches. Add a set or number to narrow it down.`:""}</div>`:""}${on.length?`<div class="sr-f mu">Refine: ${esc(on.map(([k,v])=>rfLabel(k,v)).join(", "))}</div>`:""}
  ${note?`<div class="sug-n">${note}</div>`:!srItems.length&&!srBusy?`<div class="sug-n">No TCGplayer matches for “${esc(q)}”${on.length?" with your Refine settings":""}. Try fewer or different words, like the card's name and number.</div>`:""}
  ${srItems.length?`<div class="sr-c mu">${srItems.length}${srMore?"+":""} result${srItems.length===1&&!srMore?"":"s"} on TCGplayer</div>`:""}
  ${srItems.map(srRow).join("")}
@@ -1013,12 +1022,12 @@ async function srNext(){if(!srMore||srBusy||!srPs)return;const ps=srPs;srBusy=tr
  try{for(let n=0;n<3&&srMore&&ps===srPs;n++){const r=await fetch("/api/suggest?"+new URLSearchParams({...ps,page:String(srPage+1)}));const j=await r.json();if(!r.ok||ps!==srPs){if(!r.ok)srMore=false;break}
   srPage=j.page??srPage+1;srMore=!!j.more;const seen=new Set(srItems.map(x=>x.tcgId+"|"+x.print));srItems.push(...(j.items||[]).filter(x=>!seen.has(x.tcgId+"|"+x.print)));if((j.items||[]).length)break}}
  catch{srMore=false}finally{if(ps===srPs){srBusy=false;const st2=l.scrollTop;srRender();l.scrollTop=st2}}}
-async function srRun(q){const ps={q,...Object.fromEntries(rfOn())};srPs=ps;srItems=[];srPage=0;srMore=false;srBusy=true;$("srl").scrollTop=0;srRender();
+async function srRun(q){const ps={...sugParams(q),...(SO?{deep:"1"}:{})};srPs=ps;srCap=0;srItems=[];srPage=0;srMore=false;srBusy=true;$("srl").scrollTop=0;srRender();
  // what the suggestions already found for the same words shows right away
  if(sugPs&&JSON.stringify(sugPs)===JSON.stringify(ps)&&sugItems.length){srItems=sugItems.slice();srPage=sugPage;srMore=sugMore;srBusy=false;srRender();return}
  try{const r=await fetch("/api/suggest?"+new URLSearchParams(ps));const j=await r.json();if(ps!==srPs)return;
   if(!r.ok){srBusy=false;return srRender("TCGplayer results aren't available right now. Try again in a moment.")}
-  srItems=j.items||[];srMore=!!j.more;srPage=j.page??0;srBusy=false;srRender()}
+  srItems=j.items||[];srMore=!!j.more;srPage=j.page??0;srCap=j.capped||0;srBusy=false;srRender()}
  catch{if(ps===srPs){srBusy=false;srRender("Couldn't reach TCGplayer. Check your connection and try again.")}}}
 function srOpen(q){$("srq").value=q;if(!srOpenNow){srOpenNow=true;sr.hidden=false;document.documentElement.style.overflow="hidden";try{history.pushState({sres:1},"")}catch{}}
  srRun(q);$("srq").blur()}
@@ -1033,7 +1042,7 @@ function srsHide(){srs.hidden=true;clearTimeout(srsT);if(srsCtl)srsCtl.abort()}
 $("srq").addEventListener("input",()=>{const q=$("srq").value.trim();clearTimeout(srsT);if(srsCtl)srsCtl.abort();
  if(q.length<3||(srPs&&q===srPs.q)){srs.hidden=true;return}
  srsT=setTimeout(async()=>{srsCtl=new AbortController();const ctl=srsCtl;if(srs.hidden){srs.innerHTML='<div class="sug-n">Looking on TCGplayer…</div>';srs.hidden=false}
-  try{const r=await fetch("/api/suggest?"+new URLSearchParams({q,...Object.fromEntries(rfOn())}),{signal:ctl.signal});const j=await r.json();if(ctl.signal.aborted||$("srq").value.trim()!==q)return;
+  try{const r=await fetch("/api/suggest?"+new URLSearchParams(sugParams(q)),{signal:ctl.signal});const j=await r.json();if(ctl.signal.aborted||$("srq").value.trim()!==q)return;
    if(!r.ok){srs.innerHTML='<div class="sug-n">TCGplayer suggestions unavailable right now.</div>';return}
    srsItems=j.items||[];srsQ=q;srs.innerHTML=(srsItems.length?srsItems.map((c,i)=>srRow(c,i).replace('data-sri=','data-srsi=')).join(""):'<div class="sug-n">No TCGplayer matches yet. Keep typing, or press Search.</div>')
     +(srsItems.length?`<button type="button" class="sug-more" data-srsall="1">See all results for “${esc(q)}”</button>`:"");srs.scrollTop=0;srs.hidden=false}
