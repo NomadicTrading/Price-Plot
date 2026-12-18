@@ -1114,16 +1114,18 @@ const tGArgs=c=>({grader:tGrader,print:tprint||"",name:String(c.name||"").replac
 const tGSales=j=>(j.sales||[]).filter(x=>x.grader===tGrader).map(x=>({...x,ship:null,qty:1,lang:"",print:""}));
 /* one load per card, grader and printing: live listings, PokeInvest's per-grade summary, and the sales of the grades
    picked; picking another grade later loads that grade's sales (PokeInvest gives 50 a lookup, newest first) */
+const tGKey=()=>{const c=TM&&TM.cards[tci];return c?(c.tcgId||(String(c.tcgUrl||"").match(/product\/(\d+)/)||[])[1]||"")+"|"+tGrader+"|"+printKey(tprint):""};
 function tGradedLoad(c,tid){const k=tid+"|"+tGrader+"|"+printKey(tprint),have=GDD.get(k);
  const redraw=()=>{if(tab==="tcg"&&tGraded&&TM&&TM.cards[tci]===c)drawTcg()};
- if(have){if(!have.loading&&!have.error&&tover){const miss=[...tconds].filter(g=>g.startsWith(tGrader+" ")&&!have.salesFor.has(g)&&!have.pend.has(g)).slice(0,4);
+ if(have){if(!have.loading&&!have.error)tGAutoPick(have);
+  if(!have.loading&&!have.error&&tover){const miss=[...tconds].filter(g=>g.startsWith(tGrader+" ")&&!have.salesFor.has(g)&&!have.pend.has(g)).slice(0,4);
    if(miss.length){miss.forEach(g=>have.pend.add(g));
-    fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:miss.join(","),noprices:"1",nolistings:"1"})).then(r=>r.json()).then(j=>{have.sold.push(...tGSales(j));(j.salesFor||miss).forEach(g=>have.salesFor.add(g))},()=>{}).then(()=>{miss.forEach(g=>have.pend.delete(g));redraw()})}}
+    fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:miss.join(","),noprices:"1",nolistings:"1"})).then(r=>r.json()).then(j=>{have.sold.push(...tGSales(j));if(!j.salesFor){miss.forEach(g=>have.salesErr.add(g));(j.warnings||[]).forEach(w=>{if(!have.warnings.includes(w))have.warnings.push(w)})}miss.forEach(g=>have.salesFor.add(g))},()=>miss.forEach(g=>{have.salesErr.add(g);have.salesFor.add(g)})).then(()=>{miss.forEach(g=>have.pend.delete(g));redraw()})}}
   return have}
- const gd={loading:true};GDD.set(k,gd);const want=tover?[...tconds].filter(g=>g.startsWith(tGrader+" ")).slice(0,4):[];
- fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:want.join(",")}))
+ const gd={loading:true};GDD.set(k,gd);/* prices first; the next draw loads the sales of the grade shown, so none are spent on a grade with no sales */
+ fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:""}))
   .then(async r=>{const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j})
-  .then(j=>GDD.set(k,{pop:null,sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(j.salesFor||want),pend:new Set()}),
+  .then(j=>GDD.set(k,{pop:null,sold:tGSales(j),listings:(j.listings||[]).map(x=>({...x,lang:"",print:""})),prices:j.prices||[],hist:[],warnings:j.warnings||[],card:j.card||null,salesFor:new Set(),salesErr:new Set(),pend:new Set()}),
    e=>GDD.set(k,{error:e.message}))
   .then(redraw);
  return gd}
@@ -1133,10 +1135,17 @@ function tGPopWatch(c,tid,gd){const box=$("ttab");if(!box||!("IntersectionObserv
  tGPopObs=new IntersectionObserver(es=>{if(!es.some(e=>e.isIntersecting)||gd.pop||gd.popPend)return;tGPopObs.disconnect();gd.popPend=true;
   fetch("/api/graded?"+new URLSearchParams({tcg:tid,...tGArgs(c),grades:"",nolistings:"1",pop:"1"})).then(r=>r.json()).then(j=>{gd.pop=j.pop||{by:{}}},()=>{}).then(()=>{gd.popPend=false;if(tab==="tcg"&&tGraded&&TM&&TM.cards[tci]===c)drawTcg()})},{rootMargin:"100px"});
  tGPopObs.observe(box)}
-let tRawOver=true,tGOver=false;
+let tRawOver=true,tGOver=true;
+/* a grade nobody picked by hand that has no recorded sales gives way to the highest grade that has a price. tGAuto keeps
+   the grades it replaced, so the next card starts from them again */
+let tGAuto=null,tGHand=false;
+function tGAutoPick(gd){if(tGHand)return;const base=tGAuto||[...tconds],has=n=>gd.prices.some(p=>p.cond===n);
+ const top=base.length&&!base.some(has)?TGBASE[tGrader].map(g=>tGrader+" "+g).filter(has).sort((a,b)=>gNum(b)-gNum(a))[0]:null;
+ if(top){tGAuto=base;tconds=new Set([top])}else if(tGAuto){tconds=new Set(tGAuto);tGAuto=null}}
+const tGKeep=()=>{tGrConds[tGrader]=tGAuto||[...tconds];tGAuto=null;tGHand=false};
 function tGradedSet(on){if(on===tGraded)return;
  if(on){tRawConds=tconds;tRawOver=tover;tover=tGOver;tGraded=true;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"])}
- else{tGrConds[tGrader]=[...tconds];tGOver=tover;tover=tRawOver;tGraded=false;TCOND=tSeal?TCOND_SEAL:TCOND_CARD;tconds=tRawConds||new Set(["Near Mint"])}
+ else{tGKeep();tGOver=tover;tover=tRawOver;tGraded=false;TCOND=tSeal?TCOND_SEAL:TCOND_CARD;tconds=tRawConds||new Set(["Near Mint"])}
  tview=null;tsel=null;tprK=""}
 function tcgPrints(c){const o=[];c.variants.forEach(v=>{if(!o.includes(v.print))o.push(v.print)});return o}
 function drawTcg(){
@@ -1173,13 +1182,13 @@ function drawTcg(){
  const tgSL=(document.querySelector("#tcd .tgscr")||{}).scrollLeft||0;
  $("tcg").innerHTML=`<div class="tc"><div style="flex:1;min-width:0"><b>${esc(c.name)}</b> <span class="mu">${esc(c.set||"")} · ${esc(c.number||"")}${c.rarity?" · "+esc(c.rarity):""}</span>
 ${selP?`<div class="tc-pr" aria-label="Market price for the selected condition">${selP}<span class="mu tc-pl">${tGraded?"Median of recent sales":esc(tprint)+" market"}</span></div>`:""}
-${tcgLastSold(tpd)}${tcgLowList(tpd)}</div><div class="tc-r">${tImgs.length?`<button type="button" class="tci-b" data-zoom="1" aria-label="Enlarge the card picture"><img class="tci" id="tci" src="${esc(tImgs[0])}" alt="${esc(c.name)} card" data-alt="${esc(tImgs.slice(1).join(" "))}"></button>`:""}<div class="tc-btns">${c.tcgUrl?`<a class="btn" href="${esc(safeUrl(c.tcgUrl))}" target="_blank" rel="noopener">Open TCGplayer</a>`:""}<button class="btn o" type="button" data-addpf="1">+ Add to portfolio</button><button class="btn o" type="button" data-addtr="1">⇄ Add to trade</button>${!tid?"":`<button class="btn o" type="button" data-altcg="1">Set alert</button>`}</div></div></div>
+${tGraded&&tGAuto?`<div class="tls mu">No recorded ${esc(tGAuto.join(" or "))} sales, so ${esc([...tconds].join(", "))} is shown</div>`:""}${tcgLastSold(tpd)}${tcgLowList(tpd)}</div><div class="tc-r">${tImgs.length?`<button type="button" class="tci-b" data-zoom="1" aria-label="Enlarge the card picture"><img class="tci" id="tci" src="${esc(tImgs[0])}" alt="${esc(c.name)} card" data-alt="${esc(tImgs.slice(1).join(" "))}"></button>`:""}<div class="tc-btns">${c.tcgUrl?`<a class="btn" href="${esc(safeUrl(c.tcgUrl))}" target="_blank" rel="noopener">Open TCGplayer</a>`:""}<button class="btn o" type="button" data-addpf="1">+ Add to portfolio</button><button class="btn o" type="button" data-addtr="1">⇄ Add to trade</button>${!tid?"":`<button class="btn o" type="button" data-altcg="1">Set alert</button>`}</div></div></div>
 <div class="bar fs" id="tpr" role="group" aria-label="${tGraded?"Grading company":"Printing"}">${tGraded?TGRADERS.map(g=>`<button class="pill" type="button" data-tgr="${g}" aria-pressed="${g===tGrader}">${g}</button>`).join(""):prints.map(p=>`<button class="pill" type="button" data-tp="${esc(p)}" aria-pressed="${p===tprint}">${esc(p)}</button>`).join("")}</div>
 <div class="bar fs tgrow" id="tcd"${tSeal?" hidden":""}><div class="tgscr" role="group" aria-label="${tGraded?"Grade":"Condition"}">${TCOND.filter(([n])=>tGraded||n in byC).map(([n,a])=>`<button class="pill" type="button" data-tc="${esc(n)}" aria-pressed="${tconds.has(n)}">${esc(a)}</button>`).join("")}</div>${tSeal||!tid0?"":`<span class="tgsep" aria-hidden="true"></span><button class="pill tgtog" type="button" data-tgrd="1" aria-pressed="false">${tGraded?"Raw":"Graded"}</button>`}</div>
 <div class="ch-h"><div><h2>Market Price</h2><div class="mu" style="font-size:12.5px">${tGraded?`${tGrader} slabs by grade: eBay sales${tover?" and live eBay listings":""}`:`TCGplayer market price${tSeal?"":" by condition"}${tover&&tid?", with sold cards and live listings":""}`}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none">${tid?`<button class="pill" type="button" style="white-space:nowrap" data-tover="1" aria-pressed="${tover}">Sales &amp; listings</button>`:""}<button class="pill" type="button" style="white-space:nowrap" data-tboll="1" aria-pressed="${tboll}" title="20-day average of the market price, with a band 2 standard deviations either side">Bollinger bands</button></div></div>
 ${tover&&tid?`<div class="py fs" id="tpw" hidden><span class="pl">Price</span><div class="dr" id="tpdr" role="group" aria-label="Sold and listed price range"></div><span class="pin"><label><span class="vh">Lowest price</span>$<input id="tpta" inputmode="decimal" enterkeyhint="done" autocomplete="off"></label><span class="mu">to</span><label><span class="vh">Highest price</span>$<input id="tptb" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="no limit"></label></span></div><div class="mu" style="font-size:12.5px;margin-top:6px" id="tsm"></div>`:""}
 <div id="trd"></div>
-${hasHist||(tover&&tid)?`<div id="tch"></div><div class="seg" id="trg" role="group" aria-label="Time range" style="margin-top:8px">${TRNG.map(([k,l])=>`<button type="button" data-tr="${k}" aria-pressed="${k===trng}">${l}</button>`).join("")}</div>`:`<p class="sm">No price history came back for this card, so only today's prices are shown.</p>`}
+${hasHist||(tover&&tid)?`<div id="tch"></div><div class="seg" id="trg" role="group" aria-label="Time range" style="margin-top:8px">${TRNG.map(([k,l])=>`<button type="button" data-tr="${k}" aria-pressed="${k===trng}">${l}</button>`).join("")}</div>`:`<p class="sm">${tGraded?"Turn on Sales &amp; listings to see the chart.":"No price history came back for this card, so only today's prices are shown."}</p>`}
 <div id="ttab"></div>
 ${tover&&tid?`<div class="lg"><span><i style="background:var(--mut)"></i>Sold</span><span><i style="border:2px solid var(--mut)"></i>Listed now (grouped beside today)</span><span>${tGraded?"Solid lines are the middle price of each grade's sales over the 30 days before; dashed lines and shading are the Bollinger bands. Colors match the grade buttons.":"Solid lines are the market price; dashed lines and shading are the Bollinger bands (20-day average, 2 standard deviations). Prices include shipping. Colors match the condition buttons."}</span></div>
 <div id="tdt">Tap a dot to see the sale or listing.</div>`:""}
@@ -1208,6 +1217,10 @@ function tcgLastSold(d){
  if(!d)return"";
  if(d.loading)return`<div class="tls mu">Last sold: loading…</div>`;
  if(d.error)return`<div class="tls mu">Last sold: unavailable right now</div>`;
+ if(tGraded&&d.pend&&[...tconds].some(g=>d.pend.has(g)))return`<div class="tls mu">Last sold: loading…</div>`;
+ /* slab sales not loaded (Sales & listings off, or the lookup failed): the newest sale in the price summary */
+ if(tGraded&&d.salesFor&&[...tconds].some(g=>!d.salesFor.has(g)||d.salesErr.has(g))){const n=d.prices.filter(p=>tconds.has(p.cond)&&p.newest).sort((a,b)=>String(b.newest.date).localeCompare(String(a.newest.date)))[0];
+  if(n)return`<div class="tls"><span class="mu">Last sold</span> <b>${pf(n.newest.usd)}</b> <span class="mu">${tDay(+new Date(n.newest.date+"T12:00:00"))}</span></div>`}
  const L=tSoldList(d);if(!L.length&&d.soldErr)return`<div class="tls mu">Last sold: couldn't load sales from TCGplayer, try again in a few minutes</div>`;
  if(!L.length)return`<div class="tls mu">No recent sales for ${tconds.size?"the selected condition"+(tconds.size>1?"s":""):"any condition"}</div>`;
  return`<details class="tls" id="tls"${tLsOpen?" open":""}><summary><span class="mu">Last sold</span> <b>${pf((L.find(tpLangOk)||L[0]).tot)}</b><i class="sq-chev" aria-hidden="true"></i></summary>
@@ -1314,7 +1327,7 @@ let tMk={},tSales=false;
 let tGPr={},tGPop=null;
 function tcgTable(PA){const box=$("ttab");if(!box)return;
  const ns=TCOND.filter(([n])=>tMk[n]||(tGraded&&(tGPr[n]||(tGPop&&tGPop.by[n]>0)))||(PA&&(PA.sold.some(x=>x.c2===n)||PA.act.some(x=>x.c2===n)||PA.weeks.some(x=>x.c2===n))));
- if(!ns.length){box.innerHTML='<p class="sm">No TCGplayer prices for this printing.</p>';return}
+ if(!ns.length){const g=tGraded?GDD.get(tGKey()):null;box.innerHTML=`<p class="sm">${!tGraded?"No TCGplayer prices for this printing.":!g||g.loading?"Loading slab prices…":g.error||g.warnings.length?"Slab prices couldn't be loaded: "+esc(g.error||g.warnings.join(" ")):"No "+tGrader+" sales on record for this card."}</p>`;return}
  const sales=tSales,wait=sales&&!PA,dash=wait?"…":"–";
  const rows=ns.map(([n,a,col])=>{const v=tMk[n];let cells="";
   if(sales){let qn="",rng=dash,last=dash,low=dash,lq="";
@@ -1330,7 +1343,7 @@ function tcgTable(PA){const box=$("ttab");if(!box)return;
  box.innerHTML=`<div class="ttw"><table class="ttb${sales?" wide":""}"><tr><th>${sales?"":"Condition"}</th><th>Market</th>${tGraded?"<th>Pop</th>":""}<th>30 days</th>${sales?`<th>Sold${tGraded?"*":""}</th><th>Sold range</th><th>Last sold</th><th>Lowest listed</th><th>Listed</th>`:""}</tr>${rows}</table></div>${tGraded?`<p class="sm" style="margin-top:6px">${tGrader==="PSA"?(tGPop?`Pop is PSA's population for each grade${tGPop.total?` (${(+tGPop.total).toLocaleString()} graded`+(tGPop.gem!=null?`, ${tGPop.gem}% 10s`:"")+")":""}${tGPop.at?", as of "+esc(tGPop.at):""}. `:""):`Population by grade is only available for PSA. `}${sales?"*Sold, Sold range and Last sold are PokeInvest's count of recent sales for each grade (all marketplaces), over the window behind its market price.":""}</p>`:""}`}
 function tpStats(P,d,t0){
  const sm=$("tsm");
- if(sm)sm.textContent=!d||d.loading?"Loading TCGplayer sales and listings…":d.error?"Sales and listings unavailable right now ("+d.error+").":P&&!P.sold.length&&!P.act.length&&!P.weeks.length?"No sales or listings for these conditions in this range.":"";
+ if(sm)sm.textContent=!d||d.loading||(tGraded&&d.pend&&d.pend.size)?(tGraded?"Loading slab sales and listings…":"Loading TCGplayer sales and listings…"):d.error?"Sales and listings unavailable right now ("+d.error+").":tGraded&&d.salesErr&&[...tconds].some(g=>d.salesErr.has(g))?"Slab sales couldn't be loaded right now, so the chart may be missing them.":P&&!P.sold.length&&!P.act.length&&!P.weeks.length?"No sales or listings for these conditions in this range.":"";
  // every condition's numbers, not only the selected ones
  let PA=null;if(d&&!d.loading&&!d.error){const keep=tconds;tconds=new Set(TCOND.map(x=>x[0]));try{PA=tpPrice(tpPoints(d,t0||0))}finally{tconds=keep}}
  tcgTable(PA);}
@@ -1449,9 +1462,9 @@ $("tcg").onclick=e=>{const dot=e.target.closest&&e.target.closest("[data-tpi]");
  if(d.tover){tover=!tover;drawTcg();return}
  if(d.tboll){tboll=!tboll;drawTcg();return}
  if(d.tgrd){tGradedSet(!tGraded);drawTcg();return}
- if(d.tgr){if(d.tgr!==tGrader){tGrConds[tGrader]=[...tconds];tGrader=d.tgr;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"]);tprK=""}drawTcg();return}
+ if(d.tgr){if(d.tgr!==tGrader){tGKeep();tGrader=d.tgr;tconds=new Set(tGrConds[tGrader]||[tGrader+" 10"]);tprK=""}drawTcg();return}
  if(d.tp!=null)tprint=d.tp;
- else if(d.tc){tconds.has(d.tc)?tconds.delete(d.tc):tconds.add(d.tc)}
+ else if(d.tc){if(tGraded){tGHand=true;tGAuto=null}tconds.has(d.tc)?tconds.delete(d.tc):tconds.add(d.tc)}
  else if(d.tr)trng=d.tr;else return;
  drawTcg()};
 $("tcg").onkeydown=e=>{const dot=(e.key==="Enter"||e.key===" ")&&e.target.closest&&e.target.closest("[data-tpi]");if(dot){e.preventDefault();tpPick(+dot.dataset.tpi)}};

@@ -464,13 +464,22 @@ async function piCardFor(tcgId, print, name, num, set, quiet) {
   if (!quiet) piNote({ tcg: tcgId, print, name, num, set });
   const want = piEd(print) || piEd(name) || piEd(set);
   const mk = `pimap:${tcgId}|${want}`, saved = await kv.get(mk);
-  if (saved !== null && saved !== undefined) return saved.id ? saved : null;
+  if (saved && saved.id) return saved;
+  if (saved && saved.v === 2) return null; // "not there" answers from before the search fix are looked up again
   let hit = null;
   const p = await kv.get("pip:" + tcgId) || await piFetch(tcgId);
   if (p && !p.none && piEd(p.name) === want) hit = { id: tcgId, name: p.name || "", set: p.set_name || "", byTcg: true }; // same prices, already saved under the TCGplayer id
-  if (!hit && name) {
-    // the other printing: PokeInvest's search (no key needed), then check the name says the same printing
-    const q = [String(name).replace(/\([^)]*\)/g, " "), want === "1st" ? "1st edition" : want === "sl" ? "shadowless" : want === "rev" ? "reverse holo" : "", String(num || "").split("/")[0], set ? String(set).replace(/\([^)]*\)/g, " ") : ""].join(" ").replace(/\s+/g, " ").trim();
+  // the card's answer names its other printings with their ids
+  if (!hit && p && !p.none) {
+    const o = (Array.isArray(p.other_printings) ? p.other_printings : []).find((x) => x && x.pokeinvest_id && piEd(x.name) === want);
+    if (o) hit = { id: String(o.pokeinvest_id), name: String(o.name || ""), set: p.set_name || "" };
+  }
+  // otherwise PokeInvest's search (no key needed), then check the name says the same printing. PokeInvest leaves the
+  // series off set names ("Deoxys", not "EX Deoxys"), and one word it doesn't know empties the whole answer.
+  const bareSet = String(set || "").replace(/\([^)]*\)/g, " ").replace(/^\s*(ex|dp|bw|xy|sm|swsh\d*|sv\d*|me\d*)\b\s*[:\-–]?\s*/i, "").trim();
+  for (const qSet of bareSet ? [bareSet, ""] : [""]) {
+    if (hit || !name) break;
+    const q = [String(name).replace(/\([^)]*\)/g, " "), want === "1st" ? "1st edition" : want === "sl" ? "shadowless" : want === "rev" ? "reverse holo" : "", String(num || "").split("/")[0], qSet].join(" ").replace(/\s+/g, " ").trim();
     const r = await fetch(PI_API + "/search?q=" + encodeURIComponent(q), { headers: { Accept: "application/json", "User-Agent": "price-plot/0.1" }, signal: AbortSignal.timeout(12000) }).catch(() => null);
     const j = r && r.ok ? await r.json().catch(() => null) : null;
     const n0 = String(num || "").split("/")[0].replace(/^0+(?=\d)/, "").toLowerCase(), words = norm(String(name)).replace(/\([^)]*\)/g, " ").split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !["ex", "the"].includes(w));
@@ -479,9 +488,11 @@ async function piCardFor(tcgId, print, name, num, set, quiet) {
     const withNum = cands.filter((c) => { const cn = (c.num || (/#\s?(\w+)/.exec(c.name) || [])[1] || "").split("/")[0].replace(/^0+(?=\d)/, "").toLowerCase(); return !n0 || !cn || cn === n0; });
     const setW = norm(String(set || "")).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["pokemon", "set", "shadowless", "edition"].includes(w));
     withNum.sort((a, b) => setW.filter((w) => norm(b.set).includes(w)).length - setW.filter((w) => norm(a.set).includes(w)).length);
+    // searched without the set: only a card whose set name matches
+    if (withNum.length && !qSet && setW.length && !setW.some((w) => norm(withNum[0].set).includes(w))) continue;
     if (withNum.length) hit = { id: withNum[0].id, name: withNum[0].name, set: withNum[0].set };
   }
-  await kv.set(mk, hit || { none: true }, (hit ? 30 : 3) * 86400);
+  await kv.set(mk, hit || { none: true, v: 2 }, (hit ? 30 : 3) * 86400);
   return hit;
 }
 // open: someone opened the card, so a price over a day old is read again (the saved one is used if that fails)
