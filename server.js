@@ -1086,10 +1086,14 @@ const SUG_SORTS = ["price", "pricelow", "new", "old", "name"];
 const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" }).compare;
 function sugCmp(sort, list) {
   // cards without a price go last either way, and close-number matches stay under the exact ones
-  const price = (c) => ("nm" in c ? c.nm : c.market) ?? null, dated = list.every((c) => c.rel), id = (c) => +c.tcgId || 0;
+  const price = (c) => ("nm" in c ? c.nm : c.market) ?? null, id = (c) => +c.tcgId || 0;
+  // a card with no release date takes its set's (from another card of the set); still none: it goes last. Only when no card
+  // has a date does TCGplayer's product number stand in (it counts up as products are added, but old Japanese cards were
+  // added late, so it can't be mixed with real dates)
+  const setRel = new Map(); for (const c of list) if (c.rel && !setRel.has(c.set)) setRel.set(c.set, c.rel);
+  const rel = (c) => c.rel || setRel.get(c.set) || null;
   const f = { price: (a, b) => nulls(price(a), price(b)) ?? price(b) - price(a), pricelow: (a, b) => nulls(price(a), price(b)) ?? price(a) - price(b),
-    // without a release date on every card, TCGplayer's product number stands in for it (they count up as products are added)
-    new: (a, b) => (dated && b.rel - a.rel) || id(b) - id(a), old: (a, b) => (dated && a.rel - b.rel) || id(a) - id(b),
+    new: (a, b) => (nulls(rel(a), rel(b)) ?? rel(b) - rel(a)) || id(b) - id(a), old: (a, b) => (nulls(rel(a), rel(b)) ?? rel(a) - rel(b)) || id(a) - id(b),
     name: (a, b) => byName(a.name, b.name) || byName(a.set || "", b.set || "") }[sort];
   const nulls = (x, y) => (x == null || y == null ? (x == null ? 1 : 0) - (y == null ? 1 : 0) : null);
   return (a, b) => (a.near ? 1 : 0) - (b.near ? 1 : 0) || f(a, b);
