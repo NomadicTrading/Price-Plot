@@ -1198,19 +1198,26 @@ function clPanel(tab) {
 }
 
 /* Complete trade: your cards leave the portfolio, theirs come in. What you gave (your cards at market, plus cash you
-   added, less cash they added) becomes the cost of their cards, shared out by market value. */
+   added, less cash they added) becomes the cost of their cards, shared out by what each card was counted at (its market
+   value × its own %), so a card bought at $16 is logged at $16. With no % on any card it's shared by market value. */
+// what each card of `get` cost, each: `gave` shared out by price × %. byMk: by market value only
+function trCosts(get, gave, each, pctOf, byMk) {
+  const mk = get.map((c) => (each(c) || 0) * trQ(c)), cr = get.map((c, i) => mk[i] * (pctOf(c) || 0) / 100), sum = (a) => a.reduce((t, v) => t + v, 0);
+  const w = !byMk && sum(cr) > 0 ? cr : sum(mk) > 0 ? mk : get.map(() => 1), W = sum(w);
+  return get.map((c, i) => Math.round((gave * w[i] / W / trQ(c)) * 100) / 100);
+}
 async function trComplete() {
   const m = trMath(); if (!TRD.give.length && !TRD.get.length) return;
   const old = TRD.editOf ? TH.find((r) => r.id === TRD.editOf && r.st === "edit") : null;
-  const gave = Math.max(0, m.give + (+TRD.cashOut || 0) - (+TRD.cashIn || 0)), share = (c) => (m.getMk > 0 ? ((trEach(c) || 0) * trQ(c)) / m.getMk : TRD.get.length ? 1 / TRD.get.length : 0);
-  const costEach = (c) => Math.round((gave * share(c) / trQ(c)) * 100) / 100;
+  const gave = Math.max(0, m.give + (+TRD.cashOut || 0) - (+TRD.cashIn || 0));
+  const costs = trCosts(TRD.get, gave, trEach, trPctOf), costEach = (c) => costs[TRD.get.indexOf(c)];
   let pfs = [...new Set(P.items.filter((x) => x.qty > 0 && x.pf).map((x) => x.pf))].sort();
   if (old && old.pf) pfs = [old.pf, ...pfs.filter((p) => p !== old.pf)];
   const li = (a) => a.length ? `<ul class="mg-l">${a.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<div class="mu" style="font-size:13px">None</div>`;
   const out = TRD.give.filter((c) => c.pid).map((c) => `${c.name} ×${trQ(c)}`), notOwned = TRD.give.filter((c) => !c.pid).length;
   const inn = TRD.get.map((c) => `${c.name} · ${condLabel(c)} ×${trQ(c)} · cost ${money(costEach(c))} each`);
   const pf = await modal({ title: old ? "Save changes to this trade?" : "Complete this trade?",
-    text: `<b>Leaving your portfolio</b>${li(out)}${notOwned ? `<div class="mu" style="font-size:12.5px">${notOwned} card${notOwned === 1 ? " isn't" : "s aren't"} in your portfolio, so nothing to remove.</div>` : ""}<b>Coming in</b>${li(inn)}<div class="mu" style="font-size:12.5px">Their cards' cost is what you traded for them (${money(gave)}), shared by market value. ${old ? "The trade keeps its date and place in your history." : "It's saved in your trade history, where you can edit or revert it."} Add them to:</div>`,
+    text: `<b>Leaving your portfolio</b>${li(out)}${notOwned ? `<div class="mu" style="font-size:12.5px">${notOwned} card${notOwned === 1 ? " isn't" : "s aren't"} in your portfolio, so nothing to remove.</div>` : ""}<b>Coming in</b>${li(inn)}<div class="mu" style="font-size:12.5px">Their cards' cost is what you traded for them (${money(gave)}), shared by what each card was counted at. ${old ? "The trade keeps its date and place in your history." : "It's saved in your trade history, where you can edit or revert it."} Add them to:</div>`,
     buttons: [...(pfs.length ? pfs : ["Trades"]).map((p, i) => ({ label: p, value: p, kind: i === 0 ? "primary" : "" })), ...(pfs.length && !pfs.includes("Trades") ? [{ label: "New: Trades", value: "Trades" }] : []), { label: "Cancel", value: null, kind: "plain" }] });
   if (pf == null) return;
   thBackup(old ? "trade edit" : "trade");
@@ -1350,6 +1357,21 @@ function thApply(rec) {
   for (const c of rec.get) { c.newId = c.newId || uid(); const y = P.items.find((x) => x.id === c.newId);
     if (y) y.qty += trQ(c); else P.items.push({ ...c.item, id: c.newId, qty: trQ(c) }); }
   return short;
+}
+// works out their cards' cost again for saved trades whose total was shared by market value; returns how many changed
+function thFixCosts() {
+  let n = 0;
+  for (const r of TH) {
+    const get = r.get || [], give = r.give || []; if (!get.length || get.some((c) => !c.item)) continue;
+    const gave = Math.max(0, give.reduce((a, c) => a + (c.each || 0) * trQ(c), 0) + (+r.cashOut || 0) - (+r.cashIn || 0));
+    const each = (c) => c.each, pct = (c) => c.pct ?? (give.length ? r.pct : r.cashPct);
+    const was = trCosts(get, gave, each, pct, true), now = trCosts(get, gave, each, pct);
+    if (get.some((c, i) => Math.abs((c.item.cost || 0) - was[i]) > 0.011)) continue;
+    get.forEach((c, i) => { if (Math.abs(now[i] - was[i]) < 0.011) return;
+      const x = P.items.find((y) => y.id === c.newId); if (x && Math.abs((x.cost || 0) - c.item.cost) < 0.006) x.cost = now[i];
+      c.item.cost = now[i]; n++; });
+  }
+  return n;
 }
 // how many of their cards are no longer in your portfolio (sold, traded on, or edited away)
 function thMissing(rec) { return rec.get.reduce((a, c) => { const y = P.items.find((x) => x.id === c.newId); return a + Math.max(0, trQ(c) - (y ? y.qty : 0)); }, 0); }
@@ -4568,6 +4590,9 @@ document.addEventListener("keydown", (e) => { const k = e.target.dataset && e.ta
 document.addEventListener("submit", (e) => { if (e.target.classList?.contains("pe") && e.target.id !== "be-f") { e.preventDefault(); saveForm(e.target); } });
 render();
 setTimeout(fillPrices, 1500);
+// once: trades completed before each card kept its own price had the total shared by market value. Their cards' paid
+// price is worked out again from the saved trade; one you've since changed by hand is left alone.
+try { if (!localStorage.getItem("pp_trade_cost2")) { if (thFixCosts()) { thSave(); store(); snap(); render(); } localStorage.setItem("pp_trade_cost2", "1"); } } catch {}
 // for alerts.js: the portfolio cards, each card's value, graded or not, and the toast
 window.ppPf = { items: () => P.items, unit, isGraded, isSealed, toast };
 })();
