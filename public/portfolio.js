@@ -379,8 +379,17 @@ function trBalHTML() {
 }
 // the one cash box: who pays (you or them) follows the cash in it, or which way the deal leans when there's none
 const trCashDir = () => (+TRD.cashOut > 0 ? "you" : +TRD.cashIn > 0 ? "they" : trMode() === "sell" ? "they" : "you");
+// Cash you typed in a trade, as a % of the market value it actually buys: the part of their cards yours don't cover.
+// null when the cash fills itself, or there's nothing left over to buy. TRD.cashPct stays your standard offer, which
+// "ahead" / "short", the summary and shared trades are measured against.
+function trCashEff() {
+  if (trCashAuto() || trMode() !== "trade" || !(+TRD.cashOut > 0)) return null;
+  const m = trMath(), left = m.credit > 0 ? (m.credit - m.give) * m.getMk / m.credit : 0;
+  return left > 0.005 ? { pct: m.cout / left * 100, left } : null;
+}
+const trCpShow = () => { const e = trCashEff(); return e ? trPct2(e.pct) : TRD.cashPct; };
 const trCashNote = () => (trCashAuto() ? `<span>Fills itself to even the deal</span>`
-  : `<span>🔒 You typed this, so it stays put</span><button class="pill" type="button" data-tx="ceven" style="margin-left:auto;padding:4px 12px;font-size:13px">Reset to even</button>`);
+  : `<span style="flex:1;min-width:0">🔒 ${((e) => (e ? `${money(TRD.cashOut)} for the ${money(e.left)} left over = ${trPct2(e.pct)}%. Your usual ${TRD.cashPct}% would be ${money(e.left * TRD.cashPct / 100)}.` : "You typed this, so it stays put"))(trCashEff())}</span><button class="pill" type="button" data-tx="ceven" style="margin-left:auto;padding:4px 12px;font-size:13px">Reset to even</button>`);
 let trRMode = "";
 // update the numbers in place (so typing in a box isn't interrupted)
 function trDraw() {
@@ -395,7 +404,7 @@ function trDraw() {
   { const dir = trCashDir(), l = $("tr-cdl"), i = $("tr-c1"), nt = $("tr-cnote"); if (l) l.textContent = `Cash ${dir} pay $`;
     if (i && document.activeElement !== i) { i.dataset.dir = dir; i.value = trMoneyIn(dir === "you" ? TRD.cashOut : TRD.cashIn); }
     if (nt) { const h = trCashNote(); if (nt.innerHTML !== h) nt.innerHTML = h; }
-    const cp = $("tr-cpct"); if (cp && document.activeElement !== cp) cp.value = TRD.cashPct; }
+    const cp = $("tr-cpct"); if (cp && document.activeElement !== cp) cp.value = trCpShow(); }
 }
 function trPickHTML() {
   const w = trFind.toLowerCase().split(/\s+/).filter(Boolean);
@@ -432,7 +441,7 @@ function renderTrade(box) {
   ${trTopHTML()}${shBanner()}${TRD.savedId && !TRD.editOf ? `<div class="sv-on" id="sv-on" role="note">${svBanner()}</div>` : ""}${TRD.editOf ? (() => { const r = TH.find((x) => x.id === TRD.editOf); return `<div class="th-warn ed" role="note">Editing the trade from ${r ? thDate(r.at) : "your history"}. Change it, then Save changes, or Cancel edit to put it back as it was.</div>`; })() : ""}
   <div class="tr-bal" id="tr-bal">${trBalHTML()}</div>
   <div class="tr-sec tr-pctsec">
-    <div class="tr-cash"><label style="grid-column:${trMode() === "trade" ? "span 2" : "1/-1"}"><span id="tr-cdl">Cash ${trCashDir()} pay $</span><input id="tr-c1" data-dir="${trCashDir()}" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(trCashDir() === "you" ? TRD.cashOut : TRD.cashIn)}" placeholder="0"></label>${trMode() === "trade" ? `<label>Cash offer %<input id="tr-cpct" type="number" min="0" step="any" inputmode="decimal" value="${TRD.cashPct}"></label>` : ""}
+    <div class="tr-cash"><label style="grid-column:${trMode() === "trade" ? "span 2" : "1/-1"}"><span id="tr-cdl">Cash ${trCashDir()} pay $</span><input id="tr-c1" data-dir="${trCashDir()}" type="number" min="0" step="any" inputmode="decimal" value="${trMoneyIn(trCashDir() === "you" ? TRD.cashOut : TRD.cashIn)}" placeholder="0"></label>${trMode() === "trade" ? `<label>Cash offer %<input id="tr-cpct" type="number" min="0" step="any" inputmode="decimal" value="${trCpShow()}"></label>` : ""}
       <div class="tr-auto" id="tr-cnote">${trCashNote()}</div></div>
     ${trMode() === "sell" ? `<div class="mu" style="font-size:12.5px;margin-top:6px">A buyer's cash always counts at 100% of market value. Your trade % and cash % don't apply.</div></div>` : `<div class="tr-h"><b>${trMode() === "buy" ? "Cash offer %" : "Their trade %"}</b><label class="sq-pn"><input id="tr-pct" type="number" min="0" step="any" inputmode="decimal" value="${trPct2(trAP())}" aria-label="${trMode() === "buy" ? "Cash offer percent" : "Trade percent"} for their cards">%</label></div>
     <input type="range" class="sq-rg" id="tr-rg" min="0" max="100" step="1" value="${Math.min(100, Math.round(trAP()))}" aria-label="${trMode() === "buy" ? "Cash offer percent" : "Trade percent"} for their cards">
@@ -539,7 +548,8 @@ document.addEventListener("input", (e) => {
   const t = e.target; if (!t.closest || !t.closest(".tr")) return;
   if (t.id === "tr-pct" || t.id === "tr-rg") { if (t.value === "" || !Number.isFinite(+t.value)) return; trSetPct(Math.max(0, Math.round(+t.value * 10) / 10)); const o = t.id === "tr-pct" ? $("tr-rg") : $("tr-pct"); if (o) o.value = t.id === "tr-pct" ? Math.min(100, Math.round(trAP())) : trAP(); trSave(); trDraw(); trRowsPct(); return; }
   if (t.id === "tr-c1") { const v = Math.max(0, +t.value || 0); TRD.cashAuto = false; if (t.dataset.dir === "they") { TRD.cashIn = v; TRD.cashOut = 0; } else { TRD.cashOut = v; TRD.cashIn = 0; } trSave(); trDraw(); return; }
-  if (t.id === "tr-cpct") { TRD.cashPct = Math.max(0, +t.value || 0); trSave(); trDraw(); return; }
+  // the cash $ and cash % move together: typing a % over cash you typed lets the $ fill itself at that %
+  if (t.id === "tr-cpct") { if (t.value === "" || !Number.isFinite(+t.value)) return; if (trCashEff()) TRD.cashAuto = true; TRD.cashPct = Math.max(0, +t.value); trSave(); trDraw(); return; }
   if (t.id === "tr-find") { trFind = t.value; trPickN = 20; const h = $("tr-hits"); if (h) h.innerHTML = trPickHTML(); trWatchMore(); return; }
   if (t.id === "tr-sq-give" || t.id === "tr-sq-get") {
     const side = t.id === "tr-sq-give" ? "give" : "get", q = t.value.trim(); clearTimeout(trSugT);
