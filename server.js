@@ -1473,14 +1473,20 @@ app.post("/api/scan-ai", express.json({ limit: "4mb" }), async (req, res) => {
 const JT_KEY = process.env.JUSTTCG_API_KEY;
 const jtCache = new Map();
 let jtLeft = null; // requests left today, as last reported by JustTCG
+// what JustTCG last said about the plan's limits, and its own words when it last refused a lookup (see /api/justtcg/check)
+const jtSeen = { usage: null, usageAt: null, refused: null, refusedAt: null };
+const jtLimitMsg = (t) => /month/i.test(t) ? "the monthly TCGplayer price limit was reached" : /minute|too fast|per second/i.test(t) ? "too many TCGplayer price lookups in a minute, try again shortly" : /dail|day/i.test(t) ? "the daily TCGplayer price limit was reached, try again tomorrow" : "the TCGplayer price limit was reached";
 async function jtCards(params) {
   const r = await fetch("https://api.justtcg.com/v1/cards?" + new URLSearchParams(params), {
     headers: { "x-api-key": JT_KEY },
     signal: AbortSignal.timeout(25000),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(r.status === 429 ? "the daily TCGplayer price limit was reached, try again tomorrow" : r.status === 401 || r.status === 403 ? "the TCGplayer price key was refused, check JUSTTCG_API_KEY in Render" : j.error || `price service returned ${r.status}`);
-  const u = j._metadata || j.usage || {};
+  const u = j._metadata || j.usage || {}, nums = Object.entries(u).filter(([k, v]) => /^api/i.test(k) && !/key/i.test(k) && ["string", "number"].includes(typeof v));
+  if (nums.length) { jtSeen.usage = Object.fromEntries(nums); jtSeen.usageAt = new Date().toISOString(); }
+  const said = [j.error, j.message, j.code].map((x) => x && typeof x === "object" ? x.message || x.code : x).filter(Boolean).join(" · ").slice(0, 300);
+  if (r.status === 429) { jtSeen.refused = said || "429 with no reason given"; jtSeen.refusedAt = new Date().toISOString(); }
+  if (!r.ok) throw new Error(r.status === 429 ? jtLimitMsg(said) : r.status === 401 || r.status === 403 ? "the TCGplayer price key was refused, check JUSTTCG_API_KEY in Render" : j.error || `price service returned ${r.status}`);
   if (u.apiDailyRequestsRemaining != null) jtLeft = u.apiDailyRequestsRemaining;
   return j;
 }
@@ -1491,6 +1497,8 @@ const splitNum = (x) => {
   const k = /(\d+)/.exec(String(x || ""));
   return k ? { n: String(+k[1]), d: null } : null;
 };
+// Open /api/justtcg/check to see the limits JustTCG last reported (doesn't use a lookup)
+app.get("/api/justtcg/check", (req, res) => res.set("Cache-Control", "no-store").json({ key: !!JT_KEY, leftToday: jtLeft, ...jtSeen, note: "Filled in by the first lookup after a restart." }));
 app.get("/api/tcgmarket", async (req, res) => {
   if (!JT_KEY) return res.status(503).json({ error: "TCGplayer condition prices need JUSTTCG_API_KEY set in Render" });
   const base = String(req.query.q || "").trim().slice(0, 100);
@@ -1514,11 +1522,11 @@ app.get("/api/tcgmarket", async (req, res) => {
     return !!c2 && c2.n === num.n && (!num.d || !c2.d || c2.d === num.d);
   };
   try {
-    let found = [], exactId = null;
+    let found = [], exactId = null, idErr = false;
     // the exact TCGplayer product when the page knows it (a portfolio card, a scanned card, a picked suggestion):
     // the Shadowless, 1st Edition or regular printing of a card share a name and number, so a search can pick the wrong one
     if (tid) {
-      try { const j = await jtCards({ tcgplayerId: tid, include_price_history: "true", priceHistoryDuration: "1y" }); found = (j.data || []).filter((c) => c && String(c.tcgplayerId || "").replace(/\D/g, "") === tid); } catch (e) { console.error("tcgmarket by id:", e.message); }
+      try { const j = await jtCards({ tcgplayerId: tid, include_price_history: "true", priceHistoryDuration: "1y" }); found = (j.data || []).filter((c) => c && String(c.tcgplayerId || "").replace(/\D/g, "") === tid); } catch (e) { idErr = true; console.error("tcgmarket by id:", e.message); }
       if (found.length) exactId = tid;
     }
     if (!exactId) for (const q of attempts) {
@@ -1560,9 +1568,12 @@ app.get("/api/tcgmarket", async (req, res) => {
         })),
       }));
     const data = { cards };
-    const entry = { exp: Date.now() + 24 * 3600e3, data };
-    jtCache.set(key, entry);
-    await kv.set("jt:" + key, entry, 24 * 3600);
+    // the exact product's lookup failed and the search missed it too: don't remember that for a day
+    if (!(idErr && !cards.some((c) => c.tcgId === tid))) {
+      const entry = { exp: Date.now() + 24 * 3600e3, data };
+      jtCache.set(key, entry);
+      await kv.set("jt:" + key, entry, 24 * 3600);
+    }
     res.json({ ...data, left: jtLeft });
   } catch (e) {
     console.error(e);
