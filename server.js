@@ -85,7 +85,7 @@ function parseGrade(t) {
       const sub = grade === 10 ? (/\bblack\s*label\b/i.test(t) ? "black" : /\bpristine\b/i.test(t) ? "pristine" : null) : null;
       return { grader: g, grade, sub };
     }
-    // TAG needs a number, since "TAG TEAM" is a PokÃ©mon card type
+    // TAG needs a number, since "TAG TEAM" is a Pokémon card type
     if (g !== "TAG" && new RegExp(`\\b${p}\\b`, "i").test(t)) return { grader: g, grade: null };
   }
   return { grader: null, grade: null };
@@ -130,6 +130,9 @@ const kv = {
 kv.del = async function (k) { if (!this.on) return; try { await this.cmd(["DEL", "pp:" + k]); } catch (e) { console.error("saved data delete failed:", e.message); } };
 console.log("Saved data:", kv.on ? "Upstash database" : "local files (lost on restart)");
 
+// adds to an in-memory cache, dropping the oldest entry past max
+const keep = (map, key, val, max) => { map.set(key, val); if (map.size > max) map.delete(map.keys().next().value); return val; };
+
 let store = {};
 try { store = JSON.parse(fs.readFileSync(DB, "utf8")); } catch {}
 function save() {
@@ -138,10 +141,15 @@ function save() {
 }
 // one search's saved sales, loaded from the database the first time it's needed
 async function bucketFor(q) {
-  if (!store[q]) store[q] = (await kv.get("sold:" + q)) || {};
+  if (!store[q]) {
+    const saved = (await kv.get("sold:" + q)) || {}; if (!store[q]) store[q] = saved;
+    // with a database, only the latest 500 stay in memory (the rest are read back when needed)
+    if (kv.on) { const ks = Object.keys(store); if (ks.length > 500) delete store[ks[0]]; }
+  }
   return store[q];
 }
 async function saveBucket(q) {
+  if (!store[q]) return;
   if (kv.on) await kv.set("sold:" + q, store[q]);
   else save();
 }
@@ -234,7 +242,13 @@ async function compsGet(params) {
 }
 let compsNote = "";
 const pulled = {};
-async function collectComps(q, maxPages = COMPS_MAX_PAGES, refreshMs = COMPS_REFRESH_MS) {
+// two searches for the same thing at once share one lookup
+const compsBusy = new Map();
+function collectComps(q, maxPages, refreshMs) {
+  if (!compsBusy.has(q)) compsBusy.set(q, collectCompsRun(q, maxPages, refreshMs).finally(() => compsBusy.delete(q)));
+  return compsBusy.get(q);
+}
+async function collectCompsRun(q, maxPages = COMPS_MAX_PAGES, refreshMs = COMPS_REFRESH_MS) {
   const bucket = await bucketFor(q);
   if (pulled[q] == null) pulled[q] = (await kv.get("pulled:" + q)) || 0;
   if (pulled[q] && Date.now() - pulled[q] < refreshMs) return Object.values(bucket);
@@ -289,7 +303,7 @@ if (SOLD_ON && WATCH.length) {
 }
 
 // ---- Search refinement: condition detection and "does this listing match the search?" ----
-const norm = (t) => String(t).normalize("NFD").replace(/[Ì-Í¯]/g, "").toLowerCase().replace(/['â.\-]/g, "");
+const norm = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['\u2018\u2019.\-]/g, "");
 const STOP = new Set(["the", "a", "an", "of", "and", "card", "cards", "pokemon", "tcg", "holo", "holographic", "rare", "set", "ccg"]);
 const JUNK = /\b(lots?|bundle|proxy|proxies|custom|replica|reprint|fake|digital|code card|sealed|booster|bulk|binder|playmat|sleeves?|you pick|pick your|choose your|complete set|master set|empty box)\b/;
 
@@ -389,6 +403,7 @@ app.use(express.static("public"));
 const PI_KEY = (process.env.POKEINVEST_KEY || "").trim();
 const PI_API = "https://www.pokeinvest.io/api";
 const PI_FREE_DAY = 50;
+const piErr = (msg, code) => Object.assign(new Error(msg), { code });
 const pi = { day: "", free: 0, freeOut: false, outAt: 0, lastFreeAt: 0, usedHdr: null, limitHdr: null, keyUsed: null, keyLimit: null, lastErr: "", loaded: false, reset: { hour: 0, learned: false, seen: [] } };
 // PokeInvest doesn't say when its no-key day starts over. Until Price Plot has seen it happen, it assumes midnight UTC;
 // it learns the real hour from PokeInvest's own counter (X-Calls-Used going back down, or lookups working again after
@@ -719,7 +734,10 @@ app.get("/api/listings", async (req, res) => {
       return { ...x, ...gi, cond: gi.grader ? null : parseCond(x.title, bc), fin: parseFinish(x.title), lang: parseLang(x.title), ed: parseEdition(x.title), rel: relevant(x.title, pq, base) };
     });
     const data = { listings, soldEnabled: SOLD_ON || !!piSold, warnings, ...(piSold ? { soldFrom: "PokeInvest", attribution: "Prices by PokeInvest" } : {}) };
-    if (!warnings.some((w) => w.startsWith("Sold data unavailable"))) cache.set(key, { exp: Date.now() + LISTINGS_CACHE_MIN * 60000, data });
+    // sold data out for the month: kept as long as usual (asking again can't help, and each time spends eBay calls);
+    // a passing failure is tried again after 2 minutes
+    const soldOut = warnings.find((w) => w.startsWith("Sold data unavailable"));
+    keep(cache, key, { exp: Date.now() + (soldOut && !/used up/.test(soldOut) ? 2 : LISTINGS_CACHE_MIN) * 60000, data }, 400);
     res.json(data);
   } catch (e) {
     console.error(e);
@@ -794,7 +812,7 @@ app.get("/api/tcg", async (req, res) => {
           finishes: [], image: c.image, tcgUrl: `https://www.tcgplayer.com/product/${c.tcgId}`, tcgId: c.tcgId, updated: null, prices: {},
         })).sort((x, y) => Number(y.exact) - Number(x.exact)),
       };
-      if (data.cards.length) tcgCache.set(base, { exp: Date.now() + 3600e3, data });
+      if (data.cards.length) keep(tcgCache, base, { exp: Date.now() + 3600e3, data }, 500);
       return res.json(data);
     }
     const finishesOf = (p) => [...new Set(Object.keys(p || {}).map((k) => (/reverse/i.test(k) ? "reverse" : /normal/i.test(k) ? "nonholo" : "holo")))];
@@ -809,7 +827,7 @@ app.get("/api/tcg", async (req, res) => {
       .sort((x, y) => Number(y.exact) - Number(x.exact) || x.year - y.year);
     // full price details only for the first few cards, to keep the response small
     const data = { searchUrl, cards: list.map((c, i) => (i < 8 ? c : { ...c, image: undefined, tcgUrl: undefined, updated: undefined, prices: {} })) };
-    tcgCache.set(base, { exp: Date.now() + 3600e3, data });
+    keep(tcgCache, base, { exp: Date.now() + 3600e3, data }, 500);
     res.json(data);
   } catch (e) {
     console.error(e);
@@ -1116,7 +1134,6 @@ async function sugRows(prods, priced) {
   });
   return items;
 }
-const keep = (map, key, val, max) => { map.set(key, val); if (map.size > max) map.delete(map.keys().next().value); return val; };
 // every match for a search, for sorting: { cards, capped } (capped: TCGplayer had more than were read)
 const sugPoolCache = new Map();
 async function sugPool(key, deep, { q, sq, R, DX, lines, fits, isDx }) {
@@ -1468,15 +1485,35 @@ app.post("/api/scan-ai", express.json({ limit: "4mb" }), async (req, res) => {
 });
 
 // TCGplayer market prices by condition and printing, with up to 1 year of daily history, via JustTCG
-// (an independent service). Set JUSTTCG_API_KEY to use it. The free plan allows about 100 requests a day,
-// so each search is cached for 24 hours (prices only update about daily) and uses 1 to 3 requests.
+// (an independent service). Set JUSTTCG_API_KEY to use it. The free plan allows 100 requests a day and 1,000 a month, so
+// only opening a card on the TCGplayer tab uses one, and each card's answer is kept for 24 hours (its prices update about
+// daily). Everything that runs by itself or often (alerts, shared trades, the trade analyzer, the scanner, the portfolio)
+// uses TCGplayer's own market prices instead, which cost nothing (see tcgMarket).
 const JT_KEY = process.env.JUSTTCG_API_KEY;
 const jtCache = new Map();
 let jtLeft = null; // requests left today, as last reported by JustTCG
 // what JustTCG last said about the plan's limits, and its own words when it last refused a lookup (see /api/justtcg/check)
 const jtSeen = { usage: null, usageAt: null, refused: null, refusedAt: null };
-const jtLimitMsg = (t) => /month/i.test(t) ? "the monthly TCGplayer price limit was reached" : /minute|too fast|per second/i.test(t) ? "too many TCGplayer price lookups in a minute, try again shortly" : /dail|day/i.test(t) ? "the daily TCGplayer price limit was reached, try again tomorrow" : "the TCGplayer price limit was reached";
-async function jtCards(params) {
+// what a refusal means, and how long to leave JustTCG alone after it
+const jtLimit = (t) => /month|total/i.test(t) ? ["this month's TCGplayer price lookups are used up", 6 * 3600e3] : /minute|too fast|per second/i.test(t) ? ["too many TCGplayer price lookups in a minute, try again shortly", 60e3]
+  : /dail|day/i.test(t) ? ["the daily TCGplayer price limit was reached, try again tomorrow", 3600e3] : ["the TCGplayer price limit was reached", 10 * 60e3];
+const jtPause = { until: 0, msg: "" };
+// Price Plot's own count of the lookups it made this month, by day
+let jtUse = { month: "", n: 0, days: {} }, jtUseLoad = null;
+const jtUseReady = () => (jtUseLoad ||= kv.get("jtuse").then((v) => { if (v && v.month) jtUse = v; }).catch(() => {}));
+async function jtCount() {
+  await jtUseReady(); const day = new Date().toISOString().slice(0, 10), month = day.slice(0, 7);
+  if (jtUse.month !== month) jtUse = { month, n: 0, days: {} };
+  jtUse.n++; jtUse.days[day] = (jtUse.days[day] || 0) + 1; await kv.set("jtuse", jtUse, 62 * 864e2);
+}
+// the same question asked twice at once is one lookup
+const jtBusy = new Map();
+function jtCards(params) {
+  const k = new URLSearchParams(params).toString(); if (jtBusy.has(k)) return jtBusy.get(k);
+  const p = jtAsk(params).finally(() => jtBusy.delete(k)); jtBusy.set(k, p); return p;
+}
+async function jtAsk(params) {
+  if (Date.now() < jtPause.until) throw new Error(jtPause.msg);
   const r = await fetch("https://api.justtcg.com/v1/cards?" + new URLSearchParams(params), {
     headers: { "x-api-key": JT_KEY },
     signal: AbortSignal.timeout(25000),
@@ -1485,8 +1522,9 @@ async function jtCards(params) {
   const u = j._metadata || j.usage || {}, nums = Object.entries(u).filter(([k, v]) => /^api/i.test(k) && !/key/i.test(k) && ["string", "number"].includes(typeof v));
   if (nums.length) { jtSeen.usage = Object.fromEntries(nums); jtSeen.usageAt = new Date().toISOString(); }
   const said = [j.error, j.message, j.code].map((x) => x && typeof x === "object" ? x.message || x.code : x).filter(Boolean).join(" · ").slice(0, 300);
-  if (r.status === 429) { jtSeen.refused = said || "429 with no reason given"; jtSeen.refusedAt = new Date().toISOString(); }
-  if (!r.ok) throw new Error(r.status === 429 ? jtLimitMsg(said) : r.status === 401 || r.status === 403 ? "the TCGplayer price key was refused, check JUSTTCG_API_KEY in Render" : j.error || `price service returned ${r.status}`);
+  if (r.ok) jtCount().catch(() => {});
+  if (r.status === 429) { const [msg, ms] = jtLimit(said); jtPause.msg = msg; jtPause.until = Date.now() + ms; jtSeen.refused = said || "429 with no reason given"; jtSeen.refusedAt = new Date().toISOString(); }
+  if (!r.ok) throw new Error(r.status === 429 ? jtPause.msg : r.status === 401 || r.status === 403 ? "the TCGplayer price key was refused, check JUSTTCG_API_KEY in Render" : j.error || `price service returned ${r.status}`);
   if (u.apiDailyRequestsRemaining != null) jtLeft = u.apiDailyRequestsRemaining;
   return j;
 }
@@ -1498,7 +1536,7 @@ const splitNum = (x) => {
   return k ? { n: String(+k[1]), d: null } : null;
 };
 // Open /api/justtcg/check to see the limits JustTCG last reported (doesn't use a lookup)
-app.get("/api/justtcg/check", (req, res) => res.set("Cache-Control", "no-store").json({ key: !!JT_KEY, leftToday: jtLeft, ...jtSeen, note: "Filled in by the first lookup after a restart." }));
+app.get("/api/justtcg/check", async (req, res) => { await jtUseReady(); res.set("Cache-Control", "no-store").json({ key: !!JT_KEY, leftToday: jtLeft, ...jtSeen, pausedUntil: jtPause.until > Date.now() ? new Date(jtPause.until).toISOString() : null, countedByPricePlot: jtUse, note: "Filled in by the first lookup after a restart." }); });
 app.get("/api/tcgmarket", async (req, res) => {
   if (!JT_KEY) return res.status(503).json({ error: "TCGplayer condition prices need JUSTTCG_API_KEY set in Render" });
   const base = String(req.query.q || "").trim().slice(0, 100);
@@ -1509,11 +1547,11 @@ app.get("/api/tcgmarket", async (req, res) => {
   const hintSet = norm(String(req.query.set || "").slice(0, 80));
   const num = req.query.n ? { n: String(+req.query.n), d: req.query.d ? String(+req.query.d) : null } : pq.num;
   const tid = String(req.query.tid || "").replace(/\D/g, "").slice(0, 12);
-  const key = [base, hintName, hintSet, num?.n, num?.d, tid].join("|").toLowerCase();
+  const key = tid ? "tid|" + tid : [base, hintName, hintSet, num?.n, num?.d, tid].join("|").toLowerCase();
   const hit = jtCache.get(key);
   if (hit && hit.exp > Date.now()) return res.json({ ...hit.data, left: jtLeft });
   const saved = await kv.get("jt:" + key);
-  if (saved && saved.exp > Date.now()) { jtCache.set(key, saved); return res.json({ ...saved.data, left: jtLeft }); }
+  if (saved && saved.exp > Date.now()) { keep(jtCache, key, saved, 80); return res.json({ ...saved.data, left: jtLeft }); }
   const tokens = norm(pq.search.replace(/\d{1,3}\s*\/\s*\d{1,3}/, " ")).split(/\s+/).map((w) => w.replace(/[^a-z0-9]/g, "")).filter((w) => w && !STOP.has(w) && !NAME_SKIP.has(w) && !/^\d+$/.test(w));
   const attempts = [...new Set([hintName, tokens.join(" "), tokens[0]].map((x) => (x || "").trim()).filter(Boolean))].slice(0, 2);
   const numOk = (c) => {
@@ -1522,14 +1560,15 @@ app.get("/api/tcgmarket", async (req, res) => {
     return !!c2 && c2.n === num.n && (!num.d || !c2.d || c2.d === num.d);
   };
   try {
-    let found = [], exactId = null, idErr = false;
+    let found = [];
     // the exact TCGplayer product when the page knows it (a portfolio card, a scanned card, a picked suggestion):
-    // the Shadowless, 1st Edition or regular printing of a card share a name and number, so a search can pick the wrong one
+    // the Shadowless, 1st Edition or regular printing of a card share a name and number, so a search can pick the wrong one.
+    // When JustTCG doesn't have the product, the page shows it from TCGplayer's own prices: searching JustTCG by name would
+    // spend up to 6 more lookups on cards the page then throws away.
     if (tid) {
-      try { const j = await jtCards({ tcgplayerId: tid, include_price_history: "true", priceHistoryDuration: "1y" }); found = (j.data || []).filter((c) => c && String(c.tcgplayerId || "").replace(/\D/g, "") === tid); } catch (e) { idErr = true; console.error("tcgmarket by id:", e.message); }
-      if (found.length) exactId = tid;
-    }
-    if (!exactId) for (const q of attempts) {
+      const j = await jtCards({ tcgplayerId: tid, include_price_history: "true", priceHistoryDuration: "1y" });
+      found = (j.data || []).filter((c) => c && String(c.tcgplayerId || "").replace(/\D/g, "") === tid);
+    } else for (const q of attempts) {
       found = [];
       for (let offset = 0; offset < (num ? 60 : 20); offset += 20) {
         const j = await jtCards({ q, game: "pokemon", include_price_history: "true", priceHistoryDuration: "1y", limit: "20", offset: String(offset) });
@@ -1568,12 +1607,9 @@ app.get("/api/tcgmarket", async (req, res) => {
         })),
       }));
     const data = { cards };
-    // the exact product's lookup failed and the search missed it too: don't remember that for a day
-    if (!(idErr && !cards.some((c) => c.tcgId === tid))) {
-      const entry = { exp: Date.now() + 24 * 3600e3, data };
-      jtCache.set(key, entry);
-      await kv.set("jt:" + key, entry, 24 * 3600);
-    }
+    const entry = { exp: Date.now() + 24 * 3600e3, data };
+    keep(jtCache, key, entry, 80); // each holds a year of daily prices, so only the latest stay in memory
+    await kv.set("jt:" + key, entry, 24 * 3600);
     res.json({ ...data, left: jtLeft });
   } catch (e) {
     console.error(e);
@@ -1714,23 +1750,21 @@ async function tpHistory(id) {
 }
 // One card's TCGplayer market price for a given condition and printing (the latest week's market price from
 // TCGplayer's price history), for the Portfolio list. Each product's history is remembered for 24 hours.
-const tphCache = new Map();
+const tphCache = new Map(), tphBusy = new Map();
 const tpCond = (c) => { c = String(c || "").toLowerCase(); return c.startsWith("near mint") ? "Near Mint" : c.startsWith("lightly") ? "Lightly Played" : c.startsWith("moderately") ? "Moderately Played" : c.startsWith("heavily") ? "Heavily Played" : c.startsWith("damaged") ? "Damaged" : ""; };
 const COND_STEP = { "Near Mint": 1, "Lightly Played": 0.85, "Moderately Played": 0.7, "Heavily Played": 0.55, "Damaged": 0.4 };
-async function tpLatest(id) {
-  let rows = tphCache.get(id);
-  if (!rows || rows.exp < Date.now()) {
-    const saved = await kv.get("tph2:" + id);
-    if (saved) rows = { exp: Date.now() + 864e5, list: saved };
-    else {
-      const hist = await tpHistory(id);
-      // the latest listed market price for each condition and printing
-      const list = hist.map((s) => s.mk > 0 ? { cond: tpCond(s.cond), print: String(s.print || ""), lang: String(s.lang || ""), m: s.mk, t: s.mt } : null).filter(Boolean);
-      rows = { exp: Date.now() + 864e5, list }; await kv.set("tph2:" + id, list, 864e2);
-    }
-    tphCache.set(id, rows); if (tphCache.size > 5000) tphCache.delete(tphCache.keys().next().value);
-  }
-  return rows.list;
+// maxAge: how old a remembered answer may be (24 hours; 3 for a live price)
+async function tpLatest(id, maxAge = 864e5) {
+  const ok = (r) => r && r.list && Date.now() - r.at < maxAge;
+  let rows = tphCache.get(id); if (ok(rows)) return rows.list;
+  const saved = await kv.get("tph3:" + id); if (saved && (!rows || saved.at > rows.at)) { rows = saved; keep(tphCache, id, rows, 5000); }
+  if (ok(rows)) return rows.list;
+  if (!tphBusy.has(id)) tphBusy.set(id, (async () => {
+    // the latest listed market price for each condition and printing (this week's figure is today's market price)
+    const list = (await tpHistory(id)).map((s) => s.mk > 0 ? { cond: tpCond(s.cond), print: String(s.print || ""), lang: String(s.lang || ""), m: s.mk, t: s.mt } : null).filter(Boolean);
+    const now = { at: Date.now(), list }; keep(tphCache, id, now, 5000); await kv.set("tph3:" + id, now, 2 * 864e2); return list;
+  })().finally(() => tphBusy.delete(id)));
+  try { return await tphBusy.get(id); } catch (e) { if (rows && rows.list) return rows.list; throw e; } // TCGplayer didn't answer: the last known prices
 }
 // The printings TCGplayer lists for a product (Holofoil, Reverse Holofoil, 1st Edition Holofoil...), for the portfolio's
 // Edit form. Read from the product's price history, remembered for 24 hours.
@@ -1744,20 +1778,6 @@ app.get("/api/tcgprints", async (req, res) => {
     res.json({ prints });
   } catch (e) { res.status(502).json({ error: e.message }); }
 });
-// Live condition prices for one TCGplayer product from JustTCG (the same source as the TCGplayer tab), used when
-// the page asks for live=1 (the trade analyzer). One request per product, remembered for 6 hours.
-const jtIdCache = new Map();
-async function jtById(tid) {
-  const hit = jtIdCache.get(tid); if (hit && hit.exp > Date.now()) return hit.list;
-  const saved = await kv.get("jtid:" + tid); if (saved && saved.exp > Date.now()) { jtIdCache.set(tid, saved); return saved.list; }
-  const j = await jtCards({ tcgplayerId: tid });
-  const card = (j.data || []).find((c) => c && String(c.tcgplayerId || "").replace(/\D/g, "") === tid);
-  const list = card ? (card.variants || []).filter((v) => v.price > 0).map((v) => ({ cond: tpCond(v.condition), print: String(v.printing || "Normal"), lang: String(v.language || "English"), m: +v.price })) : [];
-  const entry = { exp: Date.now() + 6 * 3600e3, list };
-  jtIdCache.set(tid, entry); if (jtIdCache.size > 3000) jtIdCache.delete(jtIdCache.keys().next().value);
-  await kv.set("jtid:" + tid, entry, 6 * 3600);
-  return list;
-}
 // PSA cert lookup: a slab's cert number gives back the exact card and grade, from PSA's own public API (free,
 // 100 calls a day). Set PSA_API_TOKEN (from psacard.com/publicapi) to turn it on. A cert never changes, so each
 // answer is kept for 90 days and repeat lookups cost nothing.
@@ -2043,20 +2063,12 @@ app.get("/api/tcgprice", async (req, res) => {
   try { res.json(await tcgMarket(id, req.query.cond, req.query.print, req.query.jp === "1", req.query.live === "1")); }
   catch (e) { res.status(502).json({ error: e.message }); }
 });
-// one card's TCGplayer market price for a condition and printing (live: JustTCG first, like the trade analyzer)
+// one card's TCGplayer market price for a condition and printing. live: at most 3 hours old (trades, alerts, the scanner);
+// otherwise up to a day old
 async function tcgMarket(id, condIn, printIn, jp, live) {
   const cond = tpCond(condIn) || "Near Mint", print = String(printIn || "").toLowerCase().trim();
-  if (live && JT_KEY && jtLeft !== 0) {
-    try {
-      const all = await jtById(id), lang = all.filter((r) => (jp ? /japan/i.test(r.lang) : /english/i.test(r.lang)));
-      const pool = lang.length ? lang : all, prints = [...new Set(pool.map((r) => r.print.toLowerCase()))];
-      const use = (matchPrint(print, prints) || "") || (pool.find((r) => r.cond === "Near Mint") || pool[0] || {}).print?.toLowerCase();
-      const exact = pool.find((r) => r.print.toLowerCase() === use && r.cond === cond);
-      if (exact) return { market: exact.m, cond, print: exact.print, est: false, live: true };
-    } catch (e) { console.error("tcgprice live:", e.message); }
-  }
   {
-    const rows = { list: await tpLatest(id) };
+    const rows = { list: await tpLatest(id, live ? 3 * 3600e3 : undefined) };
     const langOk = (r) => !r.lang || (jp ? /japan/i.test(r.lang) : /english/i.test(r.lang));
     let pool = rows.list.filter(langOk); if (!pool.length) pool = rows.list;
     const prints = [...new Set(pool.map((r) => r.print.toLowerCase()))];
@@ -2065,7 +2077,7 @@ async function tcgMarket(id, condIn, printIn, jp, live) {
     if (!use) use = (pool.find((r) => r.cond === "Near Mint") || pool[0] || {}).print?.toLowerCase() ?? null;
     const same = pool.filter((r) => r.print.toLowerCase() === use);
     const exact = same.find((r) => r.cond === cond);
-    if (exact) return { market: exact.m, cond, print: exact.print, est: false };
+    if (exact) return { market: exact.m, cond, print: exact.print, est: false, ...(live ? { live: true } : {}) };
     // no sales in this condition: estimate from Near Mint with the usual condition discount
     const nm = same.find((r) => r.cond === "Near Mint");
     if (nm) return { market: +(nm.m * COND_STEP[cond]).toFixed(2), cond, print: nm.print, est: true };
@@ -2100,7 +2112,7 @@ app.get("/api/tcgplayer", async (req, res) => {
   if (!sold.length && !l && !hi) return res.status(502).json({ error: warnings.join(" ") });
   const data = { sold, listings: l || [], hist: hi || [], recent: s ? s.length : 0, soldErr: !s, warnings, url: `https://www.tcgplayer.com/product/${id}` };
   // a failed lookup is retried after 5 minutes instead of the usual cache time
-  tpCache.set(id, { exp: Date.now() + (s && l ? LISTINGS_CACHE_MIN : 5) * 60000, data });
+  keep(tpCache, id, { exp: Date.now() + (s && l ? LISTINGS_CACHE_MIN : 5) * 60000, data }, 300);
   res.json(data);
 });
 
@@ -2108,7 +2120,8 @@ app.get("/api/tcgplayer", async (req, res) => {
 // TCGplayer's own search (covers raw, Japanese, sealed, Yu-Gi-Oh!, One Piece, Magic), and its product image is used.
 // Pokémon cards fall back to pokemontcg.io if TCGplayer doesn't answer. Found pictures are remembered for 30 days
 // (in the Upstash database when set), and misses for 1 day, so each card is only looked up once.
-const imgCache = new Map();
+const imgCache = new Map(), imgMiss = new Map(); // found, and not found (tried again after a day)
+let tpFindErrAt = 0; // when TCGplayer's search last failed, so an outage isn't remembered as "no such card"
 const imgWords = (t) => norm(t).replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w && !["the", "of", "and", "pokemon", "tcg"].includes(w));
 const sameWords = (a, b) => { const A = imgWords(a), B = new Set(imgWords(b)); if (!A.length || !B.size) return 0; return A.filter((w) => B.has(w)).length / Math.max(A.length, B.size); };
 const cardNo = (n) => { const m = /^\s*([a-z]*)0*(\d+)([a-z]*)/i.exec(String(n || "").split("/")[0]); return m ? (m[1] + m[2] + m[3]).toLowerCase() : String(n || "").toLowerCase().trim(); };
@@ -2125,7 +2138,8 @@ function cardLang(name, set, cat) {
 }
 // the name and set without the language marks, so they match TCGplayer's Japanese products
 const langClean = (s) => String(s || "").replace(/\s*\((?:jp|japanese|japan|cn|kr)\)\s*/gi, " ").replace(/\b(?:japanese|japan)\b/gi, " ").replace(/\s+/g, " ").trim();
-async function tpFind(q, lines) {
+async function tpFind(q, lines) { try { return await tpFindRun(q, lines); } catch (e) { tpFindErrAt = Date.now(); throw e; } }
+async function tpFindRun(q, lines) {
   const j = await tpPost("https://mp-search-api.tcgplayer.com/v1/search/request?" + new URLSearchParams({ q: q.slice(0, 120), isList: "false" }), {
     algorithm: "sales_synonym_v2", from: 0, size: 24,
     filters: { term: lines ? { productLineName: lines } : {}, range: {}, match: {} },
@@ -2230,9 +2244,10 @@ app.get("/api/cardimg", async (req, res) => {
   // but no Chinese or Korean ones, so those keep the picture Collectr gave them, or none.
   const lang = cardLang(name, set, cat);
   const key = (lang ? (lang === "cn" ? "img8:" : "img7:") + lang + ":" : "img2:") + [cat, set, name, num].map((x) => norm(x)).join("|");
+  const miss = imgMiss.get(key); if (miss && miss.exp > Date.now()) return res.json(miss.out);
   const hit = imgCache.get(key) || (await kv.get(key));
-  if (hit) return imgCache.set(key, hit), res.json(hit);
-  let found = null;
+  if (hit) return hit.img || hit.tcgId ? imgCache.set(key, hit) : 0, res.json(hit);
+  let found = null; const t0 = Date.now();
   if (lang === "jp") { try { found = await imgFromTcgplayerJp(name, set, num); } catch (e) { console.error("card picture (TCGplayer Japan):", e.message); } }
   else if (lang === "cn") { try { found = await imgFromTcgdexCn(name, set, num); } catch (e) { console.error("card picture (TCGdex):", e.message); } }
   else if (!lang) {
@@ -2240,7 +2255,7 @@ app.get("/api/cardimg", async (req, res) => {
     if (!found && /pokemon/i.test(cat || "pokemon")) { try { found = await imgFromPokemonTcg(name, set, num); } catch (e) { console.error("card picture (pokemontcg):", e.message); } }
   }
   const out = found || { img: null, ...(lang ? { lang } : {}) };
-  imgCache.set(key, out); if (imgCache.size > 5000) imgCache.delete(imgCache.keys().next().value);
+  if (found) keep(imgCache, key, out, 5000); else if (tpFindErrAt >= t0) return res.json(out); else keep(imgMiss, key, { exp: Date.now() + 864e5, out }, 2000);
   await kv.set(key, out, found ? 30 * 864e2 : 864e2);
   res.json(out);
 });
@@ -2424,7 +2439,7 @@ async function sharePricesRun(x) {
     const k = [c.tcg, c.lv.cond, c.lv.print, c.lv.jp].join("|");
     let m = seen.get(k); if (m === undefined) { m = await tcgMarket(c.tcg, c.lv.cond, c.lv.print, c.lv.jp, true).catch(() => null); seen.set(k, m); }
     if (!m || !(m.market > 0)) continue;
-    const src = m.live ? "jt" : "tp";
+    const src = "tp"; // "jt" on trades shared before JustTCG was left out of this
     if (!(c.base > 0) || c.src !== src) { c.base = m.market; c.src = src; c.px0 = c.px; continue; } // a new starting point (or the source changed)
     if (!(c.px0 > 0)) continue;
     const now = Math.round(c.px0 * m.market / c.base * 100) / 100;
@@ -2796,7 +2811,7 @@ const pokeNames = new Map();
 async function enPokemon(dex) {
   if (pokeNames.has(dex)) return pokeNames.get(dex);
   const p = fetch(`https://pokeapi.co/api/v2/pokemon-species/${dex}`, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.json() : null))
-    .then((j) => { const n = j && (j.names || []).find((x) => x.language && x.language.name === "en"); return n ? n.name : j ? j.name.replace(/(^|-)([a-z])/g, (m, a, b) => (a ? " " : "") + b.toUpperCase()) : ""; }).catch(() => "");
+    .then((j) => { const n = j && (j.names || []).find((x) => x.language && x.language.name === "en"); return n ? n.name : j ? j.name.replace(/(^|-)([a-z])/g, (m, a, b) => (a ? " " : "") + b.toUpperCase()) : ""; }).catch(() => "").then((n) => { if (!n) pokeNames.delete(dex); return n; });
   pokeNames.set(dex, p); return p;
 }
 app.get("/api/cncard", async (req, res) => {
@@ -3170,7 +3185,7 @@ async function alRun(id, force, only) {
       for (const s of x.searches.filter((y) => y.id === only)) { try { await alCheckSearch(x, s, true); } catch (e) { console.error("alert search:", s.q, e.message); } }
       return await alSave(x);
     }
-    if (!force && Date.now() - (x.lastRun || 0) < AL_EVERY * 60e3 - 60e3) { await alPortfolio(x).then(() => alSave(x)); return; }
+    if (!force && Date.now() - (x.lastRun || 0) < AL_EVERY * 60e3 - 60e3) { const sig = () => [x.dg && x.dg.day, x.dg && x.dg.staleDay, x.inbox[0] && x.inbox[0].id].join("|"), was = sig(); await alPortfolio(x); if (sig() !== was) await alSave(x); return; }
     x.lastRun = Date.now();
     for (const w of x.watches) { try { await alCheckWatch(x, w, false); } catch (e) { console.error("alert check:", w.name, e.message); } }
     for (const s of x.searches) { try { await alCheckSearch(x, s); } catch (e) { console.error("alert search:", s.q, e.message); } }
