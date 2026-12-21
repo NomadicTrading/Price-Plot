@@ -3155,6 +3155,7 @@ async function alCheckSearch(x, s, first) {
   s.seen = [...new Set([...items.map((i) => i.id), ...(s.seen || [])])].slice(0, 300);
 }
 // the value digest (daily or weekly, Mondays, at the hour picked) and the weekly reprice reminder
+// biggest movers go by the price change of one copy, not times how many you own
 async function alPortfolio(x) {
   const S = x.set, L = alLocal(x.tz), pf = x.pf; if (!pf || !pf.cards.length) return;
   x.dg = x.dg || {};
@@ -3163,7 +3164,7 @@ async function alPortfolio(x) {
     for (const c of pf.cards) { let v = c.v; if (c.live && c.tcg) { const m = await tcgMarket(c.tcg, c.cond, c.print, c.jp, false).catch(() => null); if (m && m.market > 0) v = m.market; } vals[c.k] = v; total += v * c.qty; }
     const prev = x.dg.total, pv = x.dg.vals || {};
     if (prev > 0 && Math.abs(total - prev) / prev >= 0.01) {
-      const mv = pf.cards.filter((c) => pv[c.k] != null).map((c) => ({ name: c.name, d: (vals[c.k] - pv[c.k]) * c.qty })).filter((y) => Math.abs(y.d) >= 1).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 3);
+      const mv = pf.cards.filter((c) => pv[c.k] != null).map((c) => ({ name: c.name, d: vals[c.k] - pv[c.k] })).filter((y) => Math.abs(y.d) >= 1).sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 3);
       const d = total - prev;
       await alSend(x, { kind: "digest", group: "pf", title: `Portfolio ${d >= 0 ? "+" : "−"}${money2(Math.abs(Math.round(d)))} (${d >= 0 ? "+" : "−"}${Math.abs(d / prev * 100).toFixed(1)}%)`, body: `Now ${money2(Math.round(total))}${S.digest === "weekly" ? " this week" : " since yesterday"}.${mv.length ? " Biggest movers: " + mv.map((y) => `${y.name} ${y.d >= 0 ? "+" : "−"}${money2(Math.abs(Math.round(y.d)))}`).join(", ") : ""}` });
     }
