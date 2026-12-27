@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Collection · Price Plot</title>
+<script src="/back.js?v=1"></script>
 <link rel="icon" href="/brand/icon-small.svg" type="image/svg+xml">
 <script>document.documentElement.dataset.theme="light";try{if(localStorage.getItem("pp_theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <meta name="theme-color" content="#14213D">
@@ -504,5 +505,6 @@ async function live() {
 setInterval(live, 6000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) live(); });
 </script>
+<script>ppBack({ sel: "body > .ov", close: (ov) => ov.click() }); // Back closes an open sheet instead of leaving the page</script>
 </body>
 </html>

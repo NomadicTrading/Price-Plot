@@ -397,7 +397,8 @@ function trDraw() {
   const b = $("tr-bal"); if (!b || trRMode !== trMode()) return render();
   b.innerHTML = trBalHTML();
   { const sb = $("sv-on"); if (sb) sb.innerHTML = svBanner(); }
-  for (const c of [...TRD.give, ...TRD.get]) { const v = document.querySelector(`[data-tv="${c.id}"]`); if (v) v.innerHTML = trValTxt(c); const n = document.querySelector(`[data-tn="${c.id}"]`); if (n) n.textContent = trNote(c); const gb = document.querySelector(`[data-tgb="${c.id}"]`); if (gb) { const h = trGBtn(c); if (gb.innerHTML !== h) gb.innerHTML = h; } trSyncCr(c); }
+  for (const c of [...TRD.give, ...TRD.get]) { const v = document.querySelector(`[data-tv="${c.id}"]`); if (v) v.innerHTML = trValTxt(c); const n = document.querySelector(`[data-tn="${c.id}"]`); if (n) n.textContent = trNote(c); const gb = document.querySelector(`[data-tgb="${c.id}"]`); if (gb) { const h = trGBtn(c); if (gb.innerHTML !== h) gb.innerHTML = h; }
+    const ow = document.querySelector(`[data-tf="own"][data-tid="${c.id}"]`), e1 = ow && trEach(c); if (ow) ow.placeholder = e1 != null && !(c.own > 0) ? (Math.round(e1 * 100) / 100).toFixed(2) : "Price"; trSyncCr(c); }
   const m = trMath(); for (const [id, v] of [["tr-tg", m.give], ["tr-tt", m.getMk]]) { const e = $(id); if (e) e.textContent = money(v); }
   { const n = $("tr-pct"), r = $("tr-rg"); if (n && document.activeElement !== n) n.value = trPct2(trAP()); if (r && document.activeElement !== r) r.value = Math.min(100, Math.round(trAP())); trRowsPct(); }
   const pr = $("tr-pr"); if (pr) pr.querySelectorAll("[data-tpp]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.tpp === trAP())));
@@ -3933,9 +3934,9 @@ function sqRowHTML(it) {
       ${status ? `<div class="sq-st${it.st === "error" || it.err || it.unsure ? " warn" : ""}">${esc(status)}</div>` : ""}
       ${c && it.grade ? `<div class="mu sq-g">Graded: ${esc(it.grade)}</div>` : ""}
       ${sqPriceHTML(it, c)}
-      ${sqSalesHTML(it, c)}
     </div>
     <div class="sq-a">${busy ? "" : `<button type="button" class="sq-b" data-qo="${it.id}">${c ? "Change" : "Fix"}</button>`}${c && !busy ? `<button type="button" class="sq-b" data-qc="${it.id}">Comp</button>` : ""}<button type="button" class="sq-x" data-qx="${it.id}" aria-label="Remove from list">✕</button></div>
+      ${sqSalesHTML(it, c)}
       ${c && sqOwnMode() ? sqMineHTML(it, c) : c ? `<div class="sq-f">
         <select data-qf="print" data-qid="${it.id}" aria-label="Printing">${prints.map((x) => `<option ${x === it.print ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
         <select data-qf="cond" data-qid="${it.id}" aria-label="Condition">${CONDS.map((x) => `<option value="${x}" ${x === it.cond ? "selected" : ""}>${{ "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", Damaged: "DMG" }[x] || x}</option>`).join("")}</select>
@@ -3945,15 +3946,32 @@ function sqRowHTML(it) {
       ${sqTarget ? "" : sqOfferHTML(it, c)}
   </div>`;
 }
-// replace just one row, so typing in another box isn't interrupted
-// force: redraw even though something in the row has focus (a tapped checkbox), then put focus back on it
+// Redraws one card's row. Android keeps a menu, checkbox or button focused after you use it (iPhone lets go of it), so
+// a focused control never holds up the redraw: a box or menu that may still be in use stays exactly as it is while
+// everything around it is redrawn, and any other control gets its focus back on the new row.
 function sqRow(it, force) {
   const el = $("sq-" + it.id); if (!el || sqView) return;
-  const f = document.activeElement, fsel = force && el.contains(f) && f.dataset && f.dataset.qsh ? `[data-qsh="${it.id}"]` : null;
-  if (!force && el.contains(f)) { el.dataset.stale = "1"; return; }
-  el.outerHTML = sqRowHTML(it); sqBar();
-  if (fsel) { const n = document.querySelector("#ppscan " + fsel); if (n) n.focus({ preventScroll: true }); }
+  const f = document.activeElement, inRow = f !== el && el.contains(f);
+  if (inRow && !force && f.matches("select,input:not([type=checkbox])")) sqRowAround(it, el, f);
+  else {
+    const key = inRow && ["qsh", "qk", "qf", "qpp", "qown", "ptn"].find((k) => f.dataset[k] != null), v = key && f.dataset[key], foldO = inRow && f.matches(".sq-os"), foldS = inRow && f.matches(".sq-lsd>summary");
+    el.outerHTML = sqRowHTML(it);
+    const row = inRow && $("sq-" + it.id), n = row && (key ? [...row.querySelectorAll(`[data-${key}]`)].find((x) => x.dataset[key] === v) : row.querySelector(foldO ? ".sq-os" : foldS ? ".sq-lsd>summary" : "#none"));
+    if (n) n.focus({ preventScroll: true });
+  }
+  sqBar();
   if (it.pick >= 0 && it.pxK !== sqPxKey(it)) setTimeout(() => sqPrice(it), 0);
+}
+// redraw every part of the row except the one holding the focused box or menu (f), which only gets its values updated
+function sqRowAround(it, el, f) {
+  const t = document.createElement("template"); t.innerHTML = sqRowHTML(it).trim();
+  const nw = t.content.firstElementChild, held = [...el.children].find((x) => x.contains(f)), twin = [...nw.children].find((x) => x.classList[0] === held.classList[0]);
+  for (const x of [...el.children]) if (x !== held) x.remove();
+  let after = false;
+  for (const x of [...nw.children]) { if (x === twin) { after = true; continue; } if (after) el.append(x); else held.before(x); }
+  el.className = nw.className;
+  if (held.classList.contains("sq-o")) { if (twin) sqOfferSync(it, f); }
+  else held.querySelectorAll("[data-qf]").forEach((x) => { if (x !== f && x.dataset.qf !== "mcond") x.value = x.dataset.qf === "qty" ? it.qty || 1 : it[x.dataset.qf]; });
 }
 function sqCount() { const n = scanQ.filter((x) => x.st === "wait" || x.st === "reading").length, el = $("sq-n"); if (el) el.textContent = n ? `${n} still reading` : ""; }
 function sqBar() {
@@ -3979,7 +3997,8 @@ function sqBar() {
   const rm = document.querySelector("#ppscan [data-qa=rmsel]"); if (rm) rm.textContent = sel.length ? `Remove ${sel.length} from list` : "Remove from list", rm.disabled = !sel.length;
   sqCount();
 }
-function sqRender() {
+function sqRender() { sqDraw(); if (window.ppBackSync) ppBackSync(); }
+function sqDraw() {
   let ov = $("ppscan"); if (!ov) { ov = document.createElement("div"); ov.id = "ppscan"; ov.className = "ppm-ov"; document.body.appendChild(ov); }
   if (sqView) { ov.dataset.v = "card"; sqDetail(ov); sqGridWatch(); return; }
   // the list stays where it was: redrawn in place, or back from changing a card
@@ -3987,7 +4006,7 @@ function sqRender() {
   const pfs = sqPfs(), has = scanQ.length;
   ov.innerHTML = `<div class="ppm sqm" role="dialog" aria-modal="true" aria-labelledby="sc-t">
     <div class="sq-h"><h3 id="sc-t">${sqTarget === "select" ? "Find your cards" : sqTarget === "tradeGive" ? "Scan your cards" : sqTarget === "trade" ? "Scan their cards" : "Scan cards"}</h3><button type="button" class="ppm-x plain sq-close" data-qa="close">Close</button></div>
-    <div class="sq-go"><button type="button" class="ppm-x primary" data-qa="cam">📷 Take photos</button><button type="button" class="ppm-x" data-qa="lib">🖼 Choose photos</button></div>
+    <div class="sq-ph2"><button type="button" class="ppm-x primary" data-qa="cam">📷 Take photos</button><button type="button" class="ppm-x" data-qa="lib">🖼 Choose photos</button></div>
     ${has ? `<div class="sq-top"><span class="mu">${scanQ.length} card${scanQ.length === 1 ? "" : "s"}</span> <span class="mu" id="sq-n"></span><span style="flex:1"></span><button type="button" class="cs-back" data-qa="all">Select all</button></div>
       <div class="sq-top sq-top2"><button type="button" class="cs-back" data-qa="rmsel">Remove from list</button><span style="flex:1"></span><button type="button" class="cs-back sq-dl" data-qa="clear">Clear list</button></div>
       <div class="sq-v" id="sq-v"></div>
@@ -4189,8 +4208,13 @@ document.addEventListener("change", (e) => {
   else if (t.dataset.qa === "cond" && t.value) { for (const it of scanQ) if (it.sel && it.pick >= 0) it.cond = t.value; sqSave();
     document.querySelectorAll("#ppscan select[data-qf=cond]").forEach((s) => { const it = sqItem(s.dataset.qid); if (it && it.sel) s.value = it.cond; }); toast(`Set ${t.value} for the selected cards`); t.value = ""; sqPriceAll(); for (const it of scanQ) if (it.sel && it.pick >= 0) sqRow(it); sqBar(); }
 });
-// a row that changed while you were typing in it is redrawn once you leave it
-document.addEventListener("focusout", (e) => { const r = e.target.closest && e.target.closest(".sq-r[data-stale]"); if (r) setTimeout(() => { if (!r.contains(document.activeElement)) { const it = sqItem(r.id.slice(3)); if (it) { delete r.dataset.stale; sqRow(it); } } }, 0); });
+// the phone's Back button closes what's open instead of leaving the app: the camera, then a card opened from the scan
+// list, then the window itself (back.js)
+ppBack({ sel: "body > .ppm-ov, body > .sq-cam, body > .al-ov", extra: () => (sqView && $("ppscan") ? 1 : 0),
+  close: (ov) => { if (ov.id === "ppcam") sqCamClose(); else if (ov.id === "ppscan" && sqView) { sqView = null; sqRender(); } else ov.click(); } });
+// a box you tap in the list is brought out from behind the bar at the bottom of the window
+document.addEventListener("focusin", (e) => { const t = e.target; if (!t.closest || !t.closest("#ppscan .sq-r") || !t.matches("input,select")) return;
+  setTimeout(() => { const bar = $("sq-bar"), m = document.querySelector("#ppscan .ppm"); if (!bar || !m || document.activeElement !== t) return; const d = t.getBoundingClientRect().bottom + 10 - bar.getBoundingClientRect().top; if (d > 0) m.scrollTop += d; }, 60); });
 document.addEventListener("submit", (e) => {
   if (e.target.id === "sq-search") { e.preventDefault(); const it = sqItem(sqView); if (!it) return;
     const q = new FormData(e.target).get("q") || "", r = sqParseTyped(q); if (!r.name && !r.n) return;

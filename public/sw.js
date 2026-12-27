@@ -13,10 +13,11 @@ async function badgeAdd() {
 self.addEventListener("push", (e) => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data ? e.data.text() : "" }; }
   e.waitUntil((async () => {
+    // badge: Android's small status bar icon, which only uses the picture's shape, so it's a see-through one
     // always shown: phones (iPhone especially) turn notifications off for sites that receive pushes and show nothing
     const url = new URL(d.url || "/", self.location.origin);
     if (d.tag !== "pp-test") await badgeAdd();
-    await self.registration.showNotification(d.title || "Price Plot", { body: d.body || "", tag: d.tag, renotify: true, icon: "/brand/icon-192.png", badge: "/brand/icon-192.png", data: { url: url.href } });
+    await self.registration.showNotification(d.title || "Price Plot", { body: d.body || "", tag: d.tag, renotify: true, icon: "/brand/icon-192.png", badge: "/brand/badge-96.png", data: { url: url.href } });
   })());
 });
 self.addEventListener("notificationclick", (e) => {

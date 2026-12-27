@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Price·Plot</title>
+<script src="/back.js?v=1"></script>
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/brand/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
@@ -240,7 +241,7 @@ label.pill{display:inline-block}
 #ppt.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}#ppt button{font:inherit;font-weight:700;color:#8fb0ff;background:none;border:0;cursor:pointer;padding:4px}
 .cimp-l{margin:8px 0;font-size:14px;display:flex;flex-direction:column;gap:4px}.cimp-s ol{padding-left:20px;margin:10px 0;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.45}.cimp-s ol .ppm-x{width:100%}
 .cimp-c{display:flex;gap:8px;margin-top:6px}.cimp-c input{flex:1;min-width:0;font:inherit;font-size:16px;letter-spacing:2px;text-transform:uppercase;border:1px solid var(--bd);border-radius:999px;padding:8px 14px;background:var(--bg);color:var(--fg)}.cimp-c .ppm-x{padding:0 18px}
-.ppm{max-height:calc(100vh - 32px);overflow:auto;overscroll-behavior:contain}.ppm-ov,.sq-cam{overscroll-behavior:contain;touch-action:pan-y}
+.ppm{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain}.ppm-ov,.sq-cam{overscroll-behavior:contain;touch-action:pan-y}
 .cs-pick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 4px}
 .cs-pick button{font:inherit;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:16px 10px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;min-height:84px}
 .cs-pick b{font-size:17px}.cs-pick span{font-size:12.5px;color:var(--mut);text-align:center}
@@ -258,7 +259,7 @@ label.pill{display:inline-block}
 .pfnew[hidden]{display:none!important}
 .ppm.sqm{max-width:520px;max-height:calc(100dvh - 32px);overflow:auto;-webkit-overflow-scrolling:touch;padding-bottom:12px}
 .sq-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.sq-h h3{margin:0}.sq-close{min-height:36px;padding:0 6px}
-.sq-go{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 8px}.sq-go .ppm-x{font-size:14.5px;padding:0 8px}
+.sq-ph2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 8px}.sq-ph2 .ppm-x{font-size:clamp(12.5px,3.9vw,14.5px);padding:0 4px;white-space:nowrap}
 .sq-top{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 2px}
 .sq-list{border-top:1px solid var(--line)}
 .sq-r{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -272,9 +273,9 @@ label.pill{display:inline-block}
 .sq-st{font-size:12.5px;color:var(--mut);margin-top:2px}.sq-p{font-size:13.5px;margin-top:3px}.sq-pv{font-weight:700;white-space:nowrap}.sq-v{margin:6px 0 8px;padding:10px 12px;border-radius:12px;background:var(--soft,rgba(127,127,127,.1));font-size:14px}.sq-v:empty{display:none}.sq-v b{font-size:17px}.sq-st.warn{color:var(--dn);font-weight:600}
 .sq-f{grid-column:2/-1;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 58px;gap:6px;margin-top:-2px}
 .sq-sh{grid-column:2/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:600;min-height:32px;cursor:pointer}.sq-sh input{width:20px;height:20px;accent-color:var(--blue);margin:0}
-.sq-lsd{margin-top:4px;font-size:13px}.sq-lsd>summary{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:30px;cursor:pointer;list-style:none;font-weight:600;color:var(--link);-webkit-user-select:none;user-select:none}
+.sq-lsd{grid-column:2/-1;margin-top:-4px;font-size:13.5px}.sq-lsd>summary{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-height:30px;cursor:pointer;list-style:none;font-weight:600;color:var(--link);-webkit-user-select:none;user-select:none}
 .sq-lsd>summary::-webkit-details-marker{display:none}.sq-lsd>summary::marker{content:""}.sq-lsd>summary .sq-chev{margin-left:4px;width:6px;height:6px}.sq-lsd[open]>summary .sq-chev{transform:rotate(-135deg) translate(-2px,-2px)}
-.sq-ls{list-style:none;margin:2px 0 0;padding:0}.sq-ls li{display:flex;gap:6px;align-items:baseline;padding:3px 0;border-top:1px solid var(--line)}.sq-ls li b{margin-left:auto}.sq-lsn{font-size:12px;margin:2px 0}
+.sq-ls{list-style:none;margin:2px 0 0;padding:0}.sq-ls li{display:flex;gap:6px;align-items:baseline;padding:3px 0;border-top:1px solid var(--line)}.sq-ls li b{margin-left:auto}.sq-ls li>:first-child,.sq-ls li b{flex:none;white-space:nowrap}.sq-lsn{font-size:12px;margin:2px 0}
 .sq-o{grid-column:2/-1;border-radius:10px;background:var(--soft)}
 .sq-os{display:flex;align-items:center;gap:5px;padding:8px 10px;min-height:38px;font-size:14px;cursor:pointer;list-style:none;-webkit-user-select:none;user-select:none}
 .sq-os::-webkit-details-marker{display:none}.sq-os::marker{content:""}.sq-osl{font-weight:600}
@@ -1626,6 +1627,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=236"></script>
+<script src="/portfolio.js?v=237"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>
