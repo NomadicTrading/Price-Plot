@@ -459,7 +459,8 @@ label.pill{display:inline-block}
 .sh-tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--blue)}
 .sh-dot{background:#d92d20;color:#fff;font-size:11px;border-radius:999px;padding:1px 7px}
 /* the portfolio's Import / Share collection / Trade row stays on one line, whatever the trade count (it used to wrap at 10+) */
-.pf-act{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.pf-act::-webkit-scrollbar{display:none}.pf-act>*{flex:none}.pf-act .pill{white-space:nowrap}.tr-n{display:inline-block;min-width:1.6em;text-align:center;background:var(--soft);color:var(--fg);font-size:12px;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:2px}
+/* the Import menu sits in .pf-actw, outside the row: the row scrolls sideways, which would clip a menu inside it */
+.pf-actw{position:relative}.pf-act{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.pf-act::-webkit-scrollbar{display:none}.pf-act>*{flex:none}.pf-act .pill{white-space:nowrap}.tr-n{display:inline-block;min-width:1.6em;text-align:center;background:var(--soft);color:var(--fg);font-size:12px;font-weight:700;border-radius:999px;padding:1px 6px;margin-left:2px}
 @media(max-width:440px){.pf-act{gap:6px}.pf-act .pill{padding-left:10px;padding-right:10px}}
 @media(max-width:340px){.pf-act{flex-wrap:wrap}}
 .sh-tag{font-size:11px;font-weight:700;vertical-align:middle;background:var(--soft);border-radius:6px;padding:2px 6px;color:var(--mut)}
@@ -1627,6 +1628,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=239"></script>
+<script src="/portfolio.js?v=240"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>
