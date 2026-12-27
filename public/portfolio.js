@@ -195,11 +195,25 @@ async function trPrice(c) {
   trDraw();
   try {
     if (!c.tcgId) { const j = await getJSON("/api/cardimg?" + new URLSearchParams({ name: c.name, set: c.set || "", num: c.num || "", cat: "Pokemon" })); if (j && j.tcgId) { c.tcgId = j.tcgId; if (!c.img && j.img) c.img = j.img; } }
-    if (c.tcgId) { const j = await getJSON("/api/tcgprice?" + new URLSearchParams({ id: c.tcgId, cond: c.cond || "Near Mint", print: c.var || "", jp: /japan/i.test(c.set || "") ? "1" : "", live: "1" })); if (c.pxK === k) { c.px = j.market > 0 ? j.market : null; c.pxNote = j.market > 0 ? (j.est ? "est." : "") : j.why || "no TCGplayer price"; } }
+    if (c.tcgId) { const j = await getJSON("/api/tcgprice?" + new URLSearchParams({ id: c.tcgId, cond: c.cond || "Near Mint", print: c.var || "", jp: /japan/i.test(c.set || "") ? "1" : "", live: "1" })); if (c.pxK === k) { c.pxT = Date.now(); c.px = j.market > 0 ? j.market : null; c.pxNote = j.market > 0 ? (j.est ? "est." : "") : j.why || "no TCGplayer price"; } }
     else c.pxNote = "not found on TCGplayer";
   } catch { c.pxNote = "TCGplayer didn't answer"; }
   trSave(); trDraw(); trPriceHi(c);
 }
+// A card in the trade keeps following TCGplayer: a price over an hour old (or one that came with a search result, which can
+// be a day old) is looked up again when the analyzer opens or the app comes back on screen. The old price shows until then.
+// Left alone: prices you typed, graded cards, your portfolio cards (trLive does those) and a completed trade being edited.
+async function trFresh(c) {
+  if (TRD.editOf || !c.tcgId || c.own > 0 || trGraded(c) || !(c.px > 0) || c.pxK !== [c.cond, c.var, c.grade].join("|") || Date.now() - (c.pxT || 0) < 3600e3) return;
+  const k = c.pxK; c.pxT = Date.now();
+  try {
+    const j = await getJSON("/api/tcgprice?" + new URLSearchParams({ id: c.tcgId, cond: c.cond || "Near Mint", print: c.var || "", jp: /japan/i.test(c.set || "") ? "1" : "", live: "1" }));
+    if (c.pxK !== k || !(j.market > 0)) return;
+    c.pxNote = j.est ? "est." : ""; if (j.market !== c.px) c.px = j.market;
+    trSave(); trDraw();
+  } catch { c.pxT = Date.now() - 50 * 60e3; } // no answer: tried again in 10 minutes
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && tradeOpen) for (const c of [...TRD.give, ...TRD.get]) { trFresh(c); trLive(c); } });
 // a trade card saved with just its number ("55"): fill in the full number ("55/122") from TCGplayer, once per card
 const trNumAsked = new Set();
 async function trFullNum(c) {
@@ -313,7 +327,7 @@ function trAddFound(s, side) {
   if (pend && pend.grade) s = { ...s, nm: null };
   const c = trCard({ name: s.name, set: s.set, num: s.numberText || s.number, var: s.print || "", tcgId: s.tcgId, img: s.image, cond: "Near Mint", px: s.print && s.nm > 0 && !s.overall ? s.nm : null }, side);
   if (pend && pend.grade) { c.grade = pend.grade; c.px = null; c.pxK = null; c.cert = pend.cert || ""; c.psaSpec = pend.spec || ""; }
-  (side === "give" ? TRD.give : TRD.get).push(c); trSave(); trDraw(); if (c.px == null) trPrice(c);
+  (side === "give" ? TRD.give : TRD.get).push(c); trSave(); trDraw(); if (c.px == null) trPrice(c); else trFresh(c);
 }
 
 /* drawing */
@@ -461,7 +475,7 @@ function renderTrade(box) {
   <div class="bar"><button class="pill on" type="button" data-tx="done" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>${TRD.editOf ? "Save changes" : "Complete trade"}</button>${TRD.editOf ? "" : `${TRD.savedId ? '<span class="br" aria-hidden="true"></span>' : ""}<button class="pill" type="button" data-tx="save" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>${TRD.savedId ? "Update saved trade" : "Save for later"}</button>${TRD.savedId && SV.some((r) => r.id === TRD.savedId) ? `<button class="pill" type="button" data-tx="savenew" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>Save as new trade</button>` : ""}`}</div>
   <div class="sm">Your cards count at full market value; theirs at the trade % (set one card's own % in its box). The green or red number is where you stand: trade credit plus cash they add, minus your cards and cash you add. Graded cards use Collectr's price when the card is in your portfolio, otherwise tap Get eBay price for an estimate from recent eBay sales at that grade.</div></div>`;
   if (trCertOn === null) { trCertOn = false; getJSON("/api/psacert/check").then((j) => { if (j.on) { trCertOn = true; if (tradeOpen && trView === "an" && !document.activeElement.closest(".tr input")) render(); } }).catch(() => {}); }
-  for (const c of [...TRD.give, ...TRD.get]) { if (c.pxNote === "type Collectr's price" && c.px == null) c.pxK = null; delete c.gBusy; if (c.pxK !== [c.cond, c.var, c.grade].join("|") && !(c.pid && trEach(c) != null)) trPrice(c); trLoadPrints(c); trLive(c); trPriceHi(c); trFullNum(c); }
+  for (const c of [...TRD.give, ...TRD.get]) { if (c.pxNote === "type Collectr's price" && c.px == null) c.pxK = null; delete c.gBusy; if (c.pxK !== [c.cond, c.var, c.grade].join("|") && !(c.pid && trEach(c) != null)) trPrice(c); trLoadPrints(c); trFresh(c); trLive(c); trPriceHi(c); trFullNum(c); }
 }
 // a live price found for one copy goes to every copy of the same card, condition and printing in all your portfolios
 // (no extra lookups: it's the same TCGplayer price). Graded copies and prices you typed in are left alone.
