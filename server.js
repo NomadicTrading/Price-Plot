@@ -838,7 +838,9 @@ app.get("/api/tcg", async (req, res) => {
 // Card scanner: the phone reads the card's name and number from a photo; this finds the matching cards on
 // pokemontcg.io. The number with its set size (e.g. 199/165) usually pins the card down by itself.
 const scanCache = new Map();
+let ptcgOff = 0; // after it fails to answer, scans leave it alone for 10 minutes instead of each waiting for it
 async function ptcg(q, size) {
+  if (Date.now() < ptcgOff) throw new Error("the card lookup service isn't answering right now");
   for (let tries = 0; tries < 2; tries++) {
     const r = await fetch("https://api.pokemontcg.io/v2/cards?" + new URLSearchParams({ q, pageSize: String(size), orderBy: "-set.releaseDate", select: "id,name,number,set,images,tcgplayer,rarity" }), {
       headers: PTCG_KEY ? { "X-Api-Key": PTCG_KEY } : {}, signal: AbortSignal.timeout(12000) }).catch(() => null);
@@ -846,6 +848,7 @@ async function ptcg(q, size) {
     if (r && r.status < 500) throw new Error("card lookup returned " + r.status);
     await new Promise((ok) => setTimeout(ok, 700 * (tries + 1)));
   }
+  ptcgOff = Date.now() + 10 * 60e3;
   throw new Error("the card lookup service didn't answer, try again in a minute");
 }
 // Second source for the scanner: TCGplayer's own search, which finds "49/82"-style numbers directly and covers more
@@ -869,6 +872,8 @@ async function tcgScan(q, opts = {}) {
     const [num, tot] = raw.split("/");
     return { raw, sealed, rel: Date.parse(r.customAttributes?.releaseDate || "") || null, market: Number(r.marketPrice) > 0 ? Number(r.marketPrice) : null, jp: /japan/i.test(r.productLineName || ""), id: "tcg-" + id, tcgId: id, name: String(r.productName || "").replace(/\s-\s[\w/]+$/, "").trim(), number: num || "", set: r.setName || "", printedTotal: tot ? +tot || tot : null, year: null,
       image: `https://tcgplayer-cdn.tcgplayer.com/product/${id}_200w.jpg`, big: `https://tcgplayer-cdn.tcgplayer.com/product/${id}_400w.jpg`, rarity: r.rarity || r.customAttributes?.rarityDbName || "",
+      // HP and attacks, when TCGplayer has them: big print on the card, so they tell cards apart when the number can't be read
+      ...(opts.stats ? { hp: String(r.customAttributes?.hp || "").replace(/\D/g, ""), atk: norm([1, 2, 3, 4].map((i) => r.customAttributes?.["attack" + i] || "").join(" ")) } : {}),
       prints: ["Normal", "Holofoil", "Reverse Holofoil", "1st Edition", "1st Edition Holofoil", "Unlimited", "Unlimited Holofoil"] };
   });
 }
@@ -919,7 +924,7 @@ async function matchCards(name, n, d, opts = {}) {
   // three searches: name with number, name with set, and the name alone (TCGplayer's search sometimes drops the right card when the number is included)
   const tq = [...new Map([opts.tcgQuery || (nn && d ? `${nm} ${nn}/${d}` : nn ? `${nm} ${nn}` : ""), nm && opts.setName ? `${nm} ${opts.setName}` : nm && nn ? `${nm} ${nn}` : "", nm]
     .map((q) => String(q || "").trim()).filter(Boolean).map((q) => [q.toLowerCase(), q])).values()];
-  const tcgJob = Promise.all(tq.map((q) => tcgScan(q, opts.lines ? { lines: opts.lines } : {}).catch((e) => { errors.push("TCGplayer: " + e.message); return []; })));
+  const tcgJob = Promise.all(tq.map((q) => tcgScan(q, { stats: opts.deep, ...(opts.lines ? { lines: opts.lines } : {}) }).catch((e) => { errors.push("TCGplayer: " + e.message); return []; })));
   const cards = await ptcgJob;
   let list = cards.map((c) => ({
     id: c.id, name: c.name, number: c.number, set: c.set?.name, printedTotal: c.set?.printedTotal, year: Number(String(c.set?.releaseDate || "").slice(0, 4)) || null,
@@ -942,18 +947,19 @@ async function matchCards(name, n, d, opts = {}) {
   // word wasn't enough: Dark Dragonair 33/82 counted as finding Dark Exeggutor 33/105, so the deep search never ran.
   const tot = (c) => String(c.printedTotal || "").replace(/^0+(?=\d)/, "");
   const numHit = (c) => nn && cnum(c) === nn.toLowerCase() && (!d || !tot(c) || tot(c) === String(+d || d)) && (!words.length || fullName(c));
-  if (nn && nm && !list.some(numHit)) {
+  if ((nn || opts.deep) && nm && !list.some(numHit)) {
     const lines = opts.lines || (opts.jp ? undefined : ["pokemon"]), jobs = [];
     // pages of 50; if TCGplayer won't give 50 at once, the same range in two pages of 25
-    const page = (q, from) => tcgScan(q, { from, size: 50, lines }).catch(() => Promise.all([tcgScan(q, { from, size: 25, lines }), tcgScan(q, { from: from + 25, size: 25, lines })]).then((x) => x.flat()));
+    const page = (q, from) => tcgScan(q, { from, size: 50, lines, stats: opts.deep }).catch(() => Promise.all([tcgScan(q, { from, size: 25, lines, stats: opts.deep }), tcgScan(q, { from: from + 25, size: 25, lines, stats: opts.deep })]).then((x) => x.flat()));
     if (opts.setName) jobs.push(page(`${words[0]} ${String(opts.setName).replace(/&/g, " ")}`, 0));
     for (let p = 0; p < 4; p++) jobs.push(page(nm, p * 50));
     const more = (await Promise.all(jobs.map((j) => j.catch((e) => { errors.push("TCGplayer: " + e.message); return []; })))).flat();
     // only cards with the right number are worth adding from this deep a search (the rest is noise)
-    add(more.filter((c) => cnum(c) === nn.toLowerCase() || (opts.setName && sameWords(opts.setName, c.set || "") >= 0.5)));
+    // (a scan keeps every card with that name: the number may be unread or misread, and the artwork then decides)
+    add(more.filter((c) => (nn && cnum(c) === nn.toLowerCase()) || (opts.deep && fullName(c)) || (opts.setName && sameWords(opts.setName, c.set || "") >= 0.5)));
     // still no card with that number and total, on a vintage set: go through the whole set on TCGplayer (its biggest
     // is 165 cards) and keep the card with that number. Finds it however its name is spelled or misread.
-    const vset = d && (VINTAGE_TOTALS[+d] || []).find((s) => opts.setName && sameWords(s, opts.setName) >= 0.5);
+    const vset = nn && d && (VINTAGE_TOTALS[+d] || []).find((s) => opts.setName && sameWords(s, opts.setName) >= 0.5);
     if (vset && !list.some(numHit)) {
       const slug = vset.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       const sweep = (await Promise.all([0, 50, 100, 150].map((from) => tcgScan(vset, { from, size: 50, lines: ["pokemon"], sets: [slug] })
@@ -962,7 +968,7 @@ async function matchCards(name, n, d, opts = {}) {
     }
   }
   if (list.length) errors.length = 0;
-  return { list, errors, nn, words };
+  return { list, errors, nn, words, numHit };
 }
 // "Charizard jp", "pikachu japanese", "mew (JP)": the language words come out of the search and pick Japanese cards
 const JP_WORDS = /\(\s*(?:jp|jpn|japanese)\s*\)|\b(?:jp|jpn|japanese|japan)\b/gi;
@@ -972,6 +978,9 @@ const scoreCard = (c, nn, d, words, extra) => {
   // the name matters most: a card with the right number but another name (Houndour 133 for Houndoom 133) ranks low
   let sc = hit * 2 + (words.length && hit === words.length ? 6 : 0) - (words.length && !hit ? 8 : 0);
   const cn = String(c.number || "").toLowerCase().replace(/^0+(?=\d)/, ""); if (nn && cn === nn.toLowerCase()) sc += 5; if (d && String(c.printedTotal) === d) sc += 5;
+  // words in the card's name that weren't read count against it: "Mew" is Mew, not Mewtwo & Mew GX (words in brackets
+  // on TCGplayer's names, like (Full Art), don't count)
+  sc -= 1.5 * norm(String(c.name || "").replace(/\([^)]*\)/g, " ")).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w && !words.some((t) => nearWord(t, [w]))).length;
   return sc + (extra ? extra(c) : 0);
 };
 // Ranking for a search typed into the scan list by hand: what was typed comes first, in this order:
@@ -1353,7 +1362,7 @@ async function openaiStyle(url, key, model, img, prompt, ms, extraHeaders, extra
   const t0 = Date.now();
   const go = (more) => fetch(url, { method: "POST", signal: AbortSignal.timeout(ms), headers: { Authorization: "Bearer " + key, "content-type": "application/json", ...(extraHeaders || {}) },
     body: JSON.stringify({ model, max_tokens: 1500, temperature: 0, ...more, messages: [{ role: "user", content: [
-      { type: "image_url", image_url: { url: "data:image/jpeg;base64," + img } }, { type: "text", text: prompt }] }] }) });
+      ...[].concat(img).map((x) => ({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + x } })), { type: "text", text: prompt }] }] }) });
   let r = await go(extra || {}), j = await r.json().catch(() => ({}));
   // some models don't accept the "no thinking" setting; ask again without it
   if (!r.ok && r.status === 400 && extra?.reasoning_effort && /reasoning/i.test(JSON.stringify(j))) { const { reasoning_effort, ...rest } = extra; r = await go(rest); j = await r.json().catch(() => ({})); }
@@ -1366,14 +1375,14 @@ function aiChain() {
     const t0 = Date.now(), r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: AbortSignal.timeout(30000),
       headers: { "x-api-key": AI_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({ model: process.env.SCAN_MODEL || "claude-haiku-5-5", max_tokens: 1500, messages: [{ role: "user", content: [
-        { type: "image", source: { type: "base64", media_type: mime, data: img } }, { type: "text", text: AI_PROMPT }] }] }) });
+        ...[].concat(img).map((x) => ({ type: "image", source: { type: "base64", media_type: mime, data: x } })), { type: "text", text: AI_PROMPT }] }] }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || "Claude returned " + r.status);
     return { text: (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join(""), secs: (Date.now() - t0) / 1000 }; } });
   // Gemini Flash-Lite reads small print (set totals, set symbols) more reliably; Groq is the fast backup when Gemini is busy
-  if (GEM_KEY) steps.push({ name: "Gemini " + GEM_LITE, run: (img, mime) => gemini(GEM_LITE, [{ inline_data: { mime_type: mime, data: img } }, { text: AI_PROMPT }], true, 12000) });
+  if (GEM_KEY) steps.push({ name: "Gemini " + GEM_LITE, run: (img, mime) => gemini(GEM_LITE, [...[].concat(img).map((x) => ({ inline_data: { mime_type: mime, data: x } })), { text: AI_PROMPT }], true, 12000) });
   if (GROQ_KEY) steps.push({ name: "Groq " + GROQ_MODEL, run: (img) => openaiStyle("https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, GROQ_MODEL, img, AI_PROMPT, 20000, null, { max_tokens: 450, reasoning_effort: "none" }) });
   if (OR_KEY) steps.push({ name: "OpenRouter " + OR_MODEL, run: (img) => openaiStyle("https://openrouter.ai/api/v1/chat/completions", OR_KEY, OR_MODEL, img, AI_PROMPT, 25000, { "HTTP-Referer": "https://price-plot.onrender.com", "X-Title": "Price Plot" }) });
-  if (GEM_KEY && GEM_BIG !== GEM_LITE) steps.push({ name: "Gemini " + GEM_BIG, run: (img, mime) => gemini(GEM_BIG, [{ inline_data: { mime_type: mime, data: img } }, { text: AI_PROMPT }], true, 20000) });
+  if (GEM_KEY && GEM_BIG !== GEM_LITE) steps.push({ name: "Gemini " + GEM_BIG, run: (img, mime) => gemini(GEM_BIG, [...[].concat(img).map((x) => ({ inline_data: { mime_type: mime, data: x } })), { text: AI_PROMPT }], true, 20000) });
   return steps;
 }
 async function aiRead(img, mime) {
@@ -1386,7 +1395,7 @@ async function aiRead(img, mime) {
   throw new Error(errs.join("; ") || "no AI service is set up");
 }
 // One Gemini request: thinking turned down to "low" for speed (retried without it if the model refuses that setting)
-async function gemini(model, parts, json, ms) {
+async function gemini(model, parts, json, ms, more) {
   const go = async (cfg) => {
     const t0 = Date.now();
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -1395,7 +1404,7 @@ async function gemini(model, parts, json, ms) {
     const j = await r.json().catch(() => ({}));
     return { r, j, secs: (Date.now() - t0) / 1000 };
   };
-  const base = json ? { responseMimeType: "application/json" } : {};
+  const base = json ? { responseMimeType: "application/json", ...more } : { ...more };
   let out = await go({ ...base, thinkingConfig: { thinkingLevel: "low" } });
   if (!out.r.ok && out.r.status === 400 && /think/i.test(JSON.stringify(out.j))) out = await go(base);
   if (!out.r.ok) throw Object.assign(new Error(out.j.error?.message || "Gemini returned " + out.r.status), { status: out.r.status });
@@ -1403,11 +1412,12 @@ async function gemini(model, parts, json, ms) {
 }
 const AI_DAILY = Number(process.env.SCAN_DAILY_LIMIT) || 500, AI_PER_IP_HOUR = Number(process.env.SCAN_PER_IP_HOUR) || 200;
 const aiUse = { day: "", n: 0, ip: new Map() };
-const AI_PROMPT = `You identify collectible trading cards from a phone photo. Look closely at the card, including small print.
+const AI_PROMPT = `You identify collectible trading cards from a phone photo. Look closely at the card, including small print. If there is a second picture, it is a close-up of the bottom of the same card: read the collector number from it.
 Reply with ONLY a JSON object, no other text:
 {"found":true|false,"game":"Pokemon"|"Magic"|"Yu-Gi-Oh"|"One Piece"|"other","language":"English"|"Japanese"|"Chinese"|"Korean"|"other",
-"name":"card name exactly as printed","name_english":"English name of the card (translate if not English)",
+"name":"card name exactly as printed, with everything that belongs to it: ex, EX, GX, V, VMAX, VSTAR, BREAK, a second Pokemon after &, or an owner such as Team Rocket's. The ex or V is often a stylized logo right after the name","name_english":"English name of the card (translate if not English)",
 "number":"collector number before the slash, e.g. 49 or 199 or SWSH050 or TG05","set_total":"number after the slash, or null",
+"hp":"the HP number, usually at the top right, or null","attacks":["names of the attacks printed on the card"],
 "set_code":"set code printed on the card if any (e.g. SV2a, PAL, SWSH), or null","set_name":"your best guess of the set name, e.g. Team Rocket, Base Set, Scarlet & Violet 151",
 "year":"copyright year on the card or null",
 "edition":"1st Edition" ONLY if you can clearly see the small black circular "Edition 1" stamp (on vintage cards it sits just below the bottom-left corner of the artwork); "Shadowless" ONLY for a 1999 Base Set card where you can clearly see there is no drop shadow along the right edge of the art box; "Unlimited" if it is a vintage card and you can see that spot has no stamp; null if you cannot tell. Do not guess the edition from the set or the card's age,
@@ -1415,10 +1425,49 @@ Reply with ONLY a JSON object, no other text:
 "stamp":"any promo, prerelease, staff, set-logo or event stamp text, or null","graded":{"company":"PSA|BGS|CGC|TAG|SGC","grade":"10"} or null if not in a grading slab,
 "confidence":0.0 to 1.0,"notes":"note on anything uncertain, 15 words at most"}
 Be literal: report only what is visible in the photo. If something is too small, blurry or covered by glare to read, use null rather than guessing.`;
+// Matching by artwork: when the number doesn't settle which card it is, the photo is compared with TCGplayer's pictures of
+// the likely cards (up to 24 at once) and the AI says which one has the same artwork.
+const artCache = new Map();
+async function artPic(url) {
+  if (artCache.has(url)) return artCache.get(url);
+  const r = await fetch(url, { signal: AbortSignal.timeout(5000) }); if (!r.ok) throw new Error("picture returned " + r.status);
+  const type = String(r.headers.get("content-type") || ""), mime = /png/i.test(type) ? "image/png" : /webp/i.test(type) ? "image/webp" : "image/jpeg";
+  return keep(artCache, url, { mime, data: Buffer.from(await r.arrayBuffer()).toString("base64") }, 300);
+}
+const ART_ASK = (n) => `The first picture is a phone photo of a trading card. The ${n} pictures after it, numbered 1 to ${n} in order, are catalog pictures of cards that might be the same one.
+Find the catalog picture that shows the same card. Compare the artwork itself: the Pokemon's pose, the background, the colors, the layout (small art box, full art, or art across the whole card) and the card's text. Ignore glare, sleeves, tilt and lighting. Cards with the same name often have completely different artwork.
+Reply with ONLY a JSON object: {"match":number of the same card, or 0 if none has the same artwork,"same_art":[numbers of any other pictures with the very same artwork],"confidence":0.0 to 1.0}`;
+async function artMatch(photo, cands) {
+  const got = (await Promise.all(cands.slice(0, 24).map((c) => artPic(c.image).then((pic) => ({ c, pic }), () => null)))).filter(Boolean);
+  if (!got.length) return null;
+  const errs = [], read = (text, n) => {
+    const j = JSON.parse((/\{[\s\S]*\}/.exec(text) || ["{}"])[0]), k = Math.round(+j.match);
+    if (!(k >= 0 && k <= n)) throw new Error("answer couldn't be read");
+    return { card: k ? got[k - 1].c : null, also: (Array.isArray(j.same_art) ? j.same_art : []).map((x) => got[Math.round(+x) - 1]).filter((x) => x && x !== got[k - 1]).map((x) => x.c), conf: Number.isFinite(+j.confidence) ? +j.confidence : 0.5, of: n };
+  };
+  const parts = [{ text: "Photo:" }, { inline_data: { mime_type: "image/jpeg", data: photo } }, ...got.flatMap(({ pic }, i) => [{ text: `Catalog picture ${i + 1}:` }, { inline_data: { mime_type: pic.mime, data: pic.data } }]), { text: ART_ASK(got.length) }];
+  if (GEM_KEY) for (const [m, ms] of [[GEM_LITE, 12000], [GEM_BIG, 15000]]) {
+    try { return { ...read((await gemini(m, parts, true, ms, { mediaResolution: "MEDIA_RESOLUTION_MEDIUM" })).text, got.length), by: m }; } catch (e) { errs.push(m + ": " + e.message); }
+  }
+  // Groq takes 5 pictures at most: the photo and the 4 likeliest cards
+  if (GROQ_KEY) try { const n = Math.min(4, got.length); return { ...read((await openaiStyle("https://api.groq.com/openai/v1/chat/completions", GROQ_KEY, GROQ_MODEL, [photo, ...got.slice(0, n).map((x) => x.pic.data)], ART_ASK(n), 15000, null, { max_tokens: 200, reasoning_effort: "none" })).text, n), by: GROQ_MODEL }; } catch (e) { errs.push("Groq: " + e.message); }
+  throw new Error(errs.join("; ") || "no AI service that can compare pictures");
+}
 // Open /api/scan-ai/check once to see which AI service is set up and whether a tiny test request works.
 // Open /api/scan-ai/check to see which AI services are set up; add ?image=1 to run a real card photo through them
 // (?only=Groq or ?only=Gemini etc. to test one).
 app.get("/api/scan-ai/check", async (req, res) => {
+  // ?photo=address runs a whole scan on a picture from a card site or an eBay listing; &nonum=1 pretends the number couldn't be read
+  if (req.query.photo) {
+    let u; try { u = new URL(String(req.query.photo)); } catch {}
+    if (!u || u.protocol !== "https:" || !["i.ebayimg.com", "tcgplayer-cdn.tcgplayer.com", "images.pokemontcg.io"].includes(u.hostname)) return res.status(400).json({ error: "Use a picture from i.ebayimg.com, tcgplayer-cdn.tcgplayer.com or images.pokemontcg.io" });
+    try {
+      const t0 = Date.now(), ir = await fetch(u, { signal: AbortSignal.timeout(15000), redirect: "error" }); if (!ir.ok) throw new Error("the picture returned " + ir.status);
+      const wait = aiAllow(req); if (wait) return res.status(429).json({ error: wait });
+      const out = await scanCard([Buffer.from(await ir.arrayBuffer()).toString("base64")], req.query.nonum === "1");
+      return res.json({ seconds: (Date.now() - t0) / 1000, art: out.art, unsure: out.unsure, read: out.read, cards: (out.cards || []).slice(0, 10).map((c) => ({ name: c.name, number: c.number, total: c.printedTotal, set: c.set, tcgId: c.tcgId, hp: c.hp, atk: String(c.atk || "").slice(0, 60) })), of: (out.cards || []).length });
+    } catch (e) { return res.status(502).json({ error: e.message }); }
+  }
   const steps = aiChain(), only = String(req.query.only || "").toLowerCase();
   const out = { order: steps.map((s) => s.name), keys: { claude: !!AI_KEY, groq: !!GROQ_KEY, gemini: !!GEM_KEY, openrouter: !!OR_KEY }, scansToday: aiUse.n, dailyLimit: AI_DAILY };
   if (!steps.length) return res.json({ ...out, ok: false, error: "No key found. Add GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY or ANTHROPIC_API_KEY in Render's Environment." });
@@ -1436,53 +1485,83 @@ app.get("/api/scan-ai/check", async (req, res) => {
 
 app.post("/api/scan-ai", express.json({ limit: "4mb" }), async (req, res) => {
   if (!aiChain().length) return res.status(503).json({ error: "AI scanning isn't set up (add GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY or ANTHROPIC_API_KEY)", off: true });
-  const img = String(req.body?.image || "").replace(/^data:image\/\w+;base64,/, "");
-  if (!img || img.length > 5.5e6) return res.status(400).json({ error: "Missing or too large photo" });
+  const pics = [req.body?.image, req.body?.detail].map((x) => String(x || "").replace(/^data:image\/\w+;base64,/, ""));
+  if (!pics[0] || pics[0].length + pics[1].length > 5.5e6) return res.status(400).json({ error: "Missing or too large photo" });
+  const wait = aiAllow(req); if (wait) return res.status(429).json({ error: wait, off: true });
+  try { res.json(await scanCard(pics.filter(Boolean))); }
+  catch (e) { console.error("scan-ai:", e.message); res.status(502).json({ error: e.message, ...(e.read ? { read: e.read } : { off: true }) }); }
+});
+// counts a scan against today's and this phone's limits; returns what to say when one is used up
+function aiAllow(req) {
   const today = new Date().toISOString().slice(0, 10), ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim(), hour = Math.floor(Date.now() / 3600e3);
   if (aiUse.day !== today) { aiUse.day = today; aiUse.n = 0; aiUse.ip.clear(); }
-  const per = aiUse.ip.get(ip); const cnt = per && per.h === hour ? per.n : 0;
-  if (aiUse.n >= AI_DAILY) return res.status(429).json({ error: "Today's AI scan limit was reached; scanning falls back to reading text until tomorrow", off: true });
-  if (cnt >= AI_PER_IP_HOUR) return res.status(429).json({ error: "Too many scans this hour; try again a little later", off: true });
-  aiUse.n++; aiUse.ip.set(ip, { h: hour, n: cnt + 1 });
+  const per = aiUse.ip.get(ip), cnt = per && per.h === hour ? per.n : 0;
+  if (aiUse.n >= AI_DAILY) return "Today's AI scan limit was reached; scanning falls back to reading text until tomorrow";
+  if (cnt >= AI_PER_IP_HOUR) return "Too many scans this hour; try again a little later";
+  aiUse.n++; aiUse.ip.set(ip, { h: hour, n: cnt + 1 }); return "";
+}
+// one scan. pics: the card's photo, then (from the app's camera) a close-up of its bottom edge
+async function scanCard(pics, noNum) {
   let read;
   try {
-    const out = await aiRead(img, "image/jpeg"); read = out.read; read._by = out.by; read._secs = out.secs;
+    const out = await aiRead(pics, "image/jpeg"); read = out.read; read._by = out.by; read._secs = out.secs;
     if (out.skipped.length) console.log("scan-ai used", out.by, "after:", out.skipped.join(" | "));
-  } catch (e) {
-    console.error("scan-ai:", e.message);
-    return res.status(502).json({ error: "AI scan failed: " + e.message, off: true });
-  }
-  if (!read || read.found === false) return res.json({ read: read || {}, cards: [] });
+  } catch (e) { throw new Error("AI scan failed: " + e.message); }
+  if (!read || read.found === false) return { read: read || {}, cards: [] };
+  if (noNum) read.number = read.set_total = null;
   const name = String(read.name_english || read.name || "").slice(0, 60), n = String(read.number || "").replace(/[^a-z0-9]/gi, "").slice(0, 8);
   const d = String(read.set_total || "").replace(/\D/g, "").slice(0, 4), jp = /japan/i.test(read.language || ""), ed = String(read.edition || ""), stamp = String(read.stamp || "");
   // a vintage set guess that doesn't fit the set total is replaced by the set that does (shown on the "Read:" line too)
   if (d && !jp) { const fx = fixSet(read.set_name, d, read.year); if (fx && fx !== String(read.set_name || "").trim()) { read.set_guess = read.set_name; read.set_name = fx; } }
   const special = jp || /1st|shadowless/i.test(ed) || !!stamp;
   const num = /^\d+$/.test(n) ? String(+n) : n;
-  const mopts = { alsoTcg: special, jp, setName: String(read.set_name || "").replace(/["\\*:()]/g, " ").slice(0, 40),
+  const mopts = { alsoTcg: special || !n, jp, deep: true, setName: String(read.set_name || "").replace(/["\\*:()]/g, " ").slice(0, 40),
     tcgQuery: [name, /shadowless/i.test(ed) ? "Shadowless" : "", /1st/i.test(ed) ? "1st Edition" : "", num && d ? `${num}/${d}` : num].filter(Boolean).join(" ") };
   // a Japanese card: only TCGplayer's Japanese products (pokemontcg.io has English cards only), and only if none
   // come back, every card, so the scan still offers something
-  let { list: all, errors, nn, words } = await matchCards(name, n, d, jp ? { ...mopts, tcgOnly: true, lines: ["pokemon-japan"] } : mopts);
-  if (jp && !all.length) ({ list: all, errors, nn, words } = await matchCards(name, n, d, mopts));
+  let { list: all, errors, nn, words, numHit } = await matchCards(name, n, d, jp ? { ...mopts, tcgOnly: true, lines: ["pokemon-japan"] } : mopts);
+  if (jp && !all.length) ({ list: all, errors, nn, words, numHit } = await matchCards(name, n, d, mopts));
   const setGuess = String(read.set_name || "");
+  const hp = String(read.hp || "").replace(/\D/g, ""), atks = (Array.isArray(read.attacks) ? read.attacks : []).map((x) => norm(String(x || "")).trim()).filter((x) => x.length > 3);
   const extra = (c) => {
     let x = setGuess ? sameWords(setGuess, c.set || "") * 4 : 0; const cs = String(c.set || "");
     if (/shadowless/i.test(ed)) x += /shadowless/i.test(cs) ? 4 : -2; else if (/shadowless/i.test(cs)) x -= 3;
     if (/1st/i.test(ed) && /1st edition/i.test(cs + " " + c.name)) x += 3;
     if (jp) x += /japan/i.test(cs) ? 4 : -4; else if (/japan/i.test(cs)) x -= 4;
     if (stamp && /promo|prerelease|staff|stamp/i.test(c.name + " " + cs + " " + (c.rarity || ""))) x += 2;
+    if (hp && c.hp) x += hp === c.hp ? 3 : -3;
+    if (atks.length && c.atk) x += (atks.filter((t) => c.atk.includes(t)).length / atks.length) * 4 - 1;
     return x;
   };
-  const list = all.map((c) => ({ c, s: scoreCard(c, nn, d, words, extra) })).sort((a, b) => b.s - a.s).slice(0, 30).map(({ c }) => c);
+  const ranked = all.map((c) => ({ c, s: scoreCard(c, nn, d, words, extra) })).sort((a, b) => b.s - a.s);
+  // the name and number (and set total, when it was read) agree on one card: that's it. Anything less, and the artwork decides.
+  const hits = ranked.filter(({ c }) => numHit(c)), settled = hits.length && hits[0] === ranked[0] && (d ? true : new Set(hits.map(({ c }) => String(c.printedTotal || ""))).size === 1);
+  let art = null, unsure = !settled;
+  if (!settled && ranked.length) {
+    // likeliest first, one entry per card (the two lookup services name sets differently)
+    const seen = new Set(), cands = ranked.filter(({ c }) => { const k = [norm(c.name).replace(/[^a-z0-9]/g, ""), String(c.number).replace(/^0+(?=\d)/, ""), String(c.printedTotal || c.set).replace(/^0+(?=\d)/, ""), !!c.jp].join("|"); return c.image && !seen.has(k) && seen.add(k); }).map(({ c }) => c);
+    try {
+      const m = await artMatch(pics[0], cands);
+      if (m) {
+        art = { found: !!m.card, conf: m.conf, of: m.of, same: m.also.length, by: m.by };
+        if (m.card) {
+          // same artwork on more than one card: the one that fits what was read best goes first, the others right after it
+          const same = new Set([m.card, ...m.also]), first = ranked.filter((x) => same.has(x.c)), top = m.also.length ? first : [first.find((x) => x.c === m.card)];
+          ranked.splice(0, ranked.length, ...top, ...ranked.filter((x) => !top.includes(x)));
+          unsure = m.conf < 0.6 || m.also.length > 0;
+        }
+      }
+    } catch (e) { console.error("scan art:", e.message); art = { error: e.message }; }
+  }
+  const list = ranked.slice(0, 30).map(({ c }) => c);
   // the printing to preselect, from what the photo shows
   const fin = String(read.finish || ""), want = /1st/i.test(ed) ? (/^holo$/i.test(fin) ? "1st Edition Holofoil" : "1st Edition") : /reverse/i.test(fin) ? "Reverse Holofoil" : /^holo$/i.test(fin) ? (/unlimited/i.test(ed) ? "Unlimited Holofoil" : "Holofoil") : /non/i.test(fin) ? "Normal" : "";
   const g = read.graded && read.graded.company ? `${String(read.graded.company).toUpperCase()} ${read.graded.grade || ""}`.trim() : "";
-  if (!list.length && errors.length) return res.status(502).json({ error: "The card lookup didn't answer. Try again in a moment.", read });
+  if (!list.length && errors.length) throw Object.assign(new Error("The card lookup didn't answer. Try again in a moment."), { read });
   // Chinese and Korean cards: TCGplayer sells neither, so the matches are the English versions and the price is theirs
   const lang = /chinese/i.test(read.language || "") ? "Chinese" : /korean/i.test(read.language || "") ? "Korean" : "";
-  res.json({ read, cards: list, print: want, grade: g, ...(lang ? { langNote: `This looks like a ${lang} card. TCGplayer doesn't sell ${lang} cards, so these are the English versions and their prices are English prices. Set your own price for it.` } : {}) });
-});
+  return { read, cards: list, art, unsure, print: want, grade: g, ...(lang ? { langNote: `This looks like a ${lang} card. TCGplayer doesn't sell ${lang} cards, so these are the English versions and their prices are English prices. Set your own price for it.` } : {}) };
+}
 
 // TCGplayer market prices by condition and printing, with up to 1 year of daily history, via JustTCG
 // (an independent service). Set JUSTTCG_API_KEY to use it. The free plan allows 100 requests a day and 1,000 a month, so

@@ -3482,9 +3482,13 @@ function prepImage(file) {
       c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc); const g = c.getContext("2d"); g.drawImage(img, 0, 0, c.width, c.height);
       const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
       for (let i = 0; i < p.length; i += 4) { let v = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; v = Math.max(0, Math.min(255, (v - 128) * 1.5 + 128)); p[i] = p[i + 1] = p[i + 2] = v; }
-      const color = document.createElement("canvas"), s2 = Math.min(1, 960 / Math.max(img.width, img.height)); color.width = Math.round(img.width * s2); color.height = Math.round(img.height * s2);
-      color.getContext("2d").drawImage(img, 0, 0, color.width, color.height); const photo = color.toDataURL("image/jpeg", 0.8);
-      g.putImageData(d, 0, 0); URL.revokeObjectURL(url); ok({ canvas: c, preview: photo, photo }); };
+      // what the AI reads: the photo at up to 1600 pixels, big enough for the small number at the bottom of the card
+      const shot = (sy, sh, max) => { const s2 = Math.min(1, max / Math.max(img.width, sh)), k = document.createElement("canvas"); k.width = Math.round(img.width * s2); k.height = Math.round(sh * s2);
+        const q = k.getContext("2d"); q.imageSmoothingQuality = "high"; q.drawImage(img, 0, sy, img.width, sh, 0, 0, k.width, k.height); return k.toDataURL("image/jpeg", 0.85); };
+      const photo = shot(0, img.height, 1600);
+      // photos from the app's own camera are cut to the card, so its bottom edge (where the number is) also goes along in full detail
+      const detail = file.ppCard ? shot(Math.round(img.height * 0.7), Math.round(img.height * 0.3), 1600) : "";
+      g.putImageData(d, 0, 0); URL.revokeObjectURL(url); ok({ canvas: c, preview: photo, photo, detail }); };
     img.onerror = () => no(new Error("couldn't open that photo")); img.src = url;
   });
 }
@@ -3571,7 +3575,7 @@ async function sqRead(it) {
   try {
     let r, j;
     for (let t = 0; t < 4; t++) {
-      r = await fetch("/api/scan-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: im.photo }) }).catch(() => null);
+      r = await fetch("/api/scan-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: im.photo, detail: im.detail || "" }) }).catch(() => null);
       j = r ? await r.json().catch(() => null) : null;
       if (r && (r.ok || j) && !(r.status === 429 && t < 3 && !/today/i.test((j && j.error) || ""))) break;
       if (t === 3) break;
@@ -3584,7 +3588,8 @@ async function sqRead(it) {
       it.ai = a; it.print = j.print || ""; it.grade = j.grade || ""; it.langNote = j.langNote || "";
       it.read = { name: a.name_english || a.name || "", n: a.number || "", d: a.set_total || "" };
       it.cards = j.cards || []; it.typed = false; it.pick = it.cards.length ? 0 : -1;
-      it.unsure = a.found === false || !it.cards.length || (a.confidence != null && +a.confidence < 0.6);
+      it.art = j.art && j.art.found ? 1 : 0;
+      it.unsure = a.found === false || !it.cards.length || (j.unsure != null ? j.unsure : a.confidence != null && +a.confidence < 0.6);
       it.err = a.found === false ? "Couldn't find a card in that photo. Try again closer, with less glare." : !it.cards.length ? "No matching cards found. Tap Fix to search." : "";
       it.st = "ready"; return; }
     it.aiErr = j.error || (r.status >= 502 ? "Price Plot's server was restarting" : "AI scan failed (" + r.status + ")");
@@ -3598,7 +3603,7 @@ async function sqRead(it) {
 // typed: a search typed in by hand, so the matches are ranked by exactly what was typed (Pikachu V before Pikachu,
 // the typed number before other numbers)
 async function sqFind(it, read, typed) {
-  it.read = read; it.err = ""; it.note = ""; it.manual = false; it.okPf = false; sqGridN = 12;
+  it.read = read; it.err = ""; it.note = ""; it.manual = false; it.art = 0; it.okPf = false; sqGridN = 12;
   // a typed search also sends what the scan read (set, set total, language): it only orders cards that are equal on what was typed
   const a = it.ai || {}, hint = typed ? { m: "1", s: a.set_name || "", t: a.set_total || "", ...(/japan/i.test(a.language || "") ? { jp: "1" } : {}) } : {};
   try { const j = await getJSON("/api/scan-match?" + new URLSearchParams({ name: read.name || "", n: read.n || "", d: read.d || "", ...hint })); it.cards = j.cards || []; it.typed = !!typed; }
@@ -4032,6 +4037,7 @@ function sqDetail(ov) {
     <div class="sq-h"><button type="button" class="cs-back" data-qa="list">‹ Back to list</button></div>
     ${it.thumb ? `<img class="sc-photo" src="${it.thumb}" alt="Your photo">` : ""}
     ${saw ? `<p class="sc-saw"><span class="mu">Read:</span> ${saw}${a._by ? ` <span class="mu">(${esc(String(a._by).split(" ")[0])}${a._secs ? ", " + (+a._secs).toFixed(1) + "s" : ""})</span>` : ""}</p>` : it.aiErr ? `<p class="sc-saw" style="color:var(--dn)">${esc(it.aiErr)}. Used basic text reading instead, which can't tell printings apart.</p>` : ""}
+    ${it.art ? `<p class="sc-saw"><span class="mu">The number couldn't settle it, so this was matched by its artwork.</span></p>` : ""}
     ${it.langNote ? `<p class="sc-saw" style="color:var(--dn)">${esc(it.langNote)}</p>` : ""}
     ${c ? `<div class="ppm-b" style="margin:0 0 12px"><button type="button" class="ppm-x" data-qc="${it.id}">See comps for ${esc(c.name)}</button></div>` : ""}
     <form id="sq-search" class="cimp-c" style="margin:0 0 12px"><input name="q" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" value="${esc([r.name, r.n && (r.n + (r.d ? "/" + r.d : ""))].filter(Boolean).join(" "))}" placeholder="Name, number, set, e.g. Jigglypuff 134/214" aria-label="Card name and number" autocomplete="off" style="letter-spacing:0;text-transform:none"><button type="submit" class="ppm-x">Search</button></form>
@@ -4120,13 +4126,15 @@ let sqStream = null;
 async function sqCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return sqPicker(true);
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } }, audio: false }); }
   catch (e) { if (e && e.name === "NotAllowedError") toast("Camera access was blocked, so the regular camera opens instead. Allow camera access for this site in Settings to shoot cards back to back."); return sqPicker(true); }
   sqStream = stream;
+  // keep refocusing as you move from card to card, on cameras that can be told to
+  try { const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {}; if ((cap.focusMode || []).includes("continuous")) tr.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {}); } catch {}
   if (window.ppZoomReset) ppZoomReset();
   const cv = document.createElement("div"); cv.id = "ppcam"; cv.className = "sq-cam";
   cv.innerHTML = `<video playsinline muted autoplay></video><div class="sq-guide" aria-hidden="true"></div><div class="sq-flash"></div>
-    <div class="sq-camtop"><span id="sq-camn">Line up a card and tap the button</span></div>
+    <div class="sq-camtop"><span id="sq-camn">Fill the outline with the card and tap the button</span></div>
     <div class="sq-cambar"><button type="button" class="sq-camdone" data-qc="done">Done</button><button type="button" class="sq-shut" data-qc="shot" aria-label="Take photo"></button><button type="button" class="sq-camlast" data-qc="done" aria-label="See list"><img alt=""><i></i></button></div>`;
   document.body.appendChild(cv); sqCamFit();
   const v = cv.querySelector("video"); v.srcObject = stream; v.play().catch(() => {});
@@ -4135,15 +4143,19 @@ async function sqCamera() {
 function sqCamInfo() {
   const cv = $("ppcam"); if (!cv) return;
   const n = scanQ.filter((x) => x.st === "wait" || x.st === "reading").length, last = scanQ[scanQ.length - 1];
-  cv.querySelector("#sq-camn").textContent = scanQ.length ? `${scanQ.length} in list${n ? ` · ${n} reading` : ""}` : "Line up a card and tap the button";
+  cv.querySelector("#sq-camn").textContent = scanQ.length ? `${scanQ.length} in list${n ? ` · ${n} reading` : ""}` : "Fill the outline with the card and tap the button";
   const b = cv.querySelector(".sq-camlast"); if (last && last.thumb) { b.querySelector("img").src = last.thumb; b.querySelector("i").textContent = scanQ.length; b.classList.add("on"); }
 }
 function sqShot() {
   const cv = $("ppcam"), v = cv && cv.querySelector("video"); if (!v || !v.videoWidth) return;
-  const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0);
+  const c = document.createElement("canvas"); // only the card outline on screen is kept, with some room around it, so the card fills the photo that gets read
+  const vr = v.getBoundingClientRect(), gr = cv.querySelector(".sq-guide").getBoundingClientRect(), k = Math.max(vr.width / v.videoWidth, vr.height / v.videoHeight), pad = gr.width * 0.12;
+  const X = (x) => (x - vr.left - vr.width / 2) / k + v.videoWidth / 2, Y = (y) => (y - vr.top - vr.height / 2) / k + v.videoHeight / 2;
+  const x0 = Math.max(0, X(gr.left - pad)), y0 = Math.max(0, Y(gr.top - pad)), x1 = Math.min(v.videoWidth, X(gr.right + pad)), y1 = Math.min(v.videoHeight, Y(gr.bottom + pad));
+  c.width = Math.round(x1 - x0); c.height = Math.round(y1 - y0); c.getContext("2d").drawImage(v, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
   const fl = cv.querySelector(".sq-flash"); fl.classList.remove("go"); void fl.offsetWidth; fl.classList.add("go");
   if (navigator.vibrate) navigator.vibrate(30);
-  c.toBlob((b) => { if (b) sqAdd([b]).then(sqCamInfo); }, "image/jpeg", 0.92);
+  c.toBlob((b) => { if (b) { b.ppCard = true; sqAdd([b]).then(sqCamInfo); } }, "image/jpeg", 0.92);
 }
 function sqCamClose() { if (sqStream) { sqStream.getTracks().forEach((t) => t.stop()); sqStream = null; } const cv = $("ppcam"); if (cv) cv.remove(); if (window.ppZoomReset) ppZoomReset(); sqRender(); }
 // the camera covers exactly what's on screen, so the capture button stays in view even while the page is zoomed
