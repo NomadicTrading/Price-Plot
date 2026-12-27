@@ -1465,11 +1465,11 @@ app.get("/api/scan-ai/check", async (req, res) => {
       const t0 = Date.now(), ir = await fetch(u, { signal: AbortSignal.timeout(15000), redirect: "error" }); if (!ir.ok) throw new Error("the picture returned " + ir.status);
       const wait = aiAllow(req); if (wait) return res.status(429).json({ error: wait });
       const out = await scanCard([Buffer.from(await ir.arrayBuffer()).toString("base64")], req.query.nonum === "1");
-      return res.json({ seconds: (Date.now() - t0) / 1000, art: out.art, unsure: out.unsure, read: out.read, cards: (out.cards || []).slice(0, 10).map((c) => ({ name: c.name, number: c.number, total: c.printedTotal, set: c.set, tcgId: c.tcgId, hp: c.hp, atk: String(c.atk || "").slice(0, 60) })), of: (out.cards || []).length });
+      return res.json({ seconds: (Date.now() - t0) / 1000, by: out.by, art: out.art, unsure: out.unsure, read: out.read, cards: (out.cards || []).slice(0, 10).map((c) => ({ name: c.name, number: c.number, total: c.printedTotal, set: c.set, tcgId: c.tcgId, hp: c.hp, atk: String(c.atk || "").slice(0, 60) })), of: (out.cards || []).length });
     } catch (e) { return res.status(502).json({ error: e.message }); }
   }
   const steps = aiChain(), only = String(req.query.only || "").toLowerCase();
-  const out = { order: steps.map((s) => s.name), keys: { claude: !!AI_KEY, groq: !!GROQ_KEY, gemini: !!GEM_KEY, openrouter: !!OR_KEY }, scansToday: aiUse.n, dailyLimit: AI_DAILY };
+  const out = { order: steps.map((s) => s.name), keys: { claude: !!AI_KEY, groq: !!GROQ_KEY, gemini: !!GEM_KEY, openrouter: !!OR_KEY }, scansToday: aiUse.n, artworkLookupsToday: aiUse.artDay === new Date().toISOString().slice(0, 10) ? aiUse.art : 0, dailyLimit: AI_DAILY };
   if (!steps.length) return res.json({ ...out, ok: false, error: "No key found. Add GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY or ANTHROPIC_API_KEY in Render's Environment." });
   let photo = null;
   if (req.query.image) try { const ir = await fetch("https://images.pokemontcg.io/base5/49.png", { signal: AbortSignal.timeout(15000) }); photo = Buffer.from(await ir.arrayBuffer()).toString("base64"); } catch (e) { return res.json({ ...out, error: "couldn't load the sample card: " + e.message }); }
@@ -1537,10 +1537,26 @@ async function scanCard(pics, noNum) {
   // the name and number (and set total, when it was read) agree on one card: that's it. Anything less, and the artwork decides.
   const hits = ranked.filter(({ c }) => numHit(c)), settled = hits.length && hits[0] === ranked[0] && (d ? true : new Set(hits.map(({ c }) => String(c.printedTotal || ""))).size === 1);
   let art = null, unsure = !settled;
-  if (!settled && ranked.length) {
+  // Next, the big print, which costs nothing extra: cards with exactly this name, HP and attacks (and set total, when read).
+  // A card TCGplayer has no HP or attacks for can't be ruled out, so it stays in. Only one left: that's the card, and the
+  // artwork lookup (a second AI request) is skipped. Several left (the same card in different artwork): only those are compared.
+  const cid = (c) => [norm(c.name).replace(/[^a-z0-9]/g, ""), String(c.number).replace(/^0+(?=\d)/, ""), String(c.printedTotal || c.set).replace(/^0+(?=\d)/, ""), !!c.jp].join("|");
+  const core = (c) => norm(String(c.name || "").replace(/\([^)]*\)/g, " ")).replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  const isJp = (c) => !!c.jp || /japan/i.test(c.set || ""), tot = (c) => String(c.printedTotal || "").replace(/^0+(?=\d)/, "");
+  const peers = settled || !words.length || !hp ? [] : ranked.filter(({ c }) => { const w = core(c);
+    return w.length === words.length && words.every((x) => nearWord(x, w)) && isJp(c) === jp && (!c.hp || c.hp === hp) && (!atks.length || !String(c.atk || "").trim() || atks.some((t) => c.atk.includes(t))) && (!d || !tot(c) || tot(c) === String(+d)); });
+  const kinds = new Set(peers.map(({ c }) => cid(c))), sure = peers.find(({ c }) => c.hp === hp && (!atks.length || atks.some((t) => String(c.atk || "").includes(t))));
+  const byStats = kinds.size === 1 && !!sure;
+  if (byStats) {
+    ranked.splice(0, ranked.length, sure, ...ranked.filter((x) => x !== sure));
+    // a number was read but it isn't this card's: probably misread, so it's marked to check
+    unsure = !!nn && !numHit(sure.c);
+  }
+  if (!settled && !byStats && ranked.length) {
     // likeliest first, one entry per card (the two lookup services name sets differently)
-    const seen = new Set(), cands = ranked.filter(({ c }) => { const k = [norm(c.name).replace(/[^a-z0-9]/g, ""), String(c.number).replace(/^0+(?=\d)/, ""), String(c.printedTotal || c.set).replace(/^0+(?=\d)/, ""), !!c.jp].join("|"); return c.image && !seen.has(k) && seen.add(k); }).map(({ c }) => c);
+    const seen = new Set(), cands = (kinds.size > 1 ? peers : ranked).filter(({ c }) => c.image && !seen.has(cid(c)) && seen.add(cid(c))).map(({ c }) => c);
     try {
+      aiUse.art = (aiUse.day === aiUse.artDay ? aiUse.art : 0) + 1; aiUse.artDay = aiUse.day;
       const m = await artMatch(pics[0], cands);
       if (m) {
         art = { found: !!m.card, conf: m.conf, of: m.of, same: m.also.length, by: m.by };
@@ -1560,7 +1576,7 @@ async function scanCard(pics, noNum) {
   if (!list.length && errors.length) throw Object.assign(new Error("The card lookup didn't answer. Try again in a moment."), { read });
   // Chinese and Korean cards: TCGplayer sells neither, so the matches are the English versions and the price is theirs
   const lang = /chinese/i.test(read.language || "") ? "Chinese" : /korean/i.test(read.language || "") ? "Korean" : "";
-  return { read, cards: list, art, unsure, print: want, grade: g, ...(lang ? { langNote: `This looks like a ${lang} card. TCGplayer doesn't sell ${lang} cards, so these are the English versions and their prices are English prices. Set your own price for it.` } : {}) };
+  return { read, cards: list, art, by: settled ? "number" : byStats ? "HP and attacks" : art && art.found ? "artwork" : "name", unsure, print: want, grade: g, ...(lang ? { langNote: `This looks like a ${lang} card. TCGplayer doesn't sell ${lang} cards, so these are the English versions and their prices are English prices. Set your own price for it.` } : {}) };
 }
 
 // TCGplayer market prices by condition and printing, with up to 1 year of daily history, via JustTCG
