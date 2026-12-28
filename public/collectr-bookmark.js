@@ -25,7 +25,8 @@
   };
   /* keeps plain values two levels deep and drops long text, so thousands of cards stay a manageable size */
   const KEEP = ["product_id", "product_name", "catalog_group", "catalog_category_name", "card_number", "rarity", "quantity", "grade_id", "grade_company", "grade_label", "price_override", "market_price", "card_condition", "product_sub_type", "is_card", "watchlist", "__pf", "image_url"];
-  const pickKnown = (o) => { if (!o || !("product_name" in o)) return null; const r = {}; for (const k of KEEP) if (o[k] != null) r[k] = typeof o[k] === "string" ? o[k].slice(0, 300) : o[k]; return r; };
+  const pickKnown = (o) => { if (!o || !("product_name" in o)) return null; const r = {}; for (const k of KEEP) if (o[k] != null) r[k] = typeof o[k] === "string" ? o[k].slice(0, 300) : o[k];
+    for (const k in o) if (!(k in r) && /grad|slab|cert/i.test(k) && o[k] != null && JSON.stringify(o[k]).length < 300) r[k] = o[k]; return r; };
   const slim = (o, d) => { if (d === 0) { const k = pickKnown(o); if (k) return k; } const r = {}; for (const k in o) { const v = o[k];
     if (v == null || typeof v === "number" || typeof v === "boolean") r[k] = v;
     else if (typeof v === "string") { if (v.length <= 300) r[k] = v; }
@@ -83,6 +84,27 @@
     }
     return { items: [...seen.values()], first: r.first, target };
   };
+  /* the grading company named at the start of a text, or in any text inside an object */
+  const coOf = (v) => { if (v && typeof v === "object") return Object.values(v).filter((x) => typeof x === "string").map(coOf).find(Boolean) || null;
+    const m = /^\s*(psa|bgs|bvg|beckett|cgc|tag|sgc|ace|ags|gma|hga|ark|mnt|gsg|ars|ksa)(?![a-z])/i.exec(String(v == null ? "" : v)); return m ? (/^b(eckett|vg)$/i.test(m[1]) ? "BGS" : m[1].toUpperCase()) : null; };
+  /* A card's grade, or null for a raw one: from any field about grading on the card, then from the grade list by id.
+     An id that fits more than one company is left alone unless the card names the company. */
+  const gradeOf = (x, scales, cos) => {
+    const keys = Object.keys(x).filter((k) => /grad|slab|card_condition/i.test(k) && x[k] != null), text = [];
+    for (const k of keys) { const v = x[k]; if (typeof v === "object") Object.keys(v).forEach((i) => { if (v[i] != null && typeof v[i] !== "object") text.push([k + "_" + i, v[i]]); }); else text.push([k, v]); }
+    let co = coOf(x.grade_company) || text.map((t) => typeof t[1] === "string" && coOf(t[1])).find(Boolean) || null, n = null;
+    if (!co && x.grade_company != null) co = cos[String(x.grade_company)] || null;
+    const cid = text.find((t) => /company_?id$/i.test(t[0])); if (!co && cid) co = cos[String(cid[1])] || null;
+    const ids = x.grade_id == null ? [] : scales.filter((g) => g.id === String(x.grade_id) && g.co && /\d/.test(g.name));
+    if (!co && x.is_graded === false) return null;
+    if (!co) { const one = [...new Set(ids.map((g) => g.co))]; if (one.length === 1 && !scales.some((g) => g.id === String(x.grade_id) && /ungraded|raw|near mint/i.test(g.name))) co = one[0]; }
+    if (!co) return null;
+    const num = (v) => { const m = /(?:^|[^\d.])(10|[1-9](?:\.5)?)(?![\d.])/.exec(String(v)); return m ? m[1] : null; };
+    const hit = ids.find((g) => g.co === co) || (x.grade_id != null && scales.find((g) => g.id === String(x.grade_id) && !g.co && num(g.name)));
+    n = hit ? num(hit.name) : null;
+    if (!n) for (const t of text) if (!/id$/i.test(t[0]) && (typeof t[1] === "number" || coOf(t[1]) || /grade(_?(label|value|number|score|name))?$/i.test(t[0]))) { n = num(t[1]); if (n) break; }
+    return { co, n };
+  };
   const run = async () => {
     const urls = performance.getEntriesByType("resource").map((e) => e.name).filter((u) => /api-v2\.getcollectr\.com/.test(u));
     log.push("requests seen: " + urls.length);
@@ -111,10 +133,17 @@
       log.push("sorts: " + JSON.stringify(arr).slice(0, 300));
       sorts = arr.map((o) => { const p = {}; for (const k in o) if (/^sort/i.test(k) && o[k] != null && typeof o[k] !== "object") p[k] = String(o[k]); return p; }).filter((p) => Object.keys(p).length); } } catch (e) {}
     if (!sorts.length) sorts = [{ sortType: "price", sortOrder: "desc" }, { sortType: "price", sortOrder: "asc" }, { sortType: "name", sortOrder: "desc" }, { sortType: "name", sortOrder: "asc" }];
-    /* grade names, so a graded card comes in as e.g. "PSA 10" */
-    let grades = {};
-    try { await pace(); const r = await F0("https://api-v2.getcollectr.com/data/grading-scales", { credentials: "include", headers: h }); if (r.ok) { const q = [await r.json()], seen = new Set();
-      while (q.length) { const v = q.shift(); if (!v || typeof v !== "object" || seen.has(v)) continue; seen.add(v); if (!Array.isArray(v) && v.id != null && (v.name || v.grade || v.label)) grades[String(v.id)] = String(v.name || v.grade || v.label); Object.values(v).forEach((x) => q.push(x)); } } } catch (e) {}
+    /* Collectr's grade list, so a graded card comes in as e.g. "PSA 10". Each id is kept with the grading company it
+       sits under, because the same id can also belong to a company, a condition or another company's grade. */
+    const scales = [], cos = {};
+    try { await pace(); const r = await F0("https://api-v2.getcollectr.com/data/grading-scales", { credentials: "include", headers: h }); if (r.ok) { const j = await r.json(), seen = new Set(), q = [[j, null]];
+      log.push("scales: " + JSON.stringify(j).slice(0, 400));
+      while (q.length) { const [v, up] = q.shift(); if (!v || typeof v !== "object" || seen.has(v)) continue; seen.add(v);
+        let co = up;
+        if (!Array.isArray(v)) { const own = Object.values(v).filter((x) => typeof x === "string"); co = own.map(coOf).find(Boolean) || up;
+          const id = v.id != null ? v.id : v.grade_id, g = [v.grade, v.value, v.label, v.name, v.grade_label, v.grade_name].filter((x) => x != null && typeof x !== "object").map(String), name = g.find((x) => /\d/.test(x)) || g.find((x) => !coOf(x));
+          if (id != null && name) scales.push({ id: String(id), co, name }); else if (id != null && co) cos[String(id)] = co; }
+        for (const k in v) q.push([v[k], coOf(k) || co]); } } else log.push("scales: status " + r.status); } catch (e) { log.push("scales: " + e.message); }
     /* Only the portfolio shown on the page. Collectr ignores requests for other portfolios and sends the shown one
        again, which doubled cards before. The page's own latest request says which portfolio is on screen. */
     const cols = (probe.first && Array.isArray(probe.first.collections)) ? probe.first.collections : [];
@@ -125,10 +154,14 @@
     say("reading " + (shown ? shown.name : "your cards") + "…");
     { let r; try { r = await readCollection(base, h, shown, sorts, () => say("reading " + (shown ? shown.name : "your cards") + "…")); } catch (e) { r = { status: "error " + e.message }; }
       if (r.items) all.push(...r.items); else log.push((shown ? shown.name : "default") + ": " + r.status); }
-    for (const x of all) if (x.grade_company && x.grade_id != null) x.grade_label = grades[String(x.grade_id)] || null;
+    const tally = {};
+    for (const x of all) { const was = Object.keys(x).filter((k) => /grad|slab|cert|condition/i.test(k)).map((k) => k + "=" + JSON.stringify(x[k])).join(" ").slice(0, 200), g = gradeOf(x, scales, cos);
+      if (g) { x.grade_company = g.co; x.grade_label = g.n; }
+      const t = was + " -> " + (g ? g.co + " " + (g.n || "?") : "raw"); tally[t] = (tally[t] || 0) + 1; }
+    Object.keys(tally).sort((a, b) => tally[b] - tally[a]).slice(0, 25).forEach((t) => log.push("grade x" + tally[t] + ": " + t));
     items = all; used = base.replace(/[?].*/, "");
     if (slowDown) log.push("PARTIAL: Collectr asked to slow down, so this import may be missing cards. Wait an hour and run it again, then use Add to fill in the rest.");
-    return { type: "collectr-import", v: 5, page: location.href, used, count: items.length, items: items.map((x) => slim(x, 0)), log, sample, portfolio: shown ? shown.name : "", others: cols.filter((c) => c !== shown).map((c) => c.name) };
+    return { type: "collectr-import", v: 6, page: location.href, used, count: items.length, items: items.map((x) => slim(x, 0)), log, sample, portfolio: shown ? shown.name : "", others: cols.filter((c) => c !== shown).map((c) => c.name) };
   };
   run().then((data) => {
     say(data.count ? "found " + data.count + " entries, opening Price Plot…" : "couldn't find the cards, opening Price Plot with details…");
