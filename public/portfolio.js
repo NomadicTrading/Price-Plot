@@ -3437,6 +3437,20 @@ async function cimpSetup() {
     <li><b>Send to bookmark:</b> open your Collectr showcase link in Chrome, choose your desired portfolio, and wait for your cards to load. Tap the address bar, type <b>Send to</b>, and tap <b>Send to Price Plot</b> in the suggestions. On a computer you can also click it in the bookmarks bar.</li></ol>
     ${bm ? `<p class="mu">On a computer, you can instead drag this to your bookmarks bar: <a class="pill" href="${esc(bm)}" onclick="return false">Send to Price Plot</a></p>` : ""}
     <p class="mu">If you sign into Chrome, a bookmark made on a computer shows up on your phone too.</p>`;
+  // Android gets its own steps: Chrome drops "javascript:" from anything pasted in the address bar and searches Google
+  // for the rest, and a bookmark opened from the Bookmarks list has no page to run on, so where to paste and tap matters
+  const android = `<div class="cs-tip"><b>Don't paste the code in the address bar at the top.</b> Chrome will search Google for it instead. It goes in a bookmark's <b>URL</b> box.</div>
+    <p><b>Once: make the bookmark</b></p><ol>
+    <li><button type="button" class="ppm-x primary" data-s="copybm">Copy bookmark code</button></li>
+    <li>In the Chrome app (not the Price Plot home-screen app), open any website. Tap <b>⋮</b> at the top right, then the <b>☆</b> star.</li>
+    <li>Tap <b>⋮</b> → <b>Bookmarks</b> and find the one you just made (it may be inside <b>Mobile bookmarks</b>). Tap the <b>⋮</b> next to it → <b>Edit</b>.</li>
+    <li>Change <b>Name</b> to <b>Send to Price Plot</b>.</li>
+    <li>Clear the <b>URL</b> box, then hold your finger in it and tap <b>Paste</b>. It must start with <b>javascript:</b>. If that word is missing, type it at the very front, colon included. Tap the back arrow to save.</li></ol>
+    <p><b>Each time: send your cards</b></p><ol>
+    <li>Open your Collectr showcase link in Chrome, choose your portfolio, and wait for your cards to load.</li>
+    <li>On that page, tap the address bar and type <b>Send to Price Plot</b>. Don't press Enter or Go.</li>
+    <li>In the list below, tap the one with a <b>★ star</b> or <b>javascript:</b> under it. The ones with a magnifying glass are Google searches.</li></ol>
+    <p class="mu">Opening it from the Bookmarks list won't work. It has to be tapped from the address bar while your cards are showing.</p>`;
   const use = `<p><b>Send to Shortcut:</b> open your Collectr showcase link in Safari, choose your desired portfolio, and wait for your cards to load. Tap <b>Share</b> (the square with an arrow), scroll down the list and tap <b>Send to Price Plot</b>. If it isn't there, tap <b>Edit Actions…</b> at the bottom and turn it on. Price Plot opens with your cards to review.</p>`;
   const build = `<ol>
     <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the shortcut <b>Send to Price Plot</b>.</li>
@@ -3452,20 +3466,21 @@ async function cimpSetup() {
   <div data-pane="pick">${typeof HOME_APP !== "undefined" && HOME_APP ? "" : `<div class="cs-tip"><b>For the best experience, add Price Plot to your Home Screen before importing your portfolio.</b>
     <details><summary>How</summary><p><b>iPhone (Safari or Chrome):</b> tap <b>Share</b> → <b>Add to Home Screen</b> → <b>Add</b>.<br><b>Android (Chrome):</b> tap <b>⋮</b> → <b>Add to Home screen</b> (or <b>Install app</b>).<br><b>Computer (Chrome or Edge):</b> click the install icon at the right of the address bar.</p></details></div>`}
   <p class="mu">Works without Collectr PRO. Which browser do you use to open your Collectr showcase?</p>
-    <div class="cs-pick"><button type="button" data-s="safari"><b>Safari</b><span>iPhone or iPad</span></button><button type="button" data-s="chrome"><b>Chrome</b><span>iPhone, Android or computer</span></button></div></div>
+    <div class="cs-pick"><button type="button" data-s="safari"><b>Safari</b><span>iPhone or iPad</span></button><button type="button" data-s="chrome"><b>Chrome</b><span>iPhone or computer</span></button><button type="button" data-s="android" style="grid-column:1/-1"><b>Chrome</b><span>Android</span></button></div></div>
   <div data-pane="safari" hidden><button type="button" class="cs-back" data-s="pick">‹ Choose a different browser</button><p class="cs-h"><b>Safari</b> · iPhone or iPad</p>
   ${SHORTCUT_URL ? `<p><b>Once:</b></p><a class="ppm-x primary" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${esc(SHORTCUT_URL)}" target="_blank" rel="noopener">Install the Shortcut</a>
     <p class="mu" style="margin-top:8px">Tap <b>Add Shortcut</b>. Then in <b>Settings → Apps → Shortcuts → Advanced</b>, turn on <b>Allow Running Scripts</b>.</p>${use}
     <details style="margin-top:8px"><summary class="mu">Build the Shortcut yourself instead</summary>${build}</details>`
   : `<p><b>Once — build the Shortcut</b> (about 2 minutes):</p>${build}${use}`}</div>
-  <div data-pane="chrome" hidden><button type="button" class="cs-back" data-s="pick">‹ Choose a different browser</button><p class="cs-h"><b>Chrome</b> · iPhone, Android or computer</p>${chrome}</div>
+  <div data-pane="chrome" hidden><button type="button" class="cs-back" data-s="pick">‹ Choose a different browser</button><p class="cs-h"><b>Chrome</b> · iPhone or computer</p>${chrome}</div>
+  <div data-pane="android" hidden><button type="button" class="cs-back" data-s="pick">‹ Choose a different browser</button><p class="cs-h"><b>Chrome</b> · Android</p>${android}</div>
   <p class="mu" style="margin-top:12px">Using the Price Plot home-screen app? After your browser shows your cards, tap “Send to my Price Plot app” there for a code, then enter it here:</p>
   <div class="cimp-c"><input id="cs-code" maxlength="6" placeholder="Code" autocapitalize="characters" autocomplete="off" aria-label="Import code"><button type="button" class="ppm-x" data-s="code">Get cards</button></div>
   <div class="ppm-b"><button type="button" class="ppm-x plain" data-s="close">Close</button></div></div>`;
   const close = () => ov.remove();
   ov.addEventListener("click", async (e) => { const s = e.target.closest("[data-s]")?.dataset.s; if (!s) { if (e.target === ov) close(); return; }
     if (s === "close") close();
-    else if (s === "pick" || s === "safari" || s === "chrome") { ov.querySelectorAll("[data-pane]").forEach((p) => (p.hidden = p.dataset.pane !== s)); ov.querySelector(".ppm").scrollTop = 0; }
+    else if (s === "pick" || s === "safari" || s === "chrome" || s === "android") { ov.querySelectorAll("[data-pane]").forEach((p) => (p.hidden = p.dataset.pane !== s)); ov.querySelector(".ppm").scrollTop = 0; }
     else if (s === "copy") { if (!code) return toast("Couldn't load the code. Check your connection."); try { await navigator.clipboard.writeText(code); e.target.textContent = "Copied ✓"; } catch { const t = document.createElement("textarea"); t.value = code; t.style.cssText = "width:100%;height:90px;font:11px monospace"; e.target.replaceWith(t); t.select(); toast("Copy the code from the box."); } }
     else if (s === "copybm") { if (!bm) return toast("Couldn't load the code. Check your connection."); try { await navigator.clipboard.writeText(bm); e.target.textContent = "Copied ✓"; } catch { const t = document.createElement("textarea"); t.value = bm; t.style.cssText = "width:100%;height:90px;font:11px monospace"; e.target.replaceWith(t); t.select(); toast("Copy the code from the box."); } }
     else if (s === "code") { const c = ov.querySelector("#cs-code").value.trim(); if (!c) return;
