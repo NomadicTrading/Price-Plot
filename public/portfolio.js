@@ -3430,6 +3430,9 @@ async function cimpSetup() {
   let code = "";
   try { code = await (await fetch("/collectr-bookmark.js", { cache: "no-store" })).text(); } catch {}
   const bm = code ? "javascript:" + encodeURIComponent(code.replace(/(^|\s)\/\*[\s\S]*?\*\//g, "$1").replace(/\n\s*/g, " ").trim()) : "";
+  // Short version for Android, where pasting the full code is awkward: it loads collectr-bookmark.js from Price Plot each
+  // time, so it also stays up to date. No spaces, so nothing gets re-encoded. If Collectr ever blocks it, it says so.
+  const sbm = "javascript:((d,s)=>{s=d.createElement('script');s.src='https://price-plot.onrender.com/collectr-bookmark.js?'+Date.now();s.onerror=()=>alert('Price%20Plot%20could%20not%20load%20here.%20Use%20the%20full%20code%20instead.');d.body.append(s)})(document)";
   const chrome = `<ol>
     <li><button type="button" class="ppm-x primary" data-s="copybm">Copy bookmark code</button></li>
     <li><b>Make a bookmark:</b> on this page, tap Chrome's <b>⋮</b> (or <b>•••</b>) menu → the <b>☆</b> star or <b>Add to Bookmarks</b>. On a computer, press <b>Ctrl+D</b> (<b>⌘D</b> on a Mac).</li>
@@ -3441,7 +3444,7 @@ async function cimpSetup() {
   // for the rest, and a bookmark opened from the Bookmarks list has no page to run on, so where to paste and tap matters
   const android = `<div class="cs-tip"><b>Don't paste the code in the address bar at the top.</b> Chrome will search Google for it instead. It goes in a bookmark's <b>URL</b> box.</div>
     <p><b>Once: make the bookmark</b></p><ol>
-    <li><button type="button" class="ppm-x primary" data-s="copybm">Copy bookmark code</button></li>
+    <li><button type="button" class="ppm-x primary" data-s="copysbm">Copy short bookmark code</button></li>
     <li>In the Chrome app (not the Price Plot home-screen app), open any website. Tap <b>⋮</b> at the top right, then the <b>☆</b> star.</li>
     <li>Tap <b>⋮</b> → <b>Bookmarks</b> and find the one you just made (it may be inside <b>Mobile bookmarks</b>). Tap the <b>⋮</b> next to it → <b>Edit</b>.</li>
     <li>Change <b>Name</b> to <b>Send to Price Plot</b>.</li>
@@ -3450,7 +3453,8 @@ async function cimpSetup() {
     <li>Open your Collectr showcase link in Chrome, choose your portfolio, and wait for your cards to load.</li>
     <li>On that page, tap the address bar and type <b>Send to Price Plot</b>. Don't press Enter or Go.</li>
     <li>In the list below, tap the one with a <b>★ star</b> or <b>javascript:</b> under it. The ones with a magnifying glass are Google searches.</li></ol>
-    <p class="mu">Opening it from the Bookmarks list won't work. It has to be tapped from the address bar while your cards are showing.</p>`;
+    <p class="mu">Opening it from the Bookmarks list won't work. It has to be tapped from the address bar while your cards are showing.</p>
+    <details style="margin-top:8px"><summary class="mu">Says Price Plot could not load, or nothing happens?</summary><p class="mu">Edit the bookmark and replace its URL with the full code instead. It's much longer but does the same thing.</p><button type="button" class="pill" data-s="copybm">Copy full code</button></details>`;
   const use = `<p><b>Send to Shortcut:</b> open your Collectr showcase link in Safari, choose your desired portfolio, and wait for your cards to load. Tap <b>Share</b> (the square with an arrow), scroll down the list and tap <b>Send to Price Plot</b>. If it isn't there, tap <b>Edit Actions…</b> at the bottom and turn it on. Price Plot opens with your cards to review.</p>`;
   const build = `<ol>
     <li>Open the <b>Shortcuts</b> app, tap <b>+</b>, and name the shortcut <b>Send to Price Plot</b>.</li>
@@ -3482,7 +3486,7 @@ async function cimpSetup() {
     if (s === "close") close();
     else if (s === "pick" || s === "safari" || s === "chrome" || s === "android") { ov.querySelectorAll("[data-pane]").forEach((p) => (p.hidden = p.dataset.pane !== s)); ov.querySelector(".ppm").scrollTop = 0; }
     else if (s === "copy") { if (!code) return toast("Couldn't load the code. Check your connection."); try { await navigator.clipboard.writeText(code); e.target.textContent = "Copied ✓"; } catch { const t = document.createElement("textarea"); t.value = code; t.style.cssText = "width:100%;height:90px;font:11px monospace"; e.target.replaceWith(t); t.select(); toast("Copy the code from the box."); } }
-    else if (s === "copybm") { if (!bm) return toast("Couldn't load the code. Check your connection."); try { await navigator.clipboard.writeText(bm); e.target.textContent = "Copied ✓"; } catch { const t = document.createElement("textarea"); t.value = bm; t.style.cssText = "width:100%;height:90px;font:11px monospace"; e.target.replaceWith(t); t.select(); toast("Copy the code from the box."); } }
+    else if (s === "copybm" || s === "copysbm") { const bmc = s === "copysbm" ? sbm : bm; if (!bmc) return toast("Couldn't load the code. Check your connection."); try { await navigator.clipboard.writeText(bmc); e.target.textContent = "Copied ✓"; } catch { const t = document.createElement("textarea"); t.value = bmc; t.style.cssText = "width:100%;height:90px;font:11px monospace"; e.target.replaceWith(t); t.select(); toast("Copy the code from the box."); } }
     else if (s === "code") { const c = ov.querySelector("#cs-code").value.trim(); if (!c) return;
       try { const r = await fetch("/api/handoff/" + encodeURIComponent(c)); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); close(); if (j.raw) cimpReceive(j.raw); else { cimp = { status: "ready", items: j.items, raw: { count: j.items.length } }; render(); } scrollTo(0, 0); }
       catch (err) { toast(err.message); } } });
