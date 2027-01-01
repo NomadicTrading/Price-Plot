@@ -330,6 +330,33 @@ function trAddFound(s, side) {
   (side === "give" ? TRD.give : TRD.get).push(c); trSave(); trDraw(); if (c.px == null) trPrice(c); else trFresh(c);
 }
 
+/* The round ⇄ button at the bottom of the line between the two sides: your cards become theirs and theirs become yours,
+   for when they were added the wrong way round. Tapping it again puts everything back.
+   A card's link to your portfolio only belongs on your side (it's what Complete trade takes out), so it's set aside when
+   the card moves to their side and comes back with it. One of their cards that you own gets linked, as if you'd added it. */
+function trSwap() {
+  const give = TRD.give, get = TRD.get; if (!give.length && !get.length) return;
+  const auto = trCashAuto();
+  for (const c of give) {
+    const x = trSrc(c), each = trEach(c); c.side = "get"; if (!c.pid) continue;
+    c.wasPid = c.pid; c.pid = null; c.max = null;
+    // it was showing your portfolio's value: keep that (raw cards then follow TCGplayer's live price)
+    if (x && !(c.own > 0)) { if (each > 0 && !cfOn(c)) { c.px = each; c.pxK = [c.cond, c.var, c.grade].join("|"); c.pxT = 0; c.pxNote = !trGraded(c) || x.ovr > 0 ? "" : gpSrc(x) ? x.mktNote || "graded sales" : "Collectr"; c.pxSrc = trGraded(c) && !(x.ovr > 0) && x.mktSrc === "pi" ? "pi" : ""; } else c.pxK = null; }
+  }
+  const used = {}, gr = (x) => (trGraded(x) ? shortGrade(x.grade) : "");
+  for (const c of get.slice().sort((a, b) => !!b.wasPid - !!a.wasPid)) {
+    c.side = "give"; let x = c.wasPid ? P.items.find((y) => y.id === c.wasPid && y.qty > 0) : null; delete c.wasPid;
+    if (!x) { x = trOwnMatch(c); if (x && (gr(x) !== gr(c) || (c.var && x.var && c.var !== x.var))) x = null; }
+    if (!x || (used[x.id] || 0) >= x.qty) continue;
+    used[x.id] = (used[x.id] || 0) + trQ(c); c.pid = x.id; c.max = x.qty;
+    const px = c.px; c.px = null; if (trEach(c) == null) c.px = px; else c.pxK = null; // same copy as in your portfolio: its value there
+  }
+  TRD.give = get; TRD.get = give;
+  if (!auto) [TRD.cashIn, TRD.cashOut] = [+TRD.cashOut || 0, +TRD.cashIn || 0];
+  trSug = []; trSugSide = ""; trCertPend = null;
+  trSave(); render(); toast("Sides swapped", { label: "Undo", run: trSwap });
+}
+
 /* drawing */
 const trMoneyIn = (v) => (v > 0 ? (Math.round(v * 100) / 100).toFixed(2) : "");
 // "Set · number" on one line: only the set name gets cut off with "…", the number always shows
@@ -471,7 +498,7 @@ function renderTrade(box) {
     <div class="tr-srch"><div class="tr-add"><input id="tr-sq-get" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search TCGplayer" autocomplete="off"><button type="button" class="pill tr-cam" data-tx="scan" aria-label="Scan their card">📷</button></div>
     <div class="tr-hits" id="tr-sug-get">${trSugHTML("get")}</div>${trCertHTML("get")}</div>
     ${TRD.get.map(trRow).join("")}</div>
-  </div>
+  ${TRD.give.length || TRD.get.length ? `<button type="button" class="tr-swap" data-tx="swap" aria-label="Swap sides: your cards become theirs and theirs become yours" title="Swap sides">⇄</button>` : ""}</div>
   <div class="bar"><button class="pill on" type="button" data-tx="done" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>${TRD.editOf ? "Save changes" : "Complete trade"}</button>${TRD.editOf ? "" : `${TRD.savedId ? '<span class="br" aria-hidden="true"></span>' : ""}<button class="pill" type="button" data-tx="save" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>${TRD.savedId ? "Update saved trade" : "Save for later"}</button>${TRD.savedId && SV.some((r) => r.id === TRD.savedId) ? `<button class="pill" type="button" data-tx="savenew" ${TRD.give.length || TRD.get.length ? "" : "disabled"}>Save as new trade</button>` : ""}`}</div>
   <div class="sm">Your cards count at full market value; theirs at the trade % (set one card's own % in its box). The green or red number is where you stand: trade credit plus cash they add, minus your cards and cash you add. Graded cards use Collectr's price when the card is in your portfolio, otherwise tap Get eBay price for an estimate from recent eBay sales at that grade.</div></div>`;
   if (trCertOn === null) { trCertOn = false; getJSON("/api/psacert/check").then((j) => { if (j.on) { trCertOn = true; if (tradeOpen && trView === "an" && !document.activeElement.closest(".tr input")) render(); } }).catch(() => {}); }
@@ -542,6 +569,7 @@ document.addEventListener("click", (e) => {
   else if (d.tx === "save") svSave();
   else if (d.tx === "savenew") svSave(true);
   else if (d.tx === "new") trNew();
+  else if (d.tx === "swap") trSwap();
   else if (d.tx === "ceven") { TRD.cashAuto = true; trSave(); trDraw(); }
   else if (d.tx === "sum") trSummary();
   else if (d.tpick) { const x = P.items.find((y) => y.id === d.tpick); if (x) { trAddFromPortfolio(x); trFind = ""; render(); } }

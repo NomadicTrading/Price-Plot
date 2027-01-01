@@ -489,6 +489,10 @@ label.pill{display:inline-block}
 /* thin amber line down the middle of the gap between the two columns (drawn over the gap, so nothing moves) */
 .tr-cols::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;margin-left:-.5px;background:var(--blue);transform:scaleX(.5);pointer-events:none}
 .tr-cols .tr-sec{margin:0;min-width:0}
+/* swap sides: sits where the middle line ends, below both columns */
+.tr-cols:has(.tr-swap){margin-bottom:46px}
+.tr-swap{position:absolute;top:100%;left:50%;transform:translateX(-50%);width:36px;height:36px;padding:0;border:1px solid var(--blue);border-radius:50%;background:var(--bg);color:var(--blue);font-size:17px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation}
+.tr-swap:active{background:var(--blue);color:var(--bg)}
 .tr-cols .tr-h{flex-direction:column;align-items:flex-start;gap:0;font-size:15px;line-height:1.25}.tr-cols .tr-h .mu{font-size:12px}.tr-hc{display:flex;align-items:baseline;justify-content:space-between;gap:6px;width:100%}.tr-hc b{font-size:13.5px;font-variant-numeric:tabular-nums}.tr-n:empty,.tr-gbw:empty{display:none}.tr-gbw{grid-column:1/-1}.tr-gb{width:100%;font-size:13px}.tr-n:empty{display:none}.tgrow{flex-wrap:nowrap}.tgscr{display:flex;gap:8px;flex:1;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}.tgscr::-webkit-scrollbar{display:none}.tgscr .pill{flex:none}.tgtog{flex:none}.tgsep{flex:none;width:1px;align-self:stretch;min-height:30px;background:var(--line);margin:0 2px}.tgtog[aria-pressed]{border-style:dashed}.tr-cred{margin-top:6px;font-size:10.5px;opacity:.55;text-align:right}.tr-cred a{color:inherit}.tr-psa{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:12px;line-height:1.3;margin-bottom:6px}.tr-psa em{color:#b45309;font-style:normal}.tr-psa .pill{flex:none;font-size:12px}.tr-psal{display:flex;flex-direction:column;gap:4px;margin-bottom:6px;font-size:12px}.tr-psac{text-align:left;padding:7px 9px;border:1px solid var(--line,#ddd);border-radius:8px;background:var(--soft);font:inherit;font-size:12.5px;cursor:pointer}.tr-cert{display:flex;gap:6px;margin-top:6px}.tr-cert input{flex:1;min-width:0}.tr-certn{display:flex;gap:6px;align-items:flex-start;justify-content:space-between;margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--soft);font-size:12.5px;line-height:1.3}
 .tr-cols .tr-add{gap:6px;margin-top:6px}.tr-cols .tr-add input,.tr-cols .tr-srch>input{min-width:0;width:100%}
 .tr-cols .tr-srch>input{margin-top:6px}
@@ -1628,6 +1632,6 @@ setTheme(document.documentElement.dataset.theme==="dark"?"dark":"light");
 addEventListener("resize",()=>{if(tab==="ebay")draw()});draw();
 </script>
 <script src="/qr.js?v=1"></script>
-<script src="/portfolio.js?v=243"></script>
+<script src="/portfolio.js?v=244"></script>
 <script src="/alerts.js?v=5"></script>
 </body></html>
