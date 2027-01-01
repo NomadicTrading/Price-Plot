@@ -354,7 +354,21 @@ function trSwap() {
   TRD.give = get; TRD.get = give;
   if (!auto) [TRD.cashIn, TRD.cashOut] = [+TRD.cashOut || 0, +TRD.cashIn || 0];
   trSug = []; trSugSide = ""; trCertPend = null;
-  trSave(); render(); toast("Sides swapped", { label: "Undo", run: trSwap });
+  trSave(); trHold(render); toast("Sides swapped", { label: "Undo", run: trSwap });
+}
+// Runs a redraw with the swap button kept at the same spot on screen: their cards' rows are taller than yours, so the
+// page changes height when the sides trade places. Held for a moment after too, while prices fill in, unless you scroll.
+let trHoldEnd = null;
+function trHold(draw) {
+  if (trHoldEnd) trHoldEnd();
+  const top = () => { const b = document.querySelector(".tr-swap"); return b ? b.getBoundingClientRect().top : null; };
+  const at = top(), y = scrollY; draw();
+  if (at == null || at < -26 || at > innerHeight) return scrollTo({ top: y, behavior: "instant" }); // button off screen: just stay put
+  const fix = () => { const t = top(); if (t != null && Math.abs(t - at) >= 0.5) scrollBy({ top: t - at, behavior: "instant" }); };
+  fix();
+  const ro = "ResizeObserver" in window ? new ResizeObserver(fix) : null; if (ro) ro.observe(document.body);
+  const evs = ["touchstart", "wheel", "keydown", "pointerdown"], end = () => { if (ro) ro.disconnect(); clearTimeout(tm); evs.forEach((n) => removeEventListener(n, end, true)); trHoldEnd = null; }, tm = setTimeout(end, 2500);
+  evs.forEach((n) => addEventListener(n, end, { capture: true, passive: true })); trHoldEnd = end;
 }
 
 /* drawing */
